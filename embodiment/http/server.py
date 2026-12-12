@@ -16,6 +16,8 @@ route                   guarded   what it is
 ``POST /api/mic/mute``     **yes**   ``{"muted": true|false}``
 ``POST /api/chat``         **yes**   ``{"message", "conversation"?}``: a typed turn; with a
                                       conversation id it continues that conversation
+``POST /api/inlet/event``  **inlet** ``{"id", "source", "type", "text", ...}``: one relayed
+                                      event, on the inlet's own credential (t14)
 ``GET /api/library``       **yes**   the catalog: ``{"items": [...]}`` (503 down)
 ``GET /api/library/{id}``  **yes**   ``{"item": {...}, "passages": [...]}`` (503 down)
 ``GET /api/library/search?q=``  **yes**  ``{"hits": [...]}`` (503 down)
@@ -497,6 +499,33 @@ PERSONAS_NOT_CONFIGURED_CODE = "personas-not-configured"
 _TEXT_ROUTES = (CHAT_ROUTE, SPEAK_ROUTE, CLIP_ROUTE)
 #: End the live conversation and start a new one (operator, 2026-10-24).
 NEW_CONVERSATION_ROUTE = "/api/conversation/new"
+#: The event inlet (D5 t14): one relayed event per POST, never the operator's words.
+#: The guard owns the path and the credential; this is the same constant.
+INLET_ROUTE = guard_module.INLET_ROUTE
+#: The inlet's body bound. **A number chosen here, not taken from the spec**, which
+#: states no size: a text of INLET_TEXT_MAX_CHARS characters at four bytes each, plus
+#: the other fields and the JSON around them, rounded up. Over it: 413 on
+#: :data:`BODY_TOO_LARGE_CODE`, refused before the body is read.
+INLET_BODY_MAX_BYTES = 24576
+#: The longest event text the inlet accepts, in characters. **Chosen here**, not in
+#: the spec: a notice of what happened, not a document.
+INLET_TEXT_MAX_CHARS = 4000
+#: The longest event source or type. **Chosen here.**
+INLET_NAME_MAX_CHARS = 200
+#: An event's id (and its optional run and conversation ids): a token, never free text.
+_INLET_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,160}\Z")
+#: An event's level: one lowercase word. The set of levels is the relay's to define.
+_INLET_LEVEL_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
+#: The longest ``time`` string (an RFC 3339 stamp is 35 characters).
+INLET_TIME_MAX_CHARS = 64
+#: A relayed event's body had a missing or malformed field.
+INLET_BAD_EVENT_CODE = "inlet-bad-event"
+#: The text-bearing fields of a relayed event, each a string within a bound.
+_INLET_TEXT_FIELDS = (
+    ("source", INLET_NAME_MAX_CHARS),
+    ("type", INLET_NAME_MAX_CHARS),
+    ("text", INLET_TEXT_MAX_CHARS),
+)
 PERSONAS_ROUTE = "/api/personas"
 MODELS_ROUTE = "/api/models"
 #: Optional per-request settings (t14): body keys on chat / new-conversation, headers on clip.
@@ -639,6 +668,13 @@ class Controls:
     #: refuses a non-string). Runs under :attr:`ServerConfig.chat_timeout_s`. A second
     #: argument, only when the body names one, is the conversation id it continues.
     chat: Optional[Callable[..., dict[str, Any]]] = None
+    #: ``event_inlet(event) -> {"ok": True, "outcome": "accepted" | "duplicate" | ...}``,
+    #: or ``{"ok": False, "code", "http_status"}`` to refuse. ``event`` is the validated
+    #: body (see :func:`_inlet_event`). A repeated ``event["id"]`` answers ``ok`` and
+    #: stores nothing: the store behind the control owns that, this route only passes
+    #: the event on and returns what the control says. Runs under
+    #: :attr:`ServerConfig.control_timeout_s` on the control pool. Unbound: 503.
+    event_inlet: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
     #: ``chat_result(request_id) -> {"state": "pending"|"done"|"unknown", "result"}``:
     #: ``GET /api/chat/{request_id}``, a typed answer that outlived its request.
     chat_result: Optional[Callable[[Any], dict[str, Any]]] = None
@@ -725,6 +761,7 @@ class ServerConfig:
     #: A reading call may fetch the item's ``/text``: the item read's bound.
     reading_timeout_s: float = DEFAULT_LIBRARY_ITEM_TIMEOUT_S
     text_body_max_bytes: int = TEXT_BODY_MAX_BYTES
+    inlet_body_max_bytes: int = INLET_BODY_MAX_BYTES
     clip_max_bytes: int = MAX_CLIP_BYTES
     clip_read_deadline_s: float = CLIP_READ_DEADLINE_S
     access_stream_max_s: float = ACCESS_STREAM_MAX_S
@@ -904,6 +941,9 @@ class _Handler(BaseHTTPRequestHandler):
             return True
         if route == MODELS_ROUTE:
             self._models_route(method)
+            return True
+        if route == INLET_ROUTE:
+            self._inlet_route(method)
             return True
         if route.startswith(CHAT_ROUTE + "/"):
             self._chat_result_route(route[len(CHAT_ROUTE) + 1 :], method)
@@ -1586,6 +1626,44 @@ class _Handler(BaseHTTPRequestHandler):
         )
         self._answer_text(outcome, ("transcript", "reply"), serial=True, sources=True)
 
+    def _inlet_route(self, method: str) -> None:
+        """``POST /api/inlet/event``: one relayed event, handed to the injected control.
+
+        The guard already admitted it on the inlet's own credential. Here: the body is
+        bounded and length-declared before it is read, the event is validated down to
+        the known fields (anything else in the body is dropped, never passed on), and
+        the control decides what became of it. Unbound is a 503 on
+        :data:`CONTROL_UNBOUND_CODE`.
+        """
+        if method != "POST":
+            self._refuse_unread(405, "http-method-not-allowed", "the inlet is POST only")
+            return
+        body = self._read_body(limit=self._app.config.inlet_body_max_bytes, require_length=True)
+        if body is None:
+            return
+        payload = _parse_object(body)
+        event = _inlet_event(payload) if payload is not None else None
+        if event is None:
+            self._send_error(
+                400,
+                INLET_BAD_EVENT_CODE if payload is not None else BAD_REQUEST_CODE,
+                "the body must be an event: id, source, type and text",
+            )
+            return
+        outcome = self._app.call_control("api.inlet.event", self._app.controls.event_inlet, event)
+        if self._text_refusal(outcome) or self._layer_refusal(outcome.result):
+            return
+        verdict = outcome.result.get("outcome")
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "code": "",
+                "id": event["id"],
+                "outcome": _safe_token(verdict) if isinstance(verdict, str) else "accepted",
+            },
+        )
+
     def _chat_result_route(self, request_id: str, method: str) -> None:
         """``GET /api/chat/{request_id}``: a typed answer that outlived its request."""
         if method != "GET":
@@ -2059,6 +2137,74 @@ def _parse_object(body: bytes) -> Optional[dict[str, Any]]:
     except ValueError:
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _inlet_event(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The relayed event a body carries, cut to its known fields; ``None`` is a bad body.
+
+    Required, each a string: ``id`` (a token), ``source``, ``type``, ``text`` (all
+    non-empty, within their bounds, valid UTF-8, with no control character in
+    ``source`` or ``type``). Optional: ``level`` (one lowercase word), ``time`` (epoch
+    seconds as a number, or a short string), ``run_id`` and ``conversation`` (tokens).
+    Any other key is not copied. ``text`` is untrusted data; it keeps its newlines and
+    is checked for length only: the store and the turn fence it.
+    """
+    event: dict[str, Any] = {}
+    if not _inlet_token(payload.get("id")):
+        return None
+    event["id"] = payload["id"]
+    for name, bound in _INLET_TEXT_FIELDS:
+        if not _inlet_text_ok(payload.get(name), bound, control_ok=name == "text"):
+            return None
+        event[name] = payload[name]
+    optional = (
+        ("run_id", _inlet_token),
+        ("conversation", _inlet_token),
+        ("level", _inlet_level_ok),
+        ("time", _inlet_time_ok),
+    )
+    for name, valid in optional:
+        value = payload.get(name)
+        if value is None:
+            continue
+        if not valid(value):
+            return None
+        event[name] = value
+    return event
+
+
+def _inlet_token(value: Any) -> bool:
+    return isinstance(value, str) and _INLET_ID_RE.match(value) is not None
+
+
+def _inlet_level_ok(value: Any) -> bool:
+    return isinstance(value, str) and _INLET_LEVEL_RE.match(value) is not None
+
+
+def _inlet_text_ok(value: Any, bound: int, *, control_ok: bool) -> bool:
+    """A non-blank string within *bound* characters that encodes as UTF-8."""
+    if not (isinstance(value, str) and value.strip() and len(value) <= bound):
+        return False
+    if not control_ok and _has_control_character(value):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _inlet_time_ok(stamp: Any) -> bool:
+    """An epoch-seconds number (finite, not a bool) or a short string."""
+    if isinstance(stamp, bool):
+        return False
+    if isinstance(stamp, (int, float)):
+        return math.isfinite(stamp) and stamp >= 0
+    return isinstance(stamp, str) and 0 < len(stamp) <= INLET_TIME_MAX_CHARS
+
+
+def _has_control_character(value: str) -> bool:
+    return any(unicodedata.category(ch) in _FORBIDDEN_PATH_CATEGORIES for ch in value)
 
 
 _SETTINGS_HEADERS = (
