@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from embodiment import persona_prompt
+from embodiment import persona_prompt, silence
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
 from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState
@@ -36,7 +36,10 @@ TYPED = "מה שלומך?"
 
 #: The prompt before t11, spelled out from the constants that existed before it.
 _CLOCK = app_module.clock_line(FROZEN_NOW)
-VOICE_BEFORE = "\n\n".join([SYSTEM_PROMPT, _CLOCK, app_module.REMEMBER_TOOL_PROMPT])
+#: The tool lines every built-in turn carries: remember/forget, then chosen silence
+#: (issue 90), the one line added since these pins were written.
+_TOOLS_HE = f"{app_module.REMEMBER_TOOL_PROMPT}\n{silence.PROMPT_LINE_HE}"
+VOICE_BEFORE = "\n\n".join([SYSTEM_PROMPT, _CLOCK, _TOOLS_HE])
 #: d1's typed base, written out literally (not via compose_base) so the test is a pin.
 TYPED_BASE_D1 = "\n".join(
     [
@@ -99,7 +102,7 @@ class TestBuiltinPromptBytes:
         h = harness(complete=seen)
         assert h.app.controls().chat(TYPED)["ok"]
         typed = seen.prompts[0]
-        assert typed == "\n\n".join([TYPED_BASE_D1, _CLOCK, app_module.REMEMBER_TOOL_PROMPT])
+        assert typed == "\n\n".join([TYPED_BASE_D1, _CLOCK, _TOOLS_HE])
         # ...and the difference from before is the base's, and only the base's:
         assert typed.replace(TYPED_BASE_D1, SYSTEM_PROMPT, 1) == VOICE_BEFORE
         before = SYSTEM_PROMPT.splitlines()
@@ -139,7 +142,7 @@ class TestPersonaPrompt:
         h.app.controls().chat(TYPED)
         noa = h.app.personas.get("noa")
         assert seen.prompts[0] == "\n\n".join(
-            [persona_prompt.compose_base(noa, "typed"), _CLOCK, app_module.REMEMBER_TOOL_PROMPT]
+            [persona_prompt.compose_base(noa, "typed"), _CLOCK, _TOOLS_HE]
         )
 
     def test_tools_and_identity_framing_do_not_depend_on_the_persona(

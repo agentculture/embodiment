@@ -312,6 +312,7 @@ EVENT_KINDS: frozenset[str] = frozenset(
         "todo",
         "mesh",
         "stream",
+        "silence",
     }
 )
 
@@ -321,7 +322,8 @@ EVENT_KINDS: frozenset[str] = frozenset(
 #: subscription by default (round 2, defect 6b) — pass
 #: ``Bus.subscribe(include_speech=True)`` or an explicit ``kinds=`` to get them.
 #: ``stream`` (deviation d5) too: a typed turn's reasoning and answer as they arrive.
-SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream"})
+#: ``silence`` (issue 90) too: its reason is Gwen's own words about what she heard.
+SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream", "silence"})
 
 #: Kinds that never leave this process for the broker. Only ``conversation``:
 #: conversations are Gwen's own business (deviation d8), so nothing outside the
@@ -440,6 +442,7 @@ _REQUIRED_DATA_FIELDS: dict[str, tuple[str, ...]] = {
     "todo": ("id", "done", "at", "by"),
     "mesh": ("event", "conversation_id", "at"),
     "stream": ("request_id", "channel", "text"),
+    "silence": ("reason",),
 }
 
 #: Kinds dropped FIRST under queue back-pressure — a subscriber's own queue

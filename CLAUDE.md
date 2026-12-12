@@ -438,9 +438,12 @@ embodiment/
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
   events.py             optional observer onto events-cli (MQTT)
-  turn.py               ONE spoken turn, driven through loop.run; never silent, never raises
-  tools.py              ToolRegistry (empty by default; the daemon binds remember + forget)
-                        + bind_tools; the additive tool seam
+  turn.py               ONE spoken turn, driven through loop.run; never silent unless the
+                        model calls stay_silent; never raises
+  tools.py              ToolRegistry (empty by default; the daemon binds remember + forget
+                        + stay_silent) + bind_tools; the additive tool seam
+  silence.py            stay_silent(reason) (issue 90): the one way a turn may end silent;
+                        no fallback, no degradation, its own counter and `silence` event
   library/              the optional library read path (gwen-is-pocketchat, 0.18.0):
     client.py           GET-only by construction (AST-pinned), `gets` counter, deadline,
                         redirects refused; EMBODIMENT_LIBRARY_URL / _KEY from the env only

@@ -66,6 +66,10 @@
     "stream": {
       "required": ["request_id", "channel", "text"],
       "note": "SPEECH-CARRYING (deviation d5): a typed turn's live text, for the page that asked. request_id: the page's chat request id. channel: 'reasoning' or 'content'. text: everything that channel has said so far in this model step (cumulative, scrubbed like a reply; a later event supersedes an earlier one). step: the model step, from 0. Dropped first under back-pressure."
+    },
+    "silence": {
+      "required": ["reason"],
+      "note": "SPEECH-CARRYING (issue 90): Gwen chose silence by calling stay_silent(reason); nothing was spoken or written for the turn. reason: her own short sentence saying why (capped at 300 characters). path: the turn's path, 'voice' or 'typed'. Never a degradation: a chosen silence has its own counter (status turns.chosen_silence)."
     }
   }
 }

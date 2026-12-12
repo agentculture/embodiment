@@ -2003,7 +2003,11 @@ class TestTheRememberTool:
         offered = senses.saw_tools
         assert offered, "no tool schema was sent to the model"
         names = [t.get("function", {}).get("name") for t in offered]
-        assert names == ["remember", "forget"], "the daemon binds exactly two tools (d7, d8)"
+        assert names == [
+            "remember",
+            "forget",
+            "stay_silent",
+        ], "the daemon binds the two memory tools (d7, d8) and chosen silence (issue 90)"
         properties = offered[0]["function"]["parameters"]["properties"]
         assert "fact" in properties
         assert "record_id" in offered[1]["function"]["parameters"]["properties"]
@@ -2115,7 +2119,8 @@ class TestTheRememberTool:
         )
         h.app.attach_ear("host", FakeEndpoint())
         h.app.run_turn(SPEECH)
-        assert seen[0] is None, "a disabled tool still reached the wire"
+        offered = [t["function"]["name"] for t in seen[0] or []]
+        assert offered == ["stay_silent"], "a disabled tool still reached the wire"
 
     def test_the_spoken_detector_still_works_as_a_fallback(
         self, harness: Any, tmp_path: Path

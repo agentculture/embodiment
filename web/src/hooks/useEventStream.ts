@@ -69,6 +69,8 @@ export interface EventStreamSnapshot {
   conversation: EventEnvelope<"conversation"> | null;
   /** The last to-do that was marked (d16), or null before the first. */
   todo: EventEnvelope<"todo"> | null;
+  /** The last chosen silence (issue 90), or null before the first. */
+  silence: EventEnvelope<"silence"> | null;
   /** Mesh events (asks, answers, agent contacts, Gwen's replies), oldest first, bounded. */
   mesh: EventEnvelope<"mesh">[];
   /** Typed turns' text as it streams (d5), by request id, bounded. */
@@ -120,6 +122,7 @@ interface DataState {
   /** The last conversation that settled (d7), or null before the first. */
   conversation: EventEnvelope<"conversation"> | null;
   todo: EventEnvelope<"todo"> | null;
+  silence: EventEnvelope<"silence"> | null;
   mesh: EventEnvelope<"mesh">[];
   liveText: LiveMap;
   transcript: EventEnvelope<"transcript" | "reply">[];
@@ -138,6 +141,7 @@ const INITIAL_DATA: DataState = {
   clients: null,
   conversation: null,
   todo: null,
+  silence: null,
   mesh: [],
   liveText: {},
   transcript: [],
@@ -156,6 +160,7 @@ type Action =
   | { type: "clients"; envelope: EventEnvelope<"clients">; data: ClientsData }
   | { type: "conversation"; envelope: EventEnvelope<"conversation">; data: ConversationData }
   | { type: "todo"; envelope: EventEnvelope<"todo">; data: EventEnvelopeData }
+  | { type: "silence"; envelope: EventEnvelope<"silence"> }
   | { type: "mesh"; envelope: EventEnvelope<"mesh"> }
   | { type: "stream"; data: Record<string, unknown> }
   | { type: "speech"; envelope: EventEnvelope<"transcript" | "reply">; data: TranscriptData | ReplyData }
@@ -182,6 +187,8 @@ function reducer(prev: DataState, action: Action): DataState {
       return { ...prev, conversation: action.envelope };
     case "todo":
       return { ...prev, todo: action.envelope };
+    case "silence":
+      return { ...prev, silence: action.envelope };
     case "stream": {
       const liveText = applyStream(prev.liveText, action.data);
       return liveText === prev.liveText ? prev : { ...prev, liveText };
@@ -394,6 +401,9 @@ export function useEventStream(
         case "todo":
           dispatch({ type: "todo", envelope: envelope as EventEnvelope<"todo">, data: envelope.data });
           break;
+        case "silence":
+          dispatch({ type: "silence", envelope: envelope as EventEnvelope<"silence"> });
+          break;
         case "mesh":
           dispatch({ type: "mesh", envelope: envelope as EventEnvelope<"mesh"> });
           break;
@@ -482,6 +492,7 @@ export function useEventStream(
     clients: data.clients,
     conversation: data.conversation,
     todo: data.todo,
+    silence: data.silence,
     mesh: data.mesh,
     liveText: data.liveText,
     transcript: data.transcript,

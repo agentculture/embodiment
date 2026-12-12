@@ -74,6 +74,7 @@ from typing import Any, Callable, Optional
 from embodiment import safe_reason
 from embodiment.audio.features import SAMPLE_RATE_HZ
 from embodiment.daemon import history
+from embodiment.silence import SilentReply
 from embodiment.voice import (
     _REDIRECT_REFUSING_OPENER,
     BYTES_PER_SAMPLE,
@@ -244,6 +245,8 @@ class TextTurnResult:
     http_status: int = 200
     #: The serial ``run_text_turn``'s result carried (``.turn_serial``), if any.
     turn_serial: Optional[int] = None
+    #: Gwen chose silence (issue 90): ``ok``, no reply, nothing written as hers.
+    silent: bool = False
 
 
 @dataclass(frozen=True)
@@ -561,6 +564,8 @@ class TextTurns:
             self._record(TEXT_TURN_FAILED, safe_reason.describe_exception(exc))
             return TextTurnResult(False, code=TEXT_TURN_FAILED, http_status=500)
         reply = result if isinstance(result, str) else getattr(result, "spoken", None)
+        if isinstance(reply, SilentReply):
+            return TextTurnResult(True, turn_serial=_turn_serial(result), silent=True)
         if not isinstance(reply, str) or not reply.strip():
             self._record(TEXT_TURN_FAILED, "turn produced no reply text")
             return TextTurnResult(False, code=TEXT_TURN_FAILED, http_status=500)
