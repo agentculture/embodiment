@@ -103,6 +103,11 @@ empty, which is the one promise a voice presence cannot afford to break — and
 it is enforced at ONE final point, :func:`_ensure_spoken`, rather than at each
 rung.
 
+The one exception is a silence the model CHOSE, by calling ``stay_silent(reason)``
+(:mod:`embodiment.silence`, issue 90): that turn ends with :attr:`TurnResult.spoken`
+``""``, :attr:`TurnResult.silence` holding the reason, no fallback and no degradation.
+It is told apart from every failure below only by the call; no other ending passes.
+
 "Not empty" is :func:`is_speakable` — at least one character whose Unicode
 category starts with ``L`` or ``N``, so Hebrew, Latin and digits all count and
 punctuation, whitespace and format characters do not. It is deliberately *not*
@@ -149,6 +154,7 @@ from embodiment.loop import EXIT_BUDGET, LoopAborted, LoopControls, LoopOutcome
 from embodiment.loop import run as loop_run
 from embodiment.perception import perceive
 from embodiment.safe_reason import describe_exception
+from embodiment.silence import chosen_silence
 from embodiment.tools import BOUND_REGISTRY_ATTR, ToolRegistry, tools_withheld
 
 __all__ = [
@@ -317,7 +323,10 @@ class TurnConfig:
 class TurnResult:
     """What one spoken turn produced.
 
-    :attr:`spoken` is never empty — that is the point of the whole module.
+    :attr:`spoken` is never empty — that is the point of the whole module — with one
+    exception the model has to ask for: :attr:`silence` is the reason when the turn
+    ended in ``stay_silent`` (:mod:`embodiment.silence`), and then :attr:`spoken` is
+    ``""``. It is ``None`` on every other turn.
     """
 
     spoken: str
@@ -326,6 +335,7 @@ class TurnResult:
     steps: int = 0
     exit_reason: str = ""
     packet: Optional[ContextPacket] = None
+    silence: Optional[str] = None
 
     @property
     def degraded(self) -> bool:
@@ -333,13 +343,16 @@ class TurnResult:
         return bool(self.degradations)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "spoken": self.spoken,
             "degradations": [d.to_dict() for d in self.degradations],
             "tool_calls": list(self.tool_calls),
             "steps": self.steps,
             "exit_reason": self.exit_reason,
         }
+        if self.silence is not None:
+            data["silence"] = self.silence  # only a chosen silence carries the key
+        return data
 
 
 # ── the model-seam recorder ───────────────────────────────────────────────────
@@ -417,7 +430,8 @@ def turn(
     tools: Optional[ToolRegistry] = None,
     config: Optional[TurnConfig] = None,
 ) -> TurnResult:
-    """Drive ONE spoken turn. Never raises; :attr:`TurnResult.spoken` is never empty.
+    """Drive ONE spoken turn. Never raises; :attr:`TurnResult.spoken` is never empty,
+    unless the model chose silence through ``stay_silent`` (:attr:`TurnResult.silence`).
 
     Args:
         text: the listener's transcription, used **verbatim**.
@@ -474,7 +488,12 @@ def turn(
         for entry in registry.degradations
     )
 
-    spoken = _speak(outcome, recorder, cfg, degradations, aborted=aborted)
+    # A chosen silence (issue 90) is the one ending the never-silent rule lets through:
+    # the model asked for it by name, so no rung below runs and nothing is recorded.
+    silence = chosen_silence(outcome) if aborted is None else None
+    spoken = (
+        "" if silence is not None else _speak(outcome, recorder, cfg, degradations, aborted=aborted)
+    )
     return TurnResult(
         spoken=spoken,
         degradations=tuple(degradations),
@@ -482,6 +501,7 @@ def turn(
         steps=_model_turns(outcome),
         exit_reason=outcome.exit_reason if outcome is not None else "",
         packet=packet,
+        silence=silence,
     )
 
 

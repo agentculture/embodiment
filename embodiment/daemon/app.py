@@ -144,7 +144,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from embodiment import memory as memory_module
-from embodiment import mesh_judge, mesh_tools, safe_reason, vectors
+from embodiment import mesh_judge, mesh_tools, safe_reason
+from embodiment import silence as silence_module
+from embodiment import vectors
 from embodiment import voice_latency as voice_latency_module
 from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ
 from embodiment.audio.endpoint import NullEndpoint
@@ -2925,8 +2927,8 @@ class DaemonApp:
             # the wire: bind_tools closes over the registry as it is, and
             # turn.turn records a registry whose tools the model was never
             # shown. The registry is otherwise empty by default, which is the
-            # package's own rule — this daemon binds exactly two tools, both
-            # over Gwen's own private memory.
+            # package's own rule — this daemon binds two tools over Gwen's own
+            # private memory, and stay_silent (below).
             self._tools.register(
                 REMEMBER_TOOL_NAME,
                 {
@@ -2955,6 +2957,10 @@ class DaemonApp:
                 self._forget_tool,
                 description=FORGET_TOOL_DESCRIPTION,
             )
+        # Every turn is offered chosen silence (issue 90): every completion's registry
+        # starts from this one (``_turn_tools`` copies it), whatever path started it.
+        silence_module.register_stay_silent(self._tools)
+        self._silences = silence_module.SilenceCount()
         prebound = getattr(complete, BOUND_REGISTRY_ATTR, None) is self._tools
         #: The schema-aware seam, kept so a typed turn can bind its OWN registry
         #: (memory tools + that turn's library tools, t13). ``None`` when the
@@ -4364,14 +4370,14 @@ class DaemonApp:
         failed = turn.result is None or turn.unavailable
         self._tally_turn(failed)
 
-        final = turn.final_text or " ".join(outcome.spoken) or FALLBACK_TEXT
+        final = _voice_final(turn.final_text, outcome)  # "" only for a chosen silence
         cut = _spoken_cut(final)
         if cut is not None:
             self._record(APP_REPLY_TRUNCATED, f"the voice speaks {cut[0]} of {cut[1]} characters")
         result = turn.result or TurnResult(spoken=final)
         result = replace(result, spoken=final, steps=max(result.steps, turn.steps))
         superseded = self._is_superseded(serial)
-        if superseded and not turn.handed:
+        if superseded and not turn.handed and final:
             # Dropped before a word reached the voice: still shown, marked.
             self._publish_reply(final, superseded=True)
         if self._voice is not None:
@@ -4388,7 +4394,7 @@ class DaemonApp:
 
         # The transcript record carries the timings, so a reader has the turn
         # and its measurement in one place rather than two files to join.
-        if session is not None:
+        if session is not None and final:
             self._safely(
                 lambda: session.add_assistant(
                     result.spoken,
@@ -4497,7 +4503,10 @@ class DaemonApp:
             here.mesh_consumed = True  # the mesh answers it read were used
         # Before the session, the transcript, the bus or the voice see it.
         scrubbed = self._scrub_reply(result.spoken)
-        spoken = self._answer_tool_step(scrubbed, before, language="en" if english else "he")
+        silent = self._noted_silence(result, path)
+        spoken = self._answer_tool_step(
+            scrubbed, before, language="en" if english else "he", silent=silent
+        )
         spoken = self._reply_checks(here, spoken, english, result.tool_calls)
         # Operator, 2026-10-31: "I need to know when fallback occurs". The code of the
         # fixed text that stood in for the model's answer, shown with the reply.
@@ -4548,7 +4557,7 @@ class DaemonApp:
         if request.memory:
             turn.rendered_ids = self._seen(request.memory).ids
         turn.final_text = " ".join((*request.spoken, result.spoken)).strip()
-        return result.spoken
+        return _reply_text(result)
 
     def _voice_refused_reply(self, turn: _VoiceTurn) -> str:
         """The voice turn's own line when no model may answer it (no persona, or gated)."""
@@ -4820,6 +4829,13 @@ class DaemonApp:
                 live.flush()
             turn.replying = False
             self._mesh_end(turn)
+        return self._typed_reply(turn, outcome, labels)
+
+    def _typed_reply(self, turn: _TextTurn, outcome: Any, labels: dict[str, Any]) -> str:
+        """A finished typed turn's reply, published to the page; a chosen silence (issue
+        90) is neither published nor kept: :class:`TextTurns` writes nothing as Gwen's."""
+        if getattr(outcome, "silent", False):
+            return silence_module.SilentReply()
         reply = turn.final_text or turn.first_text or " ".join(outcome.spoken)
         if turn.collector is not None and turn.collector.library_text_in_context and reply:
             with self._lock:
@@ -4876,7 +4892,7 @@ class DaemonApp:
         if request.memory:
             turn.records = self._seen(request.memory).records
         turn.final_text = result.spoken
-        return result.spoken
+        return _reply_text(result)
 
     def _text_follow_up(self, request: CompletionRequest) -> str:
         """Compose a typed turn's late memory follow-up; route it to that turn's serial."""
@@ -5852,9 +5868,10 @@ class DaemonApp:
         offered (t15) — never with the mesh switched off."""
         base = self._turn_tool_prompt_base(collector, persona)
         mesh = self._mesh_prompt_line(persona)
-        if not mesh:
-            return base
-        return f"{base}\n{mesh}" if base else mesh
+        silent = silence_module.prompt_line(
+            tool_prompt_language(persona if persona is not None else builtin_persona())
+        )
+        return "\n".join(line for line in (base, mesh, silent) if line)
 
     def _turn_tool_prompt_base(
         self, collector: Optional[Any], persona: Optional[Persona] = None
@@ -6859,6 +6876,8 @@ class DaemonApp:
                 self._tls.conversation_session = None
         finally:
             lane.book.end_turn(turn_id)
+        if result.silent:
+            return  # Gwen chose not to answer the agent (issue 90): counted, not a failure
         reply = result.reply if result.ok else ""
         if not reply:
             with self._lock:
@@ -7752,7 +7771,7 @@ class DaemonApp:
             )
 
     def _answer_tool_step(
-        self, spoken: str, before: tuple[int, ...], *, language: str = "he"
+        self, spoken: str, before: tuple[int, ...], *, language: str = "he", silent: bool = False
     ) -> str:
         """Keep d7's promise that a tool round is never silent.
 
@@ -7766,9 +7785,12 @@ class DaemonApp:
         confirmation is a claim: the fixed sentence for the tool that
         **wrote**, and otherwise the generic apology. A refused store must
         never be answered with "I saved it".
+
+        A *silent* turn (the model called ``stay_silent``, issue 90) chose to say
+        nothing: a confirmation spoken after it would defeat the choice, so none is.
         """
         after = self._tool_counts()
-        if after[0] == before[0] or _says_something(spoken, language):
+        if silent or after[0] == before[0] or _says_something(spoken, language):
             return spoken
         confirmations = TOOL_CONFIRMATION_EN if language == "en" else TOOL_CONFIRMATION
         apology = FALLBACK_TEXT_EN if language == "en" else FALLBACK_TEXT
@@ -7795,6 +7817,16 @@ class DaemonApp:
             {"component": "voice", "status": "confirmed", "reason": f"tool-reply-unspoken:{tool}"},
         )
         return replacement
+
+    def _noted_silence(self, result: TurnResult, path: str) -> bool:
+        """True when *result* chose silence (``stay_silent``, issue 90), which is then
+        counted and published with its reason. Never a degradation: the model asked."""
+        if result.silence is None:
+            return False
+        self._silences.note()
+        event = silence_module.silence_event(self._scrub_reply(result.silence), path)
+        self._publish(silence_module.SILENCE_EVENT_KIND, event)
+        return True
 
     def _note_timing(self, timing: TurnTiming) -> None:
         """Keep one turn's measurement where a reader can find it. Never raises."""
@@ -9093,6 +9125,7 @@ class DaemonApp:
                 "dropped": self._turns_dropped,
                 "failed": self._turns_failed,
                 "queued": self._turn_queue.qsize(),
+                "chosen_silence": self._silences.count,
             }
             audio = {
                 "frames_captured": self._frames_captured,
@@ -9566,6 +9599,19 @@ def _answered(result: TurnResult, refused: bool) -> bool:
     """A completion answered in its own words: prose, no refusal, no fixed fallback."""
     spoken = (result.spoken or "").strip()
     return bool(spoken) and not refused and spoken not in (FALLBACK_TEXT, FALLBACK_TEXT_EN)
+
+
+def _voice_final(final_text: str, outcome: Any) -> str:
+    """A voice turn's last words: ``""`` for a chosen silence (issue 90), else what was
+    said, else the never-silent fallback."""
+    if getattr(outcome, "silent", False):
+        return ""
+    return final_text or " ".join(outcome.spoken) or FALLBACK_TEXT
+
+
+def _reply_text(result: TurnResult) -> str:
+    """*result*'s words for a ``-> str`` seam: a chosen silence as its marker."""
+    return silence_module.SilentReply() if result.silence is not None else result.spoken
 
 
 def _fell_back(result: TurnResult) -> bool:

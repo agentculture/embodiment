@@ -26,6 +26,7 @@ export const EVENT_KINDS = [
   "stream",
   "run",
   "arrival",
+  "silence",
 ] as const;
 
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -33,7 +34,13 @@ export type EventKind = (typeof EVENT_KINDS)[number];
 /** kind -> whether it can carry speech (schema.json's own note on
  *  transcript/reply; mirrors embodiment.bus.SPEECH_KINDS). Never rendered
  *  outside the transcript pane. */
-export const SPEECH_KINDS: ReadonlySet<EventKind> = new Set(["transcript", "reply", "mesh", "stream"]);
+export const SPEECH_KINDS: ReadonlySet<EventKind> = new Set([
+  "transcript",
+  "reply",
+  "mesh",
+  "stream",
+  "silence",
+]);
 
 /**
  * embodiment/bus.py's HEARTBEAT_INTERVAL_S (embodiment/bus.py, module
@@ -211,6 +218,16 @@ export interface ArrivalData extends EventEnvelopeData {
   /** Epoch seconds. */
   at: number;
   run_id?: string;
+}
+
+/**
+ * Gwen chose silence (issue 90): she called stay_silent(reason), and nothing was
+ * spoken or written for the turn. SPEECH-CARRYING: `reason` is her own sentence.
+ */
+export interface SilenceData extends EventEnvelopeData {
+  reason: string;
+  /** The turn's path: "voice" or "typed". */
+  path?: string;
 }
 
 // heartbeat carries no required fields (schema.json: "required": []).

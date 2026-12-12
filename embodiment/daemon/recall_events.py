@@ -149,6 +149,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from embodiment import safe_reason
+from embodiment.silence import SilentReply
 from embodiment.turn import FALLBACK_TEXT, is_speakable
 from embodiment.voice import split_sentences
 
@@ -237,6 +238,8 @@ DROP_RECALL_FAILED = "recall-failed"
 DROP_SPEAK_FAILED = "speak-failed"
 DROP_SUPERSEDED = "superseded"
 DROP_UNSPEAKABLE = "unspeakable"
+#: The reply was a chosen silence (issue 90): a late memory must not break it.
+DROP_CHOSE_SILENCE = "chose-silence"
 
 # ── recorded through the record sink (C3) ────────────────────────────────
 
@@ -329,6 +332,9 @@ class ReplyOutcome:
     restarted: bool = False
     interrupted: bool = False
     sentences_dropped: int = 0
+    #: The first completion chose silence (``stay_silent``): nothing was said, and no
+    #: fallback stood in for it.
+    silent: bool = False
 
 
 @dataclass(frozen=True)
@@ -379,6 +385,8 @@ class _Turn:
     spoken: list[str] = field(default_factory=list)
     #: Set by the recall job once its arrival is stored or handed on (or failed).
     landed: threading.Event = field(default_factory=threading.Event)
+    #: The reply was a chosen silence; a late arrival is dropped, never followed up.
+    silent: bool = False
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -801,7 +809,8 @@ class BackgroundRecall:
                 self._head_start_hits += 1
         return arrival
 
-    def _reply(self, turn: _Turn, head: Optional[_Arrival] = None) -> ReplyOutcome:
+    def _first(self, turn: _Turn, head: Optional[_Arrival]) -> Optional[str]:
+        """The reply's first completion: with the head-start memory when it landed."""
         first = None
         if head is not None:
             first = self._complete_text(
@@ -809,6 +818,13 @@ class BackgroundRecall:
             )
         if first is None:  # no head-start memory, or its completion failed: plain reply
             first = self._complete_text(CompletionRequest(PURPOSE_REPLY, turn.query))
+        return first
+
+    def _reply(self, turn: _Turn, head: Optional[_Arrival] = None) -> ReplyOutcome:
+        first = self._first(turn, head)
+        if isinstance(first, SilentReply):  # chosen, not failed: no fallback is spoken
+            turn.silent = True
+            return ReplyOutcome(turn_id=turn.turn_id, silent=True)
         if first is None:
             first = FALLBACK_TEXT  # the reply keeps the never-silent rule
         remaining = self._split(first) or [FALLBACK_TEXT]
@@ -895,6 +911,8 @@ class BackgroundRecall:
         except Exception as exc:  # noqa: BLE001  # the model is a seam
             self._record(RECALL_EVENTS_COMPLETE_FAILED, safe_reason.describe_exception(exc))
             return None
+        if isinstance(text, SilentReply):
+            return text  # a chosen silence is not a failed completion
         if not isinstance(text, str) or not is_speakable(text):
             self._record(
                 RECALL_EVENTS_COMPLETE_FAILED,
@@ -1010,6 +1028,8 @@ class BackgroundRecall:
                 self._count_locked(turn, arrival, LANDED_DROPPED, outcome.reason or "unknown")
 
     def _late_gate(self, turn: _Turn, arrival: _Arrival) -> str:
+        if turn.silent:
+            return DROP_CHOSE_SILENCE
         threshold = _finite(self._config.follow_up_threshold)
         if threshold is None:
             return DROP_NO_THRESHOLD

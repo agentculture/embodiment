@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "kind": "silence",
+  "ts": "2026-12-13T09:00:00.000Z",
+  "seq": 41,
+  "source": "app://embodiment",
+  "data": {
+    "reason": "They were talking to each other, not to me.",
+    "path": "voice"
+  }
+}

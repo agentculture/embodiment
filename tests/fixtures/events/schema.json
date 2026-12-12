@@ -74,6 +74,10 @@
     "arrival": {
       "required": ["id", "level", "source", "conversation_id", "seen", "at"],
       "note": "LOCAL ONLY (D5): something reached Gwen. id: the arrival's id. level: 'quiet', 'normal' or 'urgent'. source: where it came from (a short token such as 'run' or a relay's name), never free text. conversation_id: the conversation it belongs to. seen: boolean, whether the operator saw it. at: epoch seconds. run_id: the run, when the arrival is a run's end, question or failure. Never the arrival's text: the page reads it from Gwen."
+    },
+    "silence": {
+      "required": ["reason"],
+      "note": "SPEECH-CARRYING (issue 90): Gwen chose silence by calling stay_silent(reason); nothing was spoken or written for the turn. reason: her own short sentence saying why (capped at 300 characters). path: the turn's path, 'voice' or 'typed'. Never a degradation: a chosen silence has its own counter (status turns.chosen_silence)."
     }
   }
 }
