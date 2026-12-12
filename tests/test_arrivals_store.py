@@ -1,0 +1,227 @@
+import json
+import os
+import stat
+
+from embodiment.arrivals import store as st
+
+DAY = 24 * 3600.0
+START = 10_000_000.0
+RELAY_SOURCE = "relay"
+RUN_ID = "run-1"
+
+
+class Clock:
+    def __init__(self, t=START):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def make(tmp_path, clock=None, known=(), **kw):
+    return st.ArrivalStore(
+        tmp_path / st.ARRIVALS_NAME,
+        clock or Clock(),
+        run_known=lambda rid: rid in known,
+        **kw,
+    )
+
+
+def add(s, event_id="e1", at=START, **kw):
+    args = {"level": st.NORMAL, "source": RELAY_SOURCE, "text": "hello"}
+    args.update(kw)
+    return s.add(event_id, at=at, **args)
+
+
+def test_written_to_disk_before_ack_0600_with_version(tmp_path):
+    s = make(tmp_path)
+    res = add(s, conversation_id="c1")
+    path = tmp_path / st.ARRIVALS_NAME
+    assert res.status == st.STORED
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    on_disk = json.loads(path.read_text())
+    assert on_disk["version"] == st.FORMAT_VERSION
+    assert "e1" in on_disk["arrivals"]
+
+
+def test_keeps_level_source_conversation_seen_and_time_across_restart(tmp_path):
+    clock = Clock()
+    add(make(tmp_path, clock), level=st.URGENT, conversation_id="c1", at=START - 5)
+    got = make(tmp_path, clock).get("e1")
+    assert got["level"] == st.URGENT
+    assert got["source"] == RELAY_SOURCE
+    assert got["conversation_id"] == "c1"
+    assert got["seen"] is False
+    assert got["at"] == START - 5
+    assert got["received_at"] == START
+
+
+def test_seen_state_survives_restart(tmp_path):
+    s = make(tmp_path)
+    add(s)
+    assert s.mark_seen(["e1", "nope"]) == 1
+    assert s.mark_seen(["e1"]) == 0
+    again = make(tmp_path)
+    assert again.get("e1")["seen"] is True
+    assert again.unseen_count() == 0
+
+
+def test_duplicate_event_id_is_kept_once_and_counted(tmp_path):
+    s = make(tmp_path)
+    add(s)
+    res = add(s, text="other")
+    assert res.status == st.DUPLICATE
+    assert res.ok
+    assert len(s.list()) == 1
+    assert s.get("e1")["text"] == "hello"
+    assert s.status()["duplicates"] == 1
+
+
+def test_event_older_than_the_age_is_dropped_and_counted(tmp_path):
+    s = make(tmp_path)
+    res = add(s, at=START - st.MAX_EVENT_AGE_S - 1)
+    assert res.status == st.DROPPED_OLD
+    assert s.list() == []
+    assert make(tmp_path).status()["dropped_old"] == 1
+
+
+def test_event_at_the_age_is_kept(tmp_path):
+    assert add(make(tmp_path), at=START - st.MAX_EVENT_AGE_S).status == st.STORED
+
+
+def test_relayed_run_event_for_a_known_run_is_dropped_and_counted(tmp_path):
+    s = make(tmp_path, known={RUN_ID})
+    res = add(s, run_id=RUN_ID)
+    assert res.status == st.DROPPED_RUN_KNOWN
+    assert s.list() == []
+    assert s.status()["dropped_run_known"] == 1
+
+
+def test_run_readers_own_arrival_is_not_dropped_for_its_run_id(tmp_path):
+    s = make(tmp_path, known={RUN_ID})
+    res = add(s, run_id=RUN_ID, origin=st.ORIGIN_RUN, kind="question")
+    assert res.status == st.STORED
+
+
+def test_relayed_event_for_an_unknown_run_is_kept(tmp_path):
+    assert add(make(tmp_path, known={"other"}), run_id=RUN_ID).status == st.STORED
+
+
+def test_arrival_past_its_bound_is_pruned_and_counted(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    clock.t += st.MAX_ARRIVAL_AGE_S + 1
+    assert s.list() == []
+    assert make(tmp_path, clock).get("e1") is None
+    assert s.status()["pruned"] == 1
+
+
+def test_arrival_within_its_bound_is_kept(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    clock.t += st.MAX_ARRIVAL_AGE_S
+    assert len(s.list()) == 1
+
+
+def test_prune_method_applies_the_bound(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    clock.t += st.MAX_ARRIVAL_AGE_S + 1
+    assert s.prune() == 1
+    assert s.prune() == 0
+
+
+def test_count_cap_prunes_the_oldest(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=2)
+    for n in range(3):
+        add(s, event_id=f"e{n}", at=clock.t)
+        clock.t += 1
+    assert [a["arrival_id"] for a in s.list()] == ["e1", "e2"]
+
+
+def test_run_past_the_core_retention_is_shown_as_gone_not_failed(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s, run_id=RUN_ID, origin=st.ORIGIN_RUN, kind="failed")
+    add(s, event_id="e2", run_id="run-2", origin=st.ORIGIN_RUN)
+    clock.t += st.RUN_RETENTION_S + 1
+    assert st.past_retention(START, clock.t)
+    assert s.mark_run_gone(RUN_ID) == 1
+    assert s.mark_run_gone(RUN_ID) == 0
+    got = make(tmp_path, clock).get("e1")
+    assert got["gone"] is True
+    assert got["kind"] == "failed"
+    assert make(tmp_path, clock).get("e2")["gone"] is False
+
+
+def test_a_run_inside_retention_is_not_past_it():
+    assert not st.past_retention(START, START + st.RUN_RETENTION_S)
+
+
+def test_list_since_and_unseen_only(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s, event_id="a", at=clock.t)
+    clock.t += 10
+    add(s, event_id="b", at=clock.t)
+    s.mark_seen(["a"])
+    assert [a["arrival_id"] for a in s.list(since=START)] == ["b"]
+    assert [a["arrival_id"] for a in s.list(unseen_only=True)] == ["b"]
+    assert s.status()["unseen"] == 1
+
+
+def test_invalid_input_is_refused(tmp_path):
+    s = make(tmp_path)
+    assert add(s, level="loud").status == st.INVALID
+    assert add(s, event_id="").status == st.INVALID
+    assert add(s, source="").status == st.INVALID
+    assert add(s, origin="mars").status == st.INVALID
+    assert add(s, at="now").status == st.INVALID
+    assert add(s, run_id=5).status == st.INVALID
+    assert s.list() == []
+
+
+def test_text_is_bounded(tmp_path):
+    s = make(tmp_path)
+    add(s, text="x" * (st.MAX_TEXT_CHARS + 50))
+    assert len(s.get("e1")["text"]) == st.MAX_TEXT_CHARS
+
+
+def test_corrupt_file_is_set_aside_and_start_empty(tmp_path):
+    path = tmp_path / st.ARRIVALS_NAME
+    path.write_text("{not json")
+    s = make(tmp_path)
+    assert s.list() == []
+    assert s.unreadable == 1
+    assert (tmp_path / f"{st.ARRIVALS_NAME}.unreadable").exists()
+
+
+def test_other_format_version_is_left_unread(tmp_path):
+    path = tmp_path / st.ARRIVALS_NAME
+    path.write_text(json.dumps({"version": st.FORMAT_VERSION + 1, "arrivals": {}}))
+    s = make(tmp_path)
+    assert s.list() == []
+    assert s.unreadable == 1
+    assert (tmp_path / f"{st.ARRIVALS_NAME}.unreadable").exists()
+
+
+def test_invalid_stored_record_is_skipped(tmp_path):
+    path = tmp_path / st.ARRIVALS_NAME
+    body = {"version": st.FORMAT_VERSION, "arrivals": {"bad": {"level": "x"}}}
+    path.write_text(json.dumps(body))
+    assert make(tmp_path).list() == []
+
+
+def test_save_failure_is_a_value_and_nothing_is_kept(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    s = st.ArrivalStore(blocker / st.ARRIVALS_NAME, Clock())
+    res = add(s)
+    assert res.status == st.SAVE_FAILED
+    assert not res.ok
+    assert s.list() == []
+    assert s.save_failures >= 1
