@@ -116,6 +116,16 @@ class _SlowClient:
         pass
 
 
+_ARRIVAL = {
+    "id": "a1",
+    "level": "normal",
+    "source": "run",
+    "conversation_id": "c",
+    "seen": False,
+    "at": 1.0,
+}
+
+
 def _load_fixture(kind: str) -> dict:
     return json.loads((FIXTURES_DIR / f"{kind}.json").read_text())
 
@@ -205,6 +215,20 @@ class TestSchemaValidation:
                 },
             ),
             ("clients", {"count": "two", "remote": 0}),  # count not int
+            ("run", {"run_id": "r1", "state": "done"}),  # missing at
+            ("run", {"run_id": "r1", "state": "paused", "at": 1.0}),  # not a run state
+            ("arrival", {"id": "a1", "level": "normal", "source": "run", "at": 1.0}),
+            (
+                "arrival",
+                {
+                    "id": "a1",
+                    "level": "loud",
+                    "source": "run",
+                    "conversation_id": "c",
+                    "seen": False,
+                    "at": 1.0,
+                },
+            ),  # not a level
         ],
     )
     def test_invalid_payload_refused_and_recorded(self, kind, bad_data):
@@ -258,6 +282,13 @@ class TestSchemaValidation:
             ("clients", {"count": 2, "remote": 0}, None),
             ("degradation", {"source": "x", "code": "c", "reason": "y"}, None),
             ("heartbeat", {}, None),
+            ("run", {"run_id": "r1", "state": "done", "at": 1.0}, None),
+            ("run", {"run_id": "", "state": "done", "at": 1.0}, "run_id"),
+            ("run", {"run_id": "r1", "state": "paused", "at": 1.0}, "state"),
+            ("arrival", {**_ARRIVAL, "id": ""}, "id"),
+            ("arrival", {**_ARRIVAL, "level": "loud"}, "level"),
+            ("arrival", {**_ARRIVAL, "seen": 0}, "seen"),
+            ("arrival", _ARRIVAL, None),
         ],
     )
     def test_validate_data_names_the_first_bad_field(self, kind, data, expected):
@@ -1393,6 +1424,38 @@ def test_local_only_kinds_reach_subscribers_but_never_the_broker(kind):
         bus.close(deadline=1.0)
 
 
-def test_only_gwens_own_conversation_event_is_local_only():
-    """d8 keeps ``conversation`` in-process; speech and features still reach the broker."""
-    assert LOCAL_ONLY_KINDS == {"conversation"}
+def test_gwens_own_events_are_local_only():
+    """d8 keeps ``conversation`` in-process, D5 adds ``run`` and ``arrival``; speech and
+    features still reach the broker."""
+    assert LOCAL_ONLY_KINDS == {"conversation", "run", "arrival"}
+
+
+@pytest.mark.parametrize("kind", ["run", "arrival"])
+def test_run_and_arrival_publish_forwards_nothing_to_the_broker_client(kind):
+    """h57: a run event and an arrival reach subscribers and never the broker client."""
+    bus, client = _bus_with_ok_client()
+    sub = bus.subscribe(kinds={kind})
+    try:
+        assert kind in LOCAL_ONLY_KINDS
+        data = json.loads((FIXTURES_DIR / f"{kind}.json").read_text())["data"]
+        assert bus.publish(kind, data) is not None
+        bus.close(deadline=1.0)
+        assert client.published == []
+        assert [e.kind for e in sub.drain()] == [kind]
+    finally:
+        bus.close(deadline=1.0)
+
+
+@pytest.mark.parametrize("kind", ["run", "arrival"])
+def test_run_and_arrival_with_a_missing_field_are_refused(kind):
+    """o7: a publish missing a required field is refused and recorded, never delivered."""
+    bus, client = _bus_with_ok_client()
+    sub = bus.subscribe(kinds={kind})
+    try:
+        data = json.loads((FIXTURES_DIR / f"{kind}.json").read_text())["data"]
+        del data["at"]
+        assert bus.publish(kind, data) is None
+        assert sub.qsize() == 0
+        assert client.published == []
+    finally:
+        bus.close(deadline=1.0)

@@ -71,6 +71,10 @@ export interface EventStreamSnapshot {
   todo: EventEnvelope<"todo"> | null;
   /** Mesh events (asks, answers, agent contacts, Gwen's replies), oldest first, bounded. */
   mesh: EventEnvelope<"mesh">[];
+  /** Run events (a run Gwen started changed), oldest first, bounded. */
+  runs: EventEnvelope<"run">[];
+  /** Arrival events (something reached Gwen), oldest first, bounded. */
+  arrivals: EventEnvelope<"arrival">[];
   /** Typed turns' text as it streams (d5), by request id, bounded. */
   liveText: LiveMap;
   /** transcript + reply, merged into one speech log in arrival order. */
@@ -121,6 +125,8 @@ interface DataState {
   conversation: EventEnvelope<"conversation"> | null;
   todo: EventEnvelope<"todo"> | null;
   mesh: EventEnvelope<"mesh">[];
+  runs: EventEnvelope<"run">[];
+  arrivals: EventEnvelope<"arrival">[];
   liveText: LiveMap;
   transcript: EventEnvelope<"transcript" | "reply">[];
   degradations: EventEnvelope<"degradation">[];
@@ -139,6 +145,8 @@ const INITIAL_DATA: DataState = {
   conversation: null,
   todo: null,
   mesh: [],
+  runs: [],
+  arrivals: [],
   liveText: {},
   transcript: [],
   degradations: [],
@@ -158,6 +166,8 @@ type Action =
   | { type: "todo"; envelope: EventEnvelope<"todo">; data: EventEnvelopeData }
   | { type: "mesh"; envelope: EventEnvelope<"mesh"> }
   | { type: "stream"; data: Record<string, unknown> }
+  | { type: "run"; envelope: EventEnvelope<"run"> }
+  | { type: "arrival"; envelope: EventEnvelope<"arrival"> }
   | { type: "speech"; envelope: EventEnvelope<"transcript" | "reply">; data: TranscriptData | ReplyData }
   | { type: "degradation"; envelope: EventEnvelope<"degradation">; data: DegradationData }
   | { type: "dropped" }
@@ -165,6 +175,9 @@ type Action =
 
 /** How many mesh events the page keeps: a long afternoon of asks and agent contacts. */
 const MESH_EVENTS_KEPT = 200;
+
+/** How many run and arrival events the page keeps, each. */
+const RUN_EVENTS_KEPT = 200;
 
 function reducer(prev: DataState, action: Action): DataState {
   switch (action.type) {
@@ -189,6 +202,14 @@ function reducer(prev: DataState, action: Action): DataState {
     case "mesh": {
       const next = [...prev.mesh, action.envelope];
       return { ...prev, mesh: next.length > MESH_EVENTS_KEPT ? next.slice(-MESH_EVENTS_KEPT) : next };
+    }
+    case "run": {
+      const next = [...prev.runs, action.envelope];
+      return { ...prev, runs: next.length > RUN_EVENTS_KEPT ? next.slice(-RUN_EVENTS_KEPT) : next };
+    }
+    case "arrival": {
+      const next = [...prev.arrivals, action.envelope];
+      return { ...prev, arrivals: next.length > RUN_EVENTS_KEPT ? next.slice(-RUN_EVENTS_KEPT) : next };
     }
     case "speech": {
       const next = [...prev.transcript, action.envelope];
@@ -400,6 +421,12 @@ export function useEventStream(
         case "stream":
           dispatch({ type: "stream", data: envelope.data as Record<string, unknown> });
           break;
+        case "run":
+          dispatch({ type: "run", envelope: envelope as EventEnvelope<"run"> });
+          break;
+        case "arrival":
+          dispatch({ type: "arrival", envelope: envelope as EventEnvelope<"arrival"> });
+          break;
         case "conversation":
           dispatch({
             type: "conversation",
@@ -483,6 +510,8 @@ export function useEventStream(
     conversation: data.conversation,
     todo: data.todo,
     mesh: data.mesh,
+    runs: data.runs,
+    arrivals: data.arrivals,
     liveText: data.liveText,
     transcript: data.transcript,
     degradations: data.degradations,

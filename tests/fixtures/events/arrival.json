@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "kind": "arrival",
+  "ts": "2026-12-13T12:00:05.000Z",
+  "seq": 14,
+  "source": "app://embodiment",
+  "data": {
+    "id": "arr-0a1b2c3d4e5f",
+    "level": "normal",
+    "source": "run",
+    "conversation_id": "20261213T115900Z-0a1b2c3d",
+    "seen": false,
+    "at": 1797163205.0,
+    "run_id": "run-0a1b2c3d4e5f"
+  }
+}
