@@ -66,6 +66,14 @@
     "stream": {
       "required": ["request_id", "channel", "text"],
       "note": "SPEECH-CARRYING (deviation d5): a typed turn's live text, for the page that asked. request_id: the page's chat request id. channel: 'reasoning' or 'content'. text: everything that channel has said so far in this model step (cumulative, scrubbed like a reply; a later event supersedes an earlier one). step: the model step, from 0. Dropped first under back-pressure."
+    },
+    "run": {
+      "required": ["run_id", "state", "at"],
+      "note": "LOCAL ONLY (D5): a run Gwen started in the culture-agents core changed. run_id: the core's run id. state: 'started', 'question' (a question is waiting), 'done', 'failed', 'cancelled' or 'gone' (the core removed the run's directory). at: epoch seconds. conversation_id: the conversation the run belongs to, when known. Never the run's text, a question's words or a token: the page reads those from Gwen after it opens."
+    },
+    "arrival": {
+      "required": ["id", "level", "source", "conversation_id", "seen", "at"],
+      "note": "LOCAL ONLY (D5): something reached Gwen. id: the arrival's id. level: 'quiet', 'normal' or 'urgent'. source: where it came from (a short token such as 'run' or a relay's name), never free text. conversation_id: the conversation it belongs to. seen: boolean, whether the operator saw it. at: epoch seconds. run_id: the run, when the arrival is a run's end, question or failure. Never the arrival's text: the page reads it from Gwen."
     }
   }
 }

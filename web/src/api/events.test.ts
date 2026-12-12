@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseEnvelopeFrame } from "./events";
+import { EVENT_KINDS, parseEnvelopeFrame } from "./events";
 
+import arrivalFixture from "../../../tests/fixtures/events/arrival.json";
+import runFixture from "../../../tests/fixtures/events/run.json";
+import schema from "../../../tests/fixtures/events/schema.json";
 import stateFixture from "../../../tests/fixtures/events/state.json";
 
 describe("parseEnvelopeFrame — round 2: the wire carries the WHOLE envelope", () => {
@@ -83,5 +86,29 @@ describe("parseEnvelopeFrame — round 2: the wire carries the WHOLE envelope", 
     // from which addEventListener fired, not this field)
     expect(result.envelope).not.toBeNull();
     expect(result.envelope?.kind).toBe("not-a-real-kind");
+  });
+});
+
+describe("the kinds against tests/fixtures/events/schema.json", () => {
+  it("names exactly the kinds the schema lists", () => {
+    expect([...EVENT_KINDS].sort()).toEqual(Object.keys(schema.kinds).sort());
+  });
+
+  it.each(["run", "arrival"] as const)("%s's fixture carries every required field", (kind) => {
+    const fixture = kind === "run" ? runFixture : arrivalFixture;
+    expect(fixture.kind).toBe(kind);
+    const required = (schema.kinds as Record<string, { required: string[] }>)[kind].required;
+    for (const field of required) {
+      expect(fixture.data).toHaveProperty(field);
+    }
+  });
+
+  it.each([
+    ["run", runFixture],
+    ["arrival", arrivalFixture],
+  ] as const)("%s's fixture parses off the wire as an envelope", (kind, fixture) => {
+    const result = parseEnvelopeFrame(JSON.stringify(fixture));
+    expect(result.rejectionReason).toBeUndefined();
+    expect(result.envelope?.kind).toBe(kind);
   });
 });

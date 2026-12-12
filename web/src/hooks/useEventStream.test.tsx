@@ -350,6 +350,12 @@ describe("useEventStream", () => {
           // Mesh events accumulate in a bounded list, like degradations.
           expect(result.current.mesh).toHaveLength(1);
           expect(result.current.mesh[0]?.data).toEqual(fixture.data);
+        } else if (kind === "run") {
+          expect(result.current.runs).toHaveLength(1);
+          expect(result.current.runs[0]?.data).toEqual(fixture.data);
+        } else if (kind === "arrival") {
+          expect(result.current.arrivals).toHaveLength(1);
+          expect(result.current.arrivals[0]?.data).toEqual(fixture.data);
         } else {
           expect(field?.data).toEqual(fixture.data);
         }
