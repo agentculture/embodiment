@@ -10,6 +10,7 @@ import type { ReactNode, Ref } from "react";
 import type { ChatSource } from "../api/chat";
 import { kindInfo } from "../api/kinds";
 import { Reader, type ReaderHandle } from "./Reader";
+import { StateDot } from "./StateDot";
 
 export interface AnswerSources {
   key: string;
@@ -17,7 +18,7 @@ export interface AnswerSources {
   sources: ChatSource[];
 }
 
-export type SideTab = "sources" | "library";
+export type SideTab = "sources" | "library" | "runs";
 
 export interface SourcesPaneProps {
   answers: AnswerSources[];
@@ -26,6 +27,10 @@ export interface SourcesPaneProps {
   onTab: (tab: SideTab) => void;
   /** The Library tab's content (the library list). */
   library: ReactNode;
+  /** The Runs tab's content (the runs pane); no tab when absent. */
+  runs?: ReactNode;
+  /** How many runs have a question waiting: the Runs tab shows a dot. */
+  runsWaiting?: number;
   secret?: string;
   readerRef?: Ref<ReaderHandle>;
   onOpen: (itemId: string, anchor: unknown) => void;
@@ -38,7 +43,7 @@ function isWeb(s: ChatSource): boolean {
   return s.source === "web" && /^https?:\/\//i.test(s.link || "");
 }
 
-const TAB_LABEL: Record<SideTab, string> = { sources: "Sources", library: "Library" };
+const TAB_LABEL: Record<SideTab, string> = { sources: "Sources", library: "Library", runs: "Runs" };
 
 function SourceList({ answers, onOpen }: Pick<SourcesPaneProps, "answers" | "onOpen">) {
   const total = answers.reduce((n, a) => n + a.sources.length, 0);
@@ -98,6 +103,8 @@ export function SourcesPane({
   tab,
   onTab,
   library,
+  runs,
+  runsWaiting = 0,
   secret,
   readerRef,
   onOpen,
@@ -124,7 +131,7 @@ export function SourcesPane({
     <section className="side" aria-label="Library and sources">
       <div className="side-bar">
         <div className="side-tabs" role="tablist" aria-label="Library and sources">
-          {(["sources", "library"] as SideTab[]).map((t) => (
+          {((runs ? ["sources", "library", "runs"] : ["sources", "library"]) as SideTab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -135,6 +142,12 @@ export function SourcesPane({
             >
               {TAB_LABEL[t]}
               {t === "sources" && total > 0 && <span className="side-tab-count">{total}</span>}
+              {t === "runs" && runsWaiting > 0 && (
+                <>
+                  <StateDot state="waiting" />
+                  <span className="sr-only">{runsWaiting} waiting</span>
+                </>
+              )}
             </button>
           ))}
         </div>
@@ -144,7 +157,11 @@ export function SourcesPane({
           </svg>
         </button>
       </div>
-      {tab === "sources" ? (
+      {tab === "runs" && runs ? (
+        <div className="side-body" role="tabpanel" aria-label="Runs">
+          {runs}
+        </div>
+      ) : tab === "sources" ? (
         <div className="side-body" role="tabpanel" aria-label="Sources">
           <SourceList answers={answers} onOpen={onOpen} />
         </div>

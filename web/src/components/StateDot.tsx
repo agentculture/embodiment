@@ -13,7 +13,7 @@ export interface StateDotProps {
 }
 
 /** The two states drawn as a ring (ended well, and stopped or no signal); the rest are solid. */
-const RINGS: readonly StateId[] = ["done", "quiet"];
+const RINGS: readonly StateId[] = ["done", "quiet", "stopped"];
 
 export function StateDot({ state, showWord = false }: StateDotProps) {
   const word = STATE_WORDS[state];

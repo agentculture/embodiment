@@ -34,6 +34,9 @@ import { ArrivalEntries } from "./components/ArrivalEntry";
 import { StateDot } from "./components/StateDot";
 import { arrivalsFor, unreadByConversation } from "./api/arrivals";
 import { useArrivals } from "./hooks/useArrivals";
+import { useRuns } from "./hooks/useRuns";
+import { RunsView } from "./components/RunsView";
+import { RunsPane } from "./components/RunsPane";
 import type { ConversationSummary } from "./api/history";
 import { StatsView } from "./components/StatsView";
 import { Shelf } from "./components/Shelf";
@@ -75,10 +78,11 @@ const DEFAULT_EVENTS_URL = "/api/events";
 /** Milliseconds before asking for an empty or failed library again. */
 const LIBRARY_RETRY_MS = 10_000;
 
-type View = "ask" | "library" | "todos" | "stats" | "personas";
+type View = "ask" | "runs" | "library" | "todos" | "stats" | "personas";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "ask", label: "Ask" },
+  { id: "runs", label: "Runs" },
   { id: "library", label: "Library" },
   { id: "todos", label: "To-dos" },
   { id: "stats", label: "Stats" },
@@ -289,13 +293,16 @@ export default function App({
     connected: stream.status === "connected",
     secret: appliedSecret,
   });
+  // Runs (D5 t22): read from the daemon; an arrival is the stream's word that a run changed.
+  const runs = useRuns({ secret: appliedSecret, connected: stream.status === "connected", refreshKey: arrivals.length });
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const unread = useMemo(() => unreadByConversation(arrivals), [arrivals]);
   const entriesFor = (conversationId: string | null) => {
     const list = arrivalsFor(arrivals, conversationId, liveId);
     return {
       count: list.length,
-      list: <ArrivalEntries arrivals={list} onSeen={(id) => void markArrivalSeen([id])} />,
+      list: <ArrivalEntries arrivals={list} onSeen={(id) => void markArrivalSeen([id])} onOpenRun={openRun} />,
     };
   };
   // An arrival may open a conversation: the list is read again when the count changes.
@@ -435,6 +442,12 @@ export default function App({
     setView("library");
   };
 
+  function openRun(runId: string) {
+    setOpenRunId(runId);
+    window.location.hash = "#runs";
+    setView("runs");
+  }
+
   const go = (v: View) => {
     setView(v);
     if (v !== "library") setLibOpen(null);
@@ -533,6 +546,12 @@ export default function App({
               }}
             >
               {v.label}
+              {v.id === "runs" && runs.waiting > 0 && (
+                <>
+                  <StateDot state="waiting" />
+                  <span className="sr-only">{runs.waiting} waiting</span>
+                </>
+              )}
             </a>
           ))}
         </nav>
@@ -784,6 +803,8 @@ export default function App({
                 onOpen={openCitation}
                 onBack={() => setCitation(null)}
                 onClose={closeRight}
+                runsWaiting={runs.waiting}
+                runs={<RunsPane data={runs} secret={appliedSecret} onOpen={openRun} />}
                 library={
                   <LibraryPane
                     items={items}
@@ -806,6 +827,11 @@ export default function App({
           </div>
         </section>
 
+        {view === "runs" && (
+          <section className="view view--page" data-view="runs">
+            <RunsView data={runs} arrivals={arrivals} secret={appliedSecret} selectedId={openRunId} onSelect={setOpenRunId} />
+          </section>
+        )}
         {view === "library" &&
           (libOpen ? (
             <section className="view view--read" data-view="library" aria-label="Library">

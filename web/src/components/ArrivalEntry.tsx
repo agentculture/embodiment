@@ -33,6 +33,8 @@ export interface ArrivalEntryProps {
   now?: number;
   /** Called once the entry has stood in view (page visible) for SEEN_AFTER_MS, while unseen. */
   onSeen?: (id: string) => void;
+  /** A run's arrival opens that run in the Runs view. */
+  onOpenRun?: (runId: string) => void;
 }
 
 function usePageVisible(): boolean {
@@ -61,7 +63,7 @@ function useInView(ref: React.RefObject<Element>): boolean {
   return inView;
 }
 
-export function ArrivalEntry({ arrival, now, onSeen }: ArrivalEntryProps) {
+export function ArrivalEntry({ arrival, now, onSeen, onOpenRun }: ArrivalEntryProps) {
   const ref = useRef<HTMLElement>(null);
   const seenCb = useRef(onSeen);
   seenCb.current = onSeen;
@@ -98,6 +100,16 @@ export function ArrivalEntry({ arrival, now, onSeen }: ArrivalEntryProps) {
         )}
         {!arrival.seen && <span className="sr-only">unread</span>}
         <span className="arrival__time">{arrivalTime(arrival.at, clock)}</span>
+        {arrival.runId && onOpenRun && (
+          <button
+            type="button"
+            className="arrival__open"
+            aria-label={`Open run ${shortRunId(arrival.runId)}`}
+            onClick={() => onOpenRun(arrival.runId as string)}
+          >
+            Open
+          </button>
+        )}
       </div>
       {arrival.text && <blockquote dir="auto">{arrival.text}</blockquote>}
       {arrival.entered === false && (
@@ -113,15 +125,16 @@ export interface ArrivalEntriesProps {
   arrivals: readonly Arrival[];
   now?: number;
   onSeen?: (id: string) => void;
+  onOpenRun?: (runId: string) => void;
 }
 
 /** The entries of one conversation as list items, for the thread's `ol` (Chat's `entries`). */
-export function ArrivalEntries({ arrivals, now, onSeen }: ArrivalEntriesProps) {
+export function ArrivalEntries({ arrivals, now, onSeen, onOpenRun }: ArrivalEntriesProps) {
   return (
     <>
       {arrivals.map((a) => (
         <li key={a.id} className="turn turn--arrival" data-role="arrival">
-          <ArrivalEntry arrival={a} now={now} onSeen={onSeen} />
+          <ArrivalEntry arrival={a} now={now} onSeen={onSeen} onOpenRun={onOpenRun} />
         </li>
       ))}
     </>

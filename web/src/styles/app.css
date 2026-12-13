@@ -886,8 +886,8 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
 .state[data-state="failed"] { color: var(--danger); }
 .state[data-state="unread"] { color: var(--ink); }
 .state[data-state="done"] { color: var(--cobalt); }
-.state[data-state="done"] .state__dot, .state[data-state="quiet"] .state__dot { fill: none; stroke: currentColor; }
-.state[data-state="quiet"] { color: var(--muted); }
+.state[data-state="done"] .state__dot, .state[data-state="quiet"] .state__dot, .state[data-state="stopped"] .state__dot { fill: none; stroke: currentColor; }
+.state[data-state="quiet"], .state[data-state="stopped"] { color: var(--muted); }
 .state[data-state="queued"] .state__dot { color: var(--cobalt); opacity: 0.45; }
 
 .turn--arrival { padding-block: 0.4rem; }
@@ -902,6 +902,7 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
 .arrival__id { font-family: var(--mono); font-size: 0.78rem; color: var(--quiet); }
 .arrival__source { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrival__time { margin-inline-start: auto; flex: none; }
+.arrival__open { flex: none; min-block-size: 44px; padding-inline: 0.6rem; font-weight: 650; color: var(--ink); text-decoration: underline; }
 .arrival blockquote {
   margin: 0; padding-block: 0.4rem; padding-inline: 0.7rem; text-align: start; overflow-wrap: anywhere; white-space: pre-wrap;
   background: var(--well); border-radius: var(--radius-s); font-size: 0.92rem;

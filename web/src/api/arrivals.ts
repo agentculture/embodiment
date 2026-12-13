@@ -228,6 +228,7 @@ export const STATE_WORDS = {
   running: "Running",
   done: "Done",
   failed: "Failed",
+  stopped: "Stopped",
   unread: "Unread",
   queued: "Queued",
   quiet: "Quiet",

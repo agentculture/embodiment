@@ -125,8 +125,8 @@ describe("folding", () => {
 });
 
 describe("the legend", () => {
-  it("is seven one-word states", () => {
-    expect(Object.values(STATE_WORDS)).toEqual(["Waiting", "Running", "Done", "Failed", "Unread", "Queued", "Quiet"]);
+  it("is eight one-word states (Stopped is the runs view's)", () => {
+    expect(Object.values(STATE_WORDS)).toEqual(["Waiting", "Running", "Done", "Failed", "Stopped", "Unread", "Queued", "Quiet"]);
     for (const word of Object.values(STATE_WORDS)) expect(word).not.toMatch(/\s/);
   });
   const run = (kind: string, over: Partial<Arrival> = {}) => arrival({ origin: "run", kind, runId: "r-c41e", level: "normal", ...over });
