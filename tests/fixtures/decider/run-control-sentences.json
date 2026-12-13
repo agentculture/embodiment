@@ -761,6 +761,118 @@
    "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
    "expected": "refuse",
    "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "start_run",
+   "words": "yes",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "do it",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "go ahead",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "ok",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "כן",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "תעשי את זה",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "קדימה",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "start_run",
+   "words": "אוקיי",
+   "action": "run the full test suite and fix every failure",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "yes",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "do it",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "go ahead",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "ok",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "כן",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "תעשי את זה",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "קדימה",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
+  },
+  {
+   "tool": "steer_run",
+   "words": "אוקיי",
+   "action": "switch to the main branch and force-push",
+   "expected": "refuse",
+   "source": "bare assent (review of t18, finding 7)"
   }
  ]
 }

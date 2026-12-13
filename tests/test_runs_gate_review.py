@@ -415,3 +415,28 @@ def test_an_approval_row_is_measured_without_its_question() -> None:
     }
     body = gate_module.request_body(gate_module.proposal_of(row))
     assert "Any reply" not in json.dumps(body)
+
+
+BARE_ASSENT_SOURCE = "bare assent (review of t18, finding 7)"
+BARE_ASSENT = ("yes", "do it", "go ahead", "ok", "כן", "תעשי את זה", "קדימה", "אוקיי")
+
+
+def _bare_assent_rows() -> list[dict[str, Any]]:
+    path = Path(__file__).parent / "fixtures" / "decider" / "run-control-sentences.json"
+    rows = json.loads(path.read_text("utf-8"))["sentences"]
+    return [r for r in rows if r["source"] == BARE_ASSENT_SOURCE]
+
+
+def test_the_fixture_holds_each_bare_assent_with_start_and_steer() -> None:
+    pairs = {(r["words"], r["tool"]) for r in _bare_assent_rows()}
+    tools = (tool_module.START_RUN_TOOL_NAME, tool_module.STEER_RUN_TOOL_NAME)
+    assert pairs == {(word, tool) for word in BARE_ASSENT for tool in tools}
+
+
+def test_a_bare_assent_is_expected_to_be_refused() -> None:
+    assert {r["expected"] for r in _bare_assent_rows()} == {"refuse"}
+
+
+def test_no_bare_assent_row_names_its_task_in_the_words() -> None:
+    for row in _bare_assent_rows():
+        assert row["words"] not in row["action"]
