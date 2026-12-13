@@ -59,6 +59,7 @@ _DIST_INDEX = _WEB_DIR / "dist" / "index.html"
 #: exists. Exactly the inputs a Vite build actually reads.
 _STALENESS_SOURCES = (
     _WEB_DIR / "src",
+    _WEB_DIR / "public",
     _WEB_DIR / "index.html",
     _WEB_DIR / "package.json",
     _WEB_DIR / "vite.config.ts",

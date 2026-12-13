@@ -30,6 +30,14 @@ import { HistoryPane } from "./components/HistoryPane";
 import { MeshCards } from "./components/MeshCards";
 import { openAskCount } from "./api/mesh";
 import { PastConversation } from "./components/PastConversation";
+import { ArrivalEntries } from "./components/ArrivalEntry";
+import { StateDot } from "./components/StateDot";
+import { PushSwitch } from "./components/PushSwitch";
+import { arrivalsFor, unreadByConversation } from "./api/arrivals";
+import { useArrivals } from "./hooks/useArrivals";
+import { useRuns } from "./hooks/useRuns";
+import { RunsView } from "./components/RunsView";
+import { RunsPane } from "./components/RunsPane";
 import type { ConversationSummary } from "./api/history";
 import { StatsView } from "./components/StatsView";
 import { Shelf } from "./components/Shelf";
@@ -71,10 +79,11 @@ const DEFAULT_EVENTS_URL = "/api/events";
 /** Milliseconds before asking for an empty or failed library again. */
 const LIBRARY_RETRY_MS = 10_000;
 
-type View = "ask" | "library" | "todos" | "stats" | "personas";
+type View = "ask" | "runs" | "library" | "todos" | "stats" | "personas";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "ask", label: "Ask" },
+  { id: "runs", label: "Runs" },
   { id: "library", label: "Library" },
   { id: "todos", label: "To-dos" },
   { id: "stats", label: "Stats" },
@@ -278,6 +287,29 @@ export default function App({
   // An earlier conversation shown read-only in the middle; null is the live one.
   const [past, setPast] = useState<ConversationSummary | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
+  // Arrivals (D5 t21): what reached Gwen without the operator speaking. Read from the daemon on
+  // every connect and when the stream says one came; shown as entries in their conversation.
+  const { arrivals, unseen: unseenArrivals, markSeen: markArrivalSeen } = useArrivals({
+    events: stream.arrivals,
+    connected: stream.status === "connected",
+    secret: appliedSecret,
+  });
+  // Runs (D5 t22): read from the daemon; an arrival is the stream's word that a run changed.
+  const runs = useRuns({ secret: appliedSecret, connected: stream.status === "connected", refreshKey: arrivals.length });
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+  const [liveId, setLiveId] = useState<string | null>(null);
+  const unread = useMemo(() => unreadByConversation(arrivals), [arrivals]);
+  const entriesFor = (conversationId: string | null) => {
+    const list = arrivalsFor(arrivals, conversationId, liveId);
+    return {
+      count: list.length,
+      list: <ArrivalEntries arrivals={list} onSeen={(id) => void markArrivalSeen([id])} onOpenRun={openRun} />,
+    };
+  };
+  // An arrival may open a conversation: the list is read again when the count changes.
+  useEffect(() => {
+    if (arrivals.length > 0) setHistoryKey((k) => k + 1);
+  }, [arrivals.length]);
   // "New conversation" (operator, 2026-10-24): a fresh thread, and the voice
   // transcript from this point on; the ended one is in the history pane.
   const [liveKey, setLiveKey] = useState(0);
@@ -411,6 +443,12 @@ export default function App({
     setView("library");
   };
 
+  function openRun(runId: string) {
+    setOpenRunId(runId);
+    window.location.hash = "#runs";
+    setView("runs");
+  }
+
   const go = (v: View) => {
     setView(v);
     if (v !== "library") setLibOpen(null);
@@ -509,6 +547,12 @@ export default function App({
               }}
             >
               {v.label}
+              {v.id === "runs" && runs.waiting > 0 && (
+                <>
+                  <StateDot state="waiting" />
+                  <span className="sr-only">{runs.waiting} waiting</span>
+                </>
+              )}
             </a>
           ))}
         </nav>
@@ -609,6 +653,7 @@ export default function App({
               onClick={() => setLeftOpen(true)}
             >
               <Icon d={ICON_HISTORY} size={18} />
+              {unseenArrivals > 0 && <StateDot state="unread" />}
               <span className="rail-label">Conversations</span>
             </button>
           )}
@@ -617,6 +662,8 @@ export default function App({
               secret={appliedSecret}
               openId={past ? past.id : null}
               refreshKey={historyKey}
+              unread={unread}
+              onItems={(items) => setLiveId(items.find((c) => c.current)?.id ?? null)}
               onOpen={(c) => {
                 setPast(c && !c.current ? c : null);
                 if (!wide(861)) setLeftOpen(false);
@@ -659,6 +706,7 @@ export default function App({
               >
                 <Icon d={ICON_HISTORY} size={16} />
                 <span className="lbl">Conversations</span>
+                {unseenArrivals > 0 && <StateDot state="unread" />}
               </button>
               <span className="ws-sp" />
               <button
@@ -685,6 +733,7 @@ export default function App({
                   onAnswer,
                   liveText: stream.liveText,
                   placeholder: narrow ? "Ask Gwen" : "Continue this conversation",
+                  entries: entriesFor(past.id),
                 }}
               />
               </>
@@ -706,6 +755,7 @@ export default function App({
               secret={appliedSecret}
               replyEvents={transcriptNow}
               liveText={stream.liveText}
+              entries={entriesFor(null)}
               s2sRole={stream.s2sRole ?? undefined}
               onOpenCitation={openCitation}
               onAnswer={onAnswer}
@@ -754,6 +804,8 @@ export default function App({
                 onOpen={openCitation}
                 onBack={() => setCitation(null)}
                 onClose={closeRight}
+                runsWaiting={runs.waiting}
+                runs={<RunsPane data={runs} secret={appliedSecret} onOpen={openRun} />}
                 library={
                   <LibraryPane
                     items={items}
@@ -776,6 +828,11 @@ export default function App({
           </div>
         </section>
 
+        {view === "runs" && (
+          <section className="view view--page" data-view="runs">
+            <RunsView data={runs} arrivals={arrivals} secret={appliedSecret} selectedId={openRunId} onSelect={setOpenRunId} />
+          </section>
+        )}
         {view === "library" &&
           (libOpen ? (
             <section className="view view--read" data-view="library" aria-label="Library">
@@ -881,6 +938,9 @@ export default function App({
               refused ({ACTION_LABEL[controlRefusal.action]}): {controlRefusal.code}
             </p>
           )}
+        </section>
+        <section className="drawer__section">
+          <PushSwitch secret={appliedSecret} />
         </section>
         <section className="drawer__section">
           <h3 className="drawer__title">Recall</h3>

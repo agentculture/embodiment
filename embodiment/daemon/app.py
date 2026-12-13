@@ -161,6 +161,7 @@ from embodiment.daemon import arrival_voice as arrival_voice_module
 from embodiment.daemon import context_strip as context_strip_module
 from embodiment.daemon import drain as drain_module
 from embodiment.daemon import inlet_host
+from embodiment.daemon import push_relay as push_relay_module
 from embodiment.daemon import reading as daemon_reading
 from embodiment.daemon import todos as todos_module
 from embodiment.daemon.history import (
@@ -3339,6 +3340,15 @@ class DaemonApp:
                 ),
             ),
         )
+        store = (
+            lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None)
+        )
+        self._push = push_relay_module.open_push(
+            self._state.dir,
+            self._config.public_hostname,
+            store.unseen_count if store is not None else None,
+            lambda code, reason: self._record(code, reason, source="push", once=True),
+        )
         self._arrival_stop = threading.Event()
         self._arrival_host = arrival_turns_module.ArrivalHost(
             busy=self._arrival_busy,
@@ -3445,6 +3455,8 @@ class DaemonApp:
         if kind == runs_lane_module.ARRIVAL_EVENT:
             self._arrival_voice.arrived(data)
             self._arrival_turns.kick()
+        if self._push is not None:
+            self._push.on_publish(kind, data)  # queues only: the send is on its own thread
 
     def _start_arrival_turns(self) -> None:
         if self._arrival_turns.has_store:
@@ -9474,6 +9486,7 @@ class DaemonApp:
             conversation=self._history().conversation,
             # The run routes and the arrivals read (D5 t16); none without the runs lane.
             **runs_control_module.runs_controls(self._run_control),
+            **push_relay_module.push_controls(self._push.service if self._push else None),
             event_inlet=self._inlet.accept,
         )
 
@@ -9846,6 +9859,7 @@ class DaemonApp:
             "proactive": self._arrival_turns.status(),
             "arrival_audio": self._arrival_voice.status(),
             "inlet": self._inlet.status(),
+            "push": self._push.status() if self._push else push_relay_module.off_status("off"),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
             "voice": _probe(self._voice),

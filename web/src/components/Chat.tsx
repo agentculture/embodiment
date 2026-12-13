@@ -59,6 +59,12 @@ export interface ChatProps {
   pollMs?: number;
   /** Streamed text by request id (d5): shown while a question of this chat is answered. */
   liveText?: LiveMap;
+  /**
+   * The arrival entries of this conversation (D5 t21): list items drawn in the thread after
+   * the turns and before the "answering" row, so one shows while a reply streams. They are
+   * not Chat's own state: an arrival never takes the conversation or waits for a turn.
+   */
+  entries?: { count: number; list: ReactNode };
 }
 
 export interface ChatMetaState {
@@ -434,6 +440,7 @@ export function Chat({
   meta,
   pollMs = 3000,
   liveText = {},
+  entries,
 }: ChatProps) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>(() => {
@@ -616,7 +623,8 @@ export function Chat({
     ]);
   }
 
-  const empty = messages.length === 0;
+  // A conversation an event started is not empty: its entries are its first lines.
+  const empty = messages.length === 0 && !entries?.count;
   // Unavailable only while the refused role is still the chosen one (a switch clears it at once).
   const unavailable =
     degraded === MODEL_UNAVAILABLE && unavailableRole !== null && (unavailableRole === (settings?.model ?? "") || !settings?.model)
@@ -690,6 +698,7 @@ export function Chat({
             </li>
           ),
         )}
+        {entries?.list}
         {pending && (
           <li className="turn turn--a turn--pending" aria-label="Gwen is answering">
             <p className="answer answer--pending">Reading your library</p>

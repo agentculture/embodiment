@@ -6,6 +6,7 @@ import {
   DIST_DIR,
   checkCssText,
   checkDist,
+  checkPushDist,
   checkHtmlText,
   checkJsText,
 } from "../scripts/check-no-external-origin.mjs";
@@ -191,4 +192,75 @@ describe("the actual built dist/ (acceptance criterion #3)", () => {
       expect(distBuilt).toBe(false);
     });
   }
+});
+
+describe("the service worker and the web manifest (task t24)", () => {
+  let scratchDir: string | null = null;
+  afterEach(() => {
+    if (scratchDir) rmSync(scratchDir, { recursive: true, force: true });
+    scratchDir = null;
+  });
+
+  const MANIFEST = {
+    start_url: "/",
+    scope: "/",
+    icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+  };
+  const WORKER = 'const VERSION = "1.0a1b2c3d";';
+
+  function dist(files: Record<string, string>): string {
+    scratchDir = mkdtempSync(join(tmpdir(), "push-dist-"));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(scratchDir, name), text);
+    return scratchDir;
+  }
+
+  const clean = () => ({
+    "sw.js": WORKER,
+    "manifest.webmanifest": JSON.stringify(MANIFEST),
+    "icon-192.png": "x",
+    "index.html": '<link rel="manifest" href="/manifest.webmanifest">',
+  });
+
+  it("passes a stamped worker, a local manifest with its icons, and a linking page", () => {
+    expect(checkPushDist(dist(clean()))).toEqual([]);
+  });
+
+  it("reports a missing worker", () => {
+    const { ["sw.js"]: _gone, ...rest } = clean();
+    expect(checkPushDist(dist(rest)).some((f) => f.includes("sw.js") && f.includes("missing"))).toBe(true);
+  });
+
+  it("reports a worker whose version was never stamped", () => {
+    const found = checkPushDist(dist({ ...clean(), "sw.js": 'const VERSION = "__WORKER_VERSION__";' }));
+    expect(found.some((f) => f.includes("never stamped"))).toBe(true);
+  });
+
+  it("reports an external origin in the worker", () => {
+    const found = checkPushDist(dist({ ...clean(), "sw.js": WORKER + 'fetch("https://evil.example.com/x");' }));
+    expect(found.some((f) => f.includes("evil.example.com"))).toBe(true);
+  });
+
+  it("reports a missing manifest", () => {
+    const { ["manifest.webmanifest"]: _gone, ...rest } = clean();
+    expect(checkPushDist(dist(rest)).some((f) => f.includes("manifest.webmanifest") && f.includes("missing"))).toBe(true);
+  });
+
+  it("reports a manifest scoped away from the root", () => {
+    const manifest = JSON.stringify({ ...MANIFEST, scope: "/app/" });
+    expect(checkPushDist(dist({ ...clean(), "manifest.webmanifest": manifest })).some((f) => f.includes("scope"))).toBe(true);
+  });
+
+  it("reports an icon that is missing from the build", () => {
+    const { ["icon-192.png"]: _gone, ...rest } = clean();
+    expect(checkPushDist(dist(rest)).some((f) => f.includes("icon-192.png"))).toBe(true);
+  });
+
+  it("reports a page that does not link the manifest", () => {
+    expect(checkPushDist(dist({ ...clean(), "index.html": "<html></html>" })).some((f) => f.includes("link"))).toBe(true);
+  });
+
+  const built = existsSync(join(DIST_DIR, "sw.js"));
+  it.skipIf(!built)("is in the real built dist/, stamped and local", () => {
+    expect(checkPushDist()).toEqual([]);
+  });
 });

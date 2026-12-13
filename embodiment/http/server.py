@@ -138,6 +138,7 @@ from embodiment.daemon.text_turns import (
     STT_DEADLINE_S,
 )
 from embodiment.http import guard as guard_module
+from embodiment.http import push_routes as push_routes_module
 from embodiment.http import run_routes as run_routes_module
 from embodiment.safe_reason import describe_exception
 
@@ -478,6 +479,7 @@ _CONTENT_TYPES: dict[str, str] = {
     ".mjs": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": _JSON_CONTENT_TYPE,
+    ".webmanifest": "application/manifest+json",
     ".map": _JSON_CONTENT_TYPE,
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -702,6 +704,13 @@ class Controls:
     #: ``arrivals_after(after, since, unseen_only)``; ``arrivals_seen(ids)``. Each answers
     #: ``{"ok": True, ...}`` or ``{"ok": False, "code", "http_status"}`` and never holds a
     #: token. Unbound (no runs lane): 503 ``runs-not-configured``.
+    #: The push routes (D5 t24; :mod:`embodiment.http.push_routes`): ``push_key()``,
+    #: ``push_subscribe(subscription)``, ``push_unsubscribe(endpoint)``; each answers
+    #: ``{"ok": True, ...}`` or ``{"ok": False, "code", "http_status"}`` and never an
+    #: endpoint. Unbound (no public hostname): 503 ``push-not-configured``.
+    push_key: Optional[Callable[[], dict[str, Any]]] = None
+    push_subscribe: Optional[Callable[[Any], dict[str, Any]]] = None
+    push_unsubscribe: Optional[Callable[[Any], dict[str, Any]]] = None
     runs_list: Optional[Callable[[], dict[str, Any]]] = None
     run_show: Optional[Callable[[str], dict[str, Any]]] = None
     run_steer: Optional[Callable[..., dict[str, Any]]] = None
@@ -892,7 +901,7 @@ class _HttpServer(ThreadingHTTPServer):
         self.app._degrade("http-handler-crashed", "a request handler raised out of its own guard")
 
 
-class _Handler(run_routes_module.RunRoutes, BaseHTTPRequestHandler):
+class _Handler(run_routes_module.RunRoutes, push_routes_module.PushRoutes, BaseHTTPRequestHandler):
     """One request. Every path through here answers or closes; none raises."""
 
     protocol_version = "HTTP/1.1"
@@ -993,6 +1002,9 @@ class _Handler(run_routes_module.RunRoutes, BaseHTTPRequestHandler):
             return True
         if _under(route, run_routes_module.ARRIVALS_ROUTE):
             self._arrivals_route(route, method)
+            return True
+        if _under(route, push_routes_module.PUSH_ROUTE):
+            self._push_route(route, method)
             return True
         if route.startswith(CHAT_ROUTE + "/"):
             self._chat_result_route(route[len(CHAT_ROUTE) + 1 :], method)

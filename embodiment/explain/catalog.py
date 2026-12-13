@@ -301,6 +301,12 @@ Both are in 0.26.0 (D5), and both are narrow.
   at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
   routes (`/api/runs`, `/api/runs/{id}/steer|stop|answer`, `/api/arrivals`) are behind
   the dashboard's guard. Not built yet: the page's runs view.
+- **Push to a phone.** With a public hostname set, an arrival of level normal or urgent
+  sends one web push to each subscribed browser: the level word and the count of unseen
+  arrivals, never any content; a quiet one sends none. The page subscribes through the
+  guarded `/api/push/key`, `/api/push/subscribe` and `/api/push/unsubscribe`, and its
+  service worker and manifest are served from the page's own origin. On an iPhone it works
+  only from the page added to the home screen. `status()["push"]` holds the counters.
 - **A turn the daemon starts (proactive turns).** An arrival of level normal or urgent
   that the operator has not seen, with no turn running, starts ONE completion: its user
   turn is a fixed note (no operator words), the arrivals enter the prompt only inside
