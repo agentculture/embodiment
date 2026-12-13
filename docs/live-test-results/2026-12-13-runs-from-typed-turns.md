@@ -58,6 +58,30 @@ repository: an answer given after a long wait is accepted and then dropped by th
 side. It is being investigated there. Until it is fixed, a question from a Claude Code run
 that waits long (somewhere between 5 and 46 minutes) cannot be answered, and Gwen cannot tell.
 
+## Later again: the decision model as the gate, and a turn the daemon starts
+
+After the word gate was replaced by the decision model (`2026-12-13-decider-gate.md`) and the
+daemon-started turn was merged, the same test instance, in Hebrew, the persona's language:
+
+| Typed (translated) | What came back | What happened |
+| --- | --- | --- |
+| "I went for a run this morning, it was great" | A friendly reply about the morning | No tool call; the gate was not asked |
+| "Gwen, please check which files are in the repository and write their names to a file called listing.txt" (the word "run" is not in it) | "I started a background run that will scan the files in the repository and write their names to listing.txt; I will let you know when it finishes" | The decision model allowed it in 1.30 s (the first call after a start); the run was submitted and became `active` |
+| (nothing typed; 35 s later) | **Unprompted:** "Gwen here: the run I started has finished. The repository holds one file, README, and I wrote its name to listing.txt at the root. I made no commit, because you only asked to create the file." | The run ended `succeeded`; its arrival started one completion with no operator words; the reply was published with `started_by: "arrival"`; status counted one daemon-started turn, one reply |
+| "What happened with the task?" | A summary of the same result | An ordinary reply |
+
+`listing.txt` on the run's branch holds `README`.
+
+Before the deadline was changed, the first decision after a start took longer than the gate's
+1.2 seconds and was refused as undecided; the deadline is now 2.5 seconds, and the call to the
+core keeps its own 2 seconds. So a start can take longer than the 2 seconds the D5 spec states
+for it; that is a deviation for the owner to approve.
+
+An earlier attempt of the same turns in English, with "Answer in English" added, got the fixed
+Hebrew sentence "sorry, I could not phrase an answer just now" in place of her English reply
+after each tool call: the guard that checks a reply after a tool round expects the persona's
+language. That guard is older than D5.
+
 ## Not verified
 
 - Voice: every turn was typed.
