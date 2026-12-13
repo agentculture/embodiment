@@ -137,6 +137,16 @@ def _ignore(*_args: Any, **_kwargs: Any) -> None:
     """The hook a lane uses until the daemon binds its own."""
 
 
+@dataclass(frozen=True)
+class CoreCall:
+    """What one bounded call to the core produced: its value, the error it raised (a
+    client error, never a token), or that the deadline passed first."""
+
+    value: Any = None
+    error: Optional[BaseException] = None
+    timed_out: bool = False
+
+
 @dataclass
 class _Pending:
     """One submit on its own thread: its result, and whether the turn stopped waiting."""
@@ -183,6 +193,7 @@ class RunsLane:
         self._counts = dict.fromkeys(_COUNTERS, 0)
         self._last_error: Optional[str] = None
         self._last_submit_s: Optional[float] = None
+        self._tool_calls = self._tool_started = self._tool_sent = 0
         self.bind()
 
     def _client(self, timeout: float) -> ControlClient:
@@ -390,6 +401,48 @@ class RunsLane:
                 box.append(self._sender.cancel(run.run_id, without_token=True, **options))
         except (ClientError, ValueError, OSError) as exc:
             box.append(exc)
+
+    # -- for the run controls (t16) ------------------------------------------------------
+    @property
+    def deadline(self) -> float:
+        """The longest a turn or a route waits for the core (the submit's deadline)."""
+        return self._submit_deadline
+
+    def publish_event(self, kind: str, data: dict[str, Any]) -> None:
+        """Publish a bus event through the daemon's hook (local-only kinds)."""
+        self._publish(kind, data)
+
+    def note_tool(self, started: bool, sent: bool) -> None:
+        """A run tool was called in a turn: counted, and whether it started or sent."""
+        with self._lock:
+            self._tool_calls += 1
+            self._tool_started += int(started)
+            self._tool_sent += int(sent)
+
+    def tool_counts(self) -> tuple[int, int, int]:
+        """Run tool calls, the runs they started, the stops, steers and answers they sent."""
+        with self._lock:
+            return self._tool_calls, self._tool_started, self._tool_sent
+
+    def call_core(self, call: Callable[[Any], Any], *, reader: bool = False) -> CoreCall:
+        """Run ``call(client)`` on a thread of its own and wait at most :attr:`deadline`.
+
+        ``reader`` picks the short-timeout client (reads); else the sender's (a keyed
+        request that retries itself). A raised client error is returned, never raised;
+        a call past the deadline is abandoned and reported as ``timed_out``."""
+        box: list[CoreCall] = []
+
+        def work() -> None:
+            try:
+                box.append(CoreCall(value=call(self._reader if reader else self._sender)))
+            except (ClientError, ValueError, OSError) as exc:
+                box.append(CoreCall(error=exc))
+
+        worker = threading.Thread(target=work, name="embodiment-runs-control")
+        worker.daemon = True
+        worker.start()
+        worker.join(timeout=self._submit_deadline)
+        return box[0] if box else CoreCall(timed_out=True)
 
     # -- the lane's thread ---------------------------------------------------------------
     def start(self) -> None:
@@ -608,6 +661,7 @@ class RunsLane:
                 "last_error": self._last_error,
                 "last_submit_s": self._last_submit_s,
                 "submit_deadline_s": self._submit_deadline,
+                "unseen_arrivals": self.arrivals.unseen_count(),
             }
 
 

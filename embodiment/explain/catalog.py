@@ -61,6 +61,13 @@ Gwen can also read a document aloud: `GET /api/reading`, `/api/reading/{id}/next
 `reading-positions.json` (0600). The live acceptance (t9) ran on a phone
 (`docs/live-test-results/2026-10-26-library-queried-and-heard.md`): tap to first sound
 warm at once, cold about 6 s (over the 5 s bar), by ear, n = 1.
+Runs (D5, when the runs lane is configured; behind the same guard as every route): the page
+reads and controls a run only through the daemon: `GET /api/runs`, `GET /api/runs/{id}`
+(with the run's pending questions), `POST /api/runs/{id}/steer`, `/stop` and `/answer`, and
+`GET /api/arrivals?after=&since=&unseen=` with `POST /api/arrivals/seen`. The run's token
+never leaves the run book, and no response holds it; an answer goes once, and a second one
+is reported as answered. In a turn, `steer_run` and `answer_run` follow the operator's own
+words; with more than one question waiting nothing is sent until the run is named.
 A **write guard** refuses `remember` and `forget` in a turn that holds library text
 unless the operator's own words name the write. Value is unmeasured.
 

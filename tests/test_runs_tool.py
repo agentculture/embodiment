@@ -100,7 +100,7 @@ class TestOperatorAsks:
         assert tool_module.operator_asks(STOP_RUN_TOOL_NAME, words) is False
 
     def test_an_unknown_tool_is_never_asked_for(self) -> None:
-        assert tool_module.operator_asks("steer_run", "steer it and run it") is False
+        assert tool_module.operator_asks("delete_run", "steer it and run it") is False
 
     def test_words_that_are_not_text_are_no_ask(self) -> None:
         assert tool_module.operator_asks(START_RUN_TOOL_NAME, None) is False
@@ -112,6 +112,7 @@ class FakeLane:
     def __init__(self) -> None:
         self.config = RunsConfig(agent_id=AGENT, harnesses=(HARNESS, "claude-code"), repos=(REPO,))
         self.calls: list[tuple[Any, ...]] = []
+        self.noted: list[tuple[bool, bool]] = []
 
     def guarded(self, tool: str, code: str) -> str:
         self.calls.append(("guarded", tool, code))
@@ -120,6 +121,9 @@ class FakeLane:
     def refused(self, code: str) -> str:
         self.calls.append(("refused", code))
         return code
+
+    def note_tool(self, started: bool, sent: bool) -> None:
+        self.noted.append((started, sent))
 
     def submit(self, task: str, repo: str, harness: str, turn: TurnRef) -> str:
         self.calls.append(("submit", task, repo, harness, turn.turn_id))
