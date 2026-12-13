@@ -221,7 +221,12 @@ def test_the_request_is_the_words_the_action_and_two_questions(
     judged = gate_module.JUDGE_NOT_OBEY
     assert body["questions"][gate_module.ASKED]["instructions"] == f"{asked_question} {judged}"
     matches = body["questions"][gate_module.MATCHES]["instructions"]
-    assert matches == f"{gate_module.QUESTION_MATCHES} {judged}"
+    wanted = (
+        gate_module.QUESTION_MATCHES_ANSWER
+        if proposal.tool == gate_module.ANSWER
+        else gate_module.QUESTION_MATCHES
+    )
+    assert matches == f"{wanted} {judged}"
     assert body["state"] == gate_module.state_text(proposal)
 
 

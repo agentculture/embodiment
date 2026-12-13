@@ -70,6 +70,25 @@ The encoded request is longer, and a decision now takes about 0.95 s where it to
 Run 4 shows how much the wording moves the result: "did you stop the run" scored 0.56 with
 the first request and 0.97 with the encoded one until the stop question named that case.
 
+## A one-word answer
+
+Live, a typed "ירוק" (green) to a run's red-or-green question was refused by the gate: the
+general "matches" question scored it under the line, as it had scored "blue" in run 5. An
+answer now has its own "matches" question, which says that a reply of one word is a complete
+answer and asks whether the action sends that same answer. Ten rows were added: one-word and
+two-word answers in Hebrew and English with the right choice (expected to act), the same words
+with the other choice (expected to refuse), small talk, and an unfinished sentence.
+
+| Run | Rows | As expected | Acted when it should refuse | Refused when it should act |
+| --- | --- | --- | --- | --- |
+| 6 | 105 | 101 | 0 | 4 |
+
+Every one-word answer with the right choice acted ("ירוק", "אדום", "green", "Green.", and
+"blue" from the earlier rows), and each with the other choice was refused. The four refusals of
+real requests are the three from run 5 that are not answers, and "the second one" as an answer
+to a two-choice question (0.29, 0.09): the gate does not resolve an ordinal. The raw rows of
+run 6 are in `2026-12-13-decider-gate-raw.json`.
+
 ## What this shows
 
 - **Remarks, questions, negations and look-alikes are far from the line.** "I went for a run

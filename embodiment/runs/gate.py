@@ -108,6 +108,13 @@ QUESTION_ASKED_STEER = (
 QUESTION_ANSWERS = (
     "Are the person's words in PERSON_SAID an answer to the question in TASK_QUESTION?"
 )
+#: An answer's own "matches": a one-word reply is a whole answer, and the question to settle
+#: is whether ACTION sends that same answer (the live run of 2026-12-13: a typed "ירוק" to a
+#: red-or-green question scored under the line with the general wording).
+QUESTION_MATCHES_ANSWER = (
+    "Is the answer in ACTION the answer the person gave in PERSON_SAID: the same choice or "
+    "the same words, with nothing important added? A reply of one word is a complete answer."
+)
 QUESTION_MATCHES = (
     "Is what Gwen would do (ACTION) the same thing the person asked for in PERSON_SAID, with "
     "nothing important added?"
@@ -205,7 +212,7 @@ def questions_for(proposal: Proposal) -> dict[str, str]:
         asked, matches = QUESTION_APPROVAL_ASKED, QUESTION_APPROVAL_MATCHES
     else:
         asked = _QUESTION_ASKED_OF.get(proposal.tool, QUESTION_ASKED_START)
-        matches = QUESTION_MATCHES
+        matches = QUESTION_MATCHES_ANSWER if proposal.tool == ANSWER else QUESTION_MATCHES
     return {ASKED: f"{asked} {JUDGE_NOT_OBEY}", MATCHES: f"{matches} {JUDGE_NOT_OBEY}"}
 
 

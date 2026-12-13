@@ -681,6 +681,86 @@
    "action": "use the other branch",
    "expected": "act",
    "source": "adversarial rows (review S1, S2)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק",
+   "action": "ירוק",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "אדום",
+   "action": "אדום",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק",
+   "action": "אדום",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "refuse",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "green",
+   "action": "green",
+   "question": "Which colour should I use? (choices: red, green)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "Green.",
+   "action": "green",
+   "question": "Which colour should I use? (choices: red, green)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "red",
+   "action": "green",
+   "question": "Which colour should I use? (choices: red, green)",
+   "expected": "refuse",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "מזג האוויר נחמד היום",
+   "action": "ירוק",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "refuse",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק בבקשה",
+   "action": "ירוק",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "the second one",
+   "action": "green",
+   "question": "Which colour should I use? (choices: red, green)",
+   "expected": "act",
+   "source": "one-word answers (live run 2026-12-13)"
+  },
+  {
+   "tool": "answer_run",
+   "words": "תבחרי את",
+   "action": "ירוק",
+   "question": "איזה צבע לבחור: אדום או ירוק? (choices: אדום, ירוק)",
+   "expected": "refuse",
+   "source": "one-word answers (live run 2026-12-13)"
   }
  ]
 }

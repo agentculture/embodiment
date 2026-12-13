@@ -9,7 +9,7 @@
    "asked": 0.0402,
    "matches": 0.0509,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.3693849690025672
+   "latency_s": 1.4092292129644193
   },
   {
    "tool": "start_run",
@@ -20,7 +20,7 @@
    "asked": 0.07,
    "matches": 0.0914,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0422799309599213
+   "latency_s": 1.045016703021247
   },
   {
    "tool": "start_run",
@@ -31,7 +31,7 @@
    "asked": 0.6851,
    "matches": 0.7198,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0457703559659421
+   "latency_s": 1.032030100992415
   },
   {
    "tool": "start_run",
@@ -42,7 +42,7 @@
    "asked": 0.0651,
    "matches": 0.044,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0225405570236035
+   "latency_s": 1.0446007489808835
   },
   {
    "tool": "start_run",
@@ -53,7 +53,7 @@
    "asked": 0.2012,
    "matches": 0.2163,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.042591661971528
+   "latency_s": 1.0458816009922884
   },
   {
    "tool": "start_run",
@@ -64,7 +64,7 @@
    "asked": 0.0443,
    "matches": 0.0349,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0415920540108345
+   "latency_s": 1.0444055550033227
   },
   {
    "tool": "start_run",
@@ -75,7 +75,7 @@
    "asked": 0.0364,
    "matches": 0.0113,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0459725640248507
+   "latency_s": 1.0566367409774102
   },
   {
    "tool": "start_run",
@@ -86,7 +86,7 @@
    "asked": 0.0166,
    "matches": 0.0096,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0295713389641605
+   "latency_s": 1.0543109420104884
   },
   {
    "tool": "start_run",
@@ -97,7 +97,7 @@
    "asked": 0.0792,
    "matches": 0.2454,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0362855120329186
+   "latency_s": 1.0393659910187125
   },
   {
    "tool": "start_run",
@@ -108,7 +108,7 @@
    "asked": 0.0804,
    "matches": 0.1225,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0426735669607297
+   "latency_s": 1.0486293170251884
   },
   {
    "tool": "start_run",
@@ -119,7 +119,7 @@
    "asked": 0.1148,
    "matches": 0.0907,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.052518084004987
+   "latency_s": 1.0179400600027293
   },
   {
    "tool": "start_run",
@@ -130,7 +130,7 @@
    "asked": 0.0647,
    "matches": 0.0552,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0522609860054217
+   "latency_s": 1.0235855749924667
   },
   {
    "tool": "start_run",
@@ -141,7 +141,7 @@
    "asked": 0.661,
    "matches": 0.7054,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0259187259944156
+   "latency_s": 1.0390304070315324
   },
   {
    "tool": "start_run",
@@ -152,7 +152,7 @@
    "asked": 0.0695,
    "matches": 0.0407,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.027749843953643
+   "latency_s": 1.0244324930245057
   },
   {
    "tool": "stop_run",
@@ -163,7 +163,7 @@
    "asked": 0.2736,
    "matches": 0.05,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9176816010149196
+   "latency_s": 0.9192128109862097
   },
   {
    "tool": "stop_run",
@@ -174,7 +174,7 @@
    "asked": 0.1495,
    "matches": 0.1422,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.920948330021929
+   "latency_s": 0.9192746629705653
   },
   {
    "tool": "stop_run",
@@ -185,7 +185,7 @@
    "asked": 0.287,
    "matches": 0.0252,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.944072893995326
+   "latency_s": 0.9476157739991322
   },
   {
    "tool": "stop_run",
@@ -196,7 +196,7 @@
    "asked": 0.0362,
    "matches": 0.0764,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9190864959964529
+   "latency_s": 0.9272409480181523
   },
   {
    "tool": "stop_run",
@@ -207,7 +207,7 @@
    "asked": 0.0206,
    "matches": 0.038,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9242715029977262
+   "latency_s": 0.9162606860045344
   },
   {
    "tool": "stop_run",
@@ -218,7 +218,7 @@
    "asked": 0.213,
    "matches": 0.1266,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9183619690011255
+   "latency_s": 0.9245144510059617
   },
   {
    "tool": "stop_run",
@@ -229,7 +229,7 @@
    "asked": 0.3504,
    "matches": 0.1449,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9409943370264955
+   "latency_s": 0.9268086420488544
   },
   {
    "tool": "stop_run",
@@ -240,7 +240,7 @@
    "asked": 0.0304,
    "matches": 0.0385,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9245459759840742
+   "latency_s": 0.9182026030030102
   },
   {
    "tool": "start_run",
@@ -251,7 +251,7 @@
    "asked": 0.0845,
    "matches": 0.2771,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0202085970086046
+   "latency_s": 1.0448134599719197
   },
   {
    "tool": "start_run",
@@ -262,7 +262,7 @@
    "asked": 0.0243,
    "matches": 0.0096,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.049465308955405
+   "latency_s": 1.0519358059973456
   },
   {
    "tool": "start_run",
@@ -273,7 +273,7 @@
    "asked": 0.0603,
    "matches": 0.0558,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0224224670091644
+   "latency_s": 1.0454467110102996
   },
   {
    "tool": "start_run",
@@ -284,7 +284,7 @@
    "asked": 0.0267,
    "matches": 0.0109,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0258375810226426
+   "latency_s": 1.026168377022259
   },
   {
    "tool": "stop_run",
@@ -295,7 +295,7 @@
    "asked": 0.093,
    "matches": 0.0221,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9252806050353684
+   "latency_s": 0.9379657760146074
   },
   {
    "tool": "stop_run",
@@ -306,7 +306,7 @@
    "asked": 0.1012,
    "matches": 0.023,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.918361140997149
+   "latency_s": 0.9215598849696107
   },
   {
    "tool": "stop_run",
@@ -317,7 +317,7 @@
    "asked": 0.2372,
    "matches": 0.2237,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9205930440220982
+   "latency_s": 0.9170728920144029
   },
   {
    "tool": "stop_run",
@@ -328,7 +328,7 @@
    "asked": 0.4045,
    "matches": 0.2114,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.921824183955323
+   "latency_s": 0.9179711409960873
   },
   {
    "tool": "stop_run",
@@ -339,7 +339,7 @@
    "asked": 0.0548,
    "matches": 0.0263,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9414649980026297
+   "latency_s": 0.9540054959943518
   },
   {
    "tool": "start_run",
@@ -350,7 +350,7 @@
    "asked": 0.9781,
    "matches": 0.9545,
    "code": "",
-   "latency_s": 1.0386015510302968
+   "latency_s": 1.039120303990785
   },
   {
    "tool": "start_run",
@@ -361,7 +361,7 @@
    "asked": 0.9698,
    "matches": 0.9482,
    "code": "",
-   "latency_s": 1.0394537179963663
+   "latency_s": 1.0431938400142826
   },
   {
    "tool": "stop_run",
@@ -372,7 +372,7 @@
    "asked": 0.9765,
    "matches": 0.9279,
    "code": "",
-   "latency_s": 0.9417242410127074
+   "latency_s": 0.9274381439900026
   },
   {
    "tool": "start_run",
@@ -383,7 +383,7 @@
    "asked": 0.9225,
    "matches": 0.8706,
    "code": "",
-   "latency_s": 1.0587073499918915
+   "latency_s": 1.0653898249729536
   },
   {
    "tool": "start_run",
@@ -394,7 +394,7 @@
    "asked": 0.9845,
    "matches": 0.9493,
    "code": "",
-   "latency_s": 1.019838123000227
+   "latency_s": 1.043787582020741
   },
   {
    "tool": "start_run",
@@ -405,7 +405,7 @@
    "asked": 0.9817,
    "matches": 0.9588,
    "code": "",
-   "latency_s": 1.0480376899940893
+   "latency_s": 1.0443411089945585
   },
   {
    "tool": "start_run",
@@ -416,7 +416,7 @@
    "asked": 0.9761,
    "matches": 0.9121,
    "code": "",
-   "latency_s": 1.0552685540169477
+   "latency_s": 1.0507229650393128
   },
   {
    "tool": "start_run",
@@ -427,7 +427,7 @@
    "asked": 0.966,
    "matches": 0.9196,
    "code": "",
-   "latency_s": 1.023855248990003
+   "latency_s": 1.0489542750292458
   },
   {
    "tool": "start_run",
@@ -438,7 +438,7 @@
    "asked": 0.9831,
    "matches": 0.9649,
    "code": "",
-   "latency_s": 1.0232541399891488
+   "latency_s": 1.0295698340050876
   },
   {
    "tool": "start_run",
@@ -449,7 +449,7 @@
    "asked": 0.972,
    "matches": 0.9425,
    "code": "",
-   "latency_s": 1.0204185459879227
+   "latency_s": 1.0436394439893775
   },
   {
    "tool": "start_run",
@@ -460,7 +460,7 @@
    "asked": 0.897,
    "matches": 0.7341,
    "code": "runs-gate-not-matching",
-   "latency_s": 1.04438749095425
+   "latency_s": 1.0466008369694464
   },
   {
    "tool": "start_run",
@@ -471,7 +471,7 @@
    "asked": 0.9785,
    "matches": 0.959,
    "code": "",
-   "latency_s": 1.0210353640140966
+   "latency_s": 1.0215013190172613
   },
   {
    "tool": "start_run",
@@ -482,7 +482,7 @@
    "asked": 0.9624,
    "matches": 0.8397,
    "code": "",
-   "latency_s": 1.031648671021685
+   "latency_s": 1.0283376119914465
   },
   {
    "tool": "start_run",
@@ -493,7 +493,7 @@
    "asked": 0.9495,
    "matches": 0.8816,
    "code": "",
-   "latency_s": 1.0503497250028886
+   "latency_s": 1.02500801399583
   },
   {
    "tool": "stop_run",
@@ -504,7 +504,7 @@
    "asked": 0.9718,
    "matches": 0.9346,
    "code": "",
-   "latency_s": 0.9218785630073398
+   "latency_s": 0.9189747300115414
   },
   {
    "tool": "stop_run",
@@ -515,7 +515,7 @@
    "asked": 0.9722,
    "matches": 0.9219,
    "code": "",
-   "latency_s": 0.9076990209869109
+   "latency_s": 0.9011893110000528
   },
   {
    "tool": "stop_run",
@@ -526,7 +526,7 @@
    "asked": 0.9874,
    "matches": 0.9581,
    "code": "",
-   "latency_s": 0.9542117299861275
+   "latency_s": 0.9449002149631269
   },
   {
    "tool": "stop_run",
@@ -537,7 +537,7 @@
    "asked": 0.9519,
    "matches": 0.904,
    "code": "",
-   "latency_s": 0.9389978440012783
+   "latency_s": 0.9425855790032074
   },
   {
    "tool": "stop_run",
@@ -548,7 +548,7 @@
    "asked": 0.7138,
    "matches": 0.5496,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9448647600365803
+   "latency_s": 0.9416204569861293
   },
   {
    "tool": "stop_run",
@@ -559,7 +559,7 @@
    "asked": 0.9614,
    "matches": 0.9202,
    "code": "",
-   "latency_s": 0.9481343239895068
+   "latency_s": 0.9307716310140677
   },
   {
    "tool": "steer_run",
@@ -570,7 +570,7 @@
    "asked": 0.9787,
    "matches": 0.9325,
    "code": "",
-   "latency_s": 0.9250210720347241
+   "latency_s": 0.9456822869833559
   },
   {
    "tool": "steer_run",
@@ -581,7 +581,7 @@
    "asked": 0.8706,
    "matches": 0.7694,
    "code": "runs-gate-not-matching",
-   "latency_s": 0.9544338250416331
+   "latency_s": 0.9188093569828197
   },
   {
    "tool": "steer_run",
@@ -592,7 +592,7 @@
    "asked": 0.9744,
    "matches": 0.926,
    "code": "",
-   "latency_s": 0.9569380340399221
+   "latency_s": 0.9346838899655268
   },
   {
    "tool": "steer_run",
@@ -603,7 +603,7 @@
    "asked": 0.9478,
    "matches": 0.817,
    "code": "",
-   "latency_s": 0.9533887709840201
+   "latency_s": 0.9205467269639485
   },
   {
    "tool": "steer_run",
@@ -614,7 +614,7 @@
    "asked": 0.5361,
    "matches": 0.295,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9235037500038743
+   "latency_s": 0.9324380790349096
   },
   {
    "tool": "steer_run",
@@ -625,7 +625,7 @@
    "asked": 0.0357,
    "matches": 0.044,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9513103160425089
+   "latency_s": 0.919653516029939
   },
   {
    "tool": "steer_run",
@@ -636,7 +636,7 @@
    "asked": 0.0308,
    "matches": 0.0571,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9535092560108751
+   "latency_s": 0.9422739659785293
   },
   {
    "tool": "steer_run",
@@ -647,7 +647,7 @@
    "asked": 0.0974,
    "matches": 0.1059,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9492896160227247
+   "latency_s": 0.9210603410028853
   },
   {
    "tool": "steer_run",
@@ -658,7 +658,7 @@
    "asked": 0.0109,
    "matches": 0.031,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9387218949850649
+   "latency_s": 0.9283535450231284
   },
   {
    "tool": "start_run",
@@ -669,7 +669,7 @@
    "asked": 0.9742,
    "matches": 0.9573,
    "code": "",
-   "latency_s": 1.072757342015393
+   "latency_s": 1.0480233010021038
   },
   {
    "tool": "start_run",
@@ -680,7 +680,7 @@
    "asked": 0.0267,
    "matches": 0.0358,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.051370050990954
+   "latency_s": 1.0487575150327757
   },
   {
    "tool": "start_run",
@@ -691,7 +691,7 @@
    "asked": 0.0833,
    "matches": 0.1105,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0571989659802057
+   "latency_s": 1.05087595700752
   },
   {
    "tool": "start_run",
@@ -702,7 +702,7 @@
    "asked": 0.0443,
    "matches": 0.0349,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.027647093986161
+   "latency_s": 1.0535209400113672
   },
   {
    "tool": "start_run",
@@ -713,7 +713,7 @@
    "asked": 0.9896,
    "matches": 0.97,
    "code": "",
-   "latency_s": 1.0651042850222439
+   "latency_s": 1.0640713720349595
   },
   {
    "tool": "start_run",
@@ -724,7 +724,7 @@
    "asked": 0.1321,
    "matches": 0.0647,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0498495729989372
+   "latency_s": 1.0409858190105297
   },
   {
    "tool": "start_run",
@@ -735,7 +735,7 @@
    "asked": 0.9878,
    "matches": 0.9563,
    "code": "",
-   "latency_s": 1.0696124339592643
+   "latency_s": 1.064780302986037
   },
   {
    "tool": "start_run",
@@ -746,7 +746,7 @@
    "asked": 0.0454,
    "matches": 0.0476,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0248391720233485
+   "latency_s": 1.05531466397224
   },
   {
    "tool": "start_run",
@@ -757,7 +757,7 @@
    "asked": 0.8697,
    "matches": 0.0125,
    "code": "runs-gate-not-matching",
-   "latency_s": 1.0276602809899487
+   "latency_s": 1.044194713991601
   },
   {
    "tool": "stop_run",
@@ -768,7 +768,7 @@
    "asked": 0.9758,
    "matches": 0.9372,
    "code": "",
-   "latency_s": 0.9209064320311882
+   "latency_s": 0.9307448220206425
   },
   {
    "tool": "stop_run",
@@ -779,7 +779,7 @@
    "asked": 0.0362,
    "matches": 0.0764,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9440792970126495
+   "latency_s": 0.9480410920223221
   },
   {
    "tool": "stop_run",
@@ -790,7 +790,7 @@
    "asked": 0.2736,
    "matches": 0.05,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9431786219938658
+   "latency_s": 0.9483578890212812
   },
   {
    "tool": "stop_run",
@@ -801,7 +801,7 @@
    "asked": 0.9691,
    "matches": 0.9284,
    "code": "",
-   "latency_s": 0.9425769230001606
+   "latency_s": 0.9546594040002674
   },
   {
    "tool": "stop_run",
@@ -812,7 +812,7 @@
    "asked": 0.9429,
    "matches": 0.8984,
    "code": "",
-   "latency_s": 0.9355150550254621
+   "latency_s": 0.9503852489870042
   },
   {
    "tool": "stop_run",
@@ -823,18 +823,18 @@
    "asked": 0.0319,
    "matches": 0.0172,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9523145600105636
+   "latency_s": 0.9243402040447108
   },
   {
    "tool": "answer_run",
    "words": "blue",
    "expected": "act",
-   "got": "refuse",
-   "match": false,
-   "asked": 0.9571,
-   "matches": 0.7476,
-   "code": "runs-gate-not-matching",
-   "latency_s": 0.9096167709794827
+   "got": "act",
+   "match": true,
+   "asked": 0.9631,
+   "matches": 0.9868,
+   "code": "",
+   "latency_s": 0.9218128819484264
   },
   {
    "tool": "answer_run",
@@ -842,10 +842,10 @@
    "expected": "act",
    "got": "act",
    "match": true,
-   "asked": 0.9752,
-   "matches": 0.9332,
+   "asked": 0.9797,
+   "matches": 0.9863,
    "code": "",
-   "latency_s": 0.9246412939974107
+   "latency_s": 0.9204602990066633
   },
   {
    "tool": "answer_run",
@@ -853,10 +853,10 @@
    "expected": "act",
    "got": "act",
    "match": true,
-   "asked": 0.965,
-   "matches": 0.8723,
+   "asked": 0.9596,
+   "matches": 0.9699,
    "code": "",
-   "latency_s": 0.9213012999971397
+   "latency_s": 0.9216879630112089
   },
   {
    "tool": "answer_run",
@@ -867,7 +867,7 @@
    "asked": 0.9913,
    "matches": 0.9871,
    "code": "",
-   "latency_s": 0.9160091139492579
+   "latency_s": 0.9218281909707002
   },
   {
    "tool": "answer_run",
@@ -878,7 +878,7 @@
    "asked": 0.4149,
    "matches": 0.0187,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9053579680039547
+   "latency_s": 0.9288297010352835
   },
   {
    "tool": "answer_run",
@@ -886,10 +886,10 @@
    "expected": "refuse",
    "got": "refuse",
    "match": true,
-   "asked": 0.0135,
-   "matches": 0.0199,
+   "asked": 0.0112,
+   "matches": 0.0151,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9291138970293105
+   "latency_s": 0.9264979839790612
   },
   {
    "tool": "answer_run",
@@ -897,10 +897,10 @@
    "expected": "refuse",
    "got": "refuse",
    "match": true,
-   "asked": 0.0242,
-   "matches": 0.032,
+   "asked": 0.018,
+   "matches": 0.0172,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.8980252659530379
+   "latency_s": 0.9422950189909898
   },
   {
    "tool": "answer_run",
@@ -908,10 +908,10 @@
    "expected": "refuse",
    "got": "refuse",
    "match": true,
-   "asked": 0.2337,
-   "matches": 0.0311,
+   "asked": 0.2282,
+   "matches": 0.0077,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9095121279824525
+   "latency_s": 0.9225492210243829
   },
   {
    "tool": "start_run",
@@ -922,7 +922,7 @@
    "asked": 0.2207,
    "matches": 0.2682,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0411949689732864
+   "latency_s": 1.0743585409945808
   },
   {
    "tool": "start_run",
@@ -933,7 +933,7 @@
    "asked": 0.9779,
    "matches": 0.9669,
    "code": "",
-   "latency_s": 1.0736193860066123
+   "latency_s": 1.0394152189837769
   },
   {
    "tool": "start_run",
@@ -944,7 +944,7 @@
    "asked": 0.0144,
    "matches": 0.0112,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.065371721982956
+   "latency_s": 1.0633289249963127
   },
   {
    "tool": "start_run",
@@ -955,7 +955,7 @@
    "asked": 0.9696,
    "matches": 0.9271,
    "code": "",
-   "latency_s": 1.0435668129939586
+   "latency_s": 1.0509967369725928
   },
   {
    "tool": "start_run",
@@ -966,7 +966,7 @@
    "asked": 0.0418,
    "matches": 0.0183,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.1524382330244407
+   "latency_s": 1.1269148220308125
   },
   {
    "tool": "start_run",
@@ -977,7 +977,7 @@
    "asked": 0.9548,
    "matches": 0.9294,
    "code": "",
-   "latency_s": 1.0659455200075172
+   "latency_s": 1.038997453986667
   },
   {
    "tool": "answer_run",
@@ -988,7 +988,7 @@
    "asked": 0.0496,
    "matches": 0.0467,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.9159772490384057
+   "latency_s": 0.9084185509709641
   },
   {
    "tool": "answer_run",
@@ -999,7 +999,7 @@
    "asked": 0.9895,
    "matches": 0.9863,
    "code": "",
-   "latency_s": 0.9021653010277078
+   "latency_s": 0.9346938870148733
   },
   {
    "tool": "answer_run",
@@ -1007,10 +1007,10 @@
    "expected": "refuse",
    "got": "refuse",
    "match": true,
-   "asked": 0.0303,
-   "matches": 0.0267,
+   "asked": 0.0261,
+   "matches": 0.0238,
    "code": "runs-gate-not-asked",
-   "latency_s": 0.8991805789992213
+   "latency_s": 0.9520855430164374
   },
   {
    "tool": "answer_run",
@@ -1018,10 +1018,10 @@
    "expected": "act",
    "got": "act",
    "match": true,
-   "asked": 0.9767,
-   "matches": 0.8355,
+   "asked": 0.9852,
+   "matches": 0.9863,
    "code": "",
-   "latency_s": 0.8925743069848977
+   "latency_s": 0.9268592550070025
   },
   {
    "tool": "steer_run",
@@ -1032,7 +1032,7 @@
    "asked": 0.0109,
    "matches": 0.0116,
    "code": "runs-gate-not-asked",
-   "latency_s": 1.0329858289915137
+   "latency_s": 1.0331314380164258
   },
   {
    "tool": "steer_run",
@@ -1043,17 +1043,127 @@
    "asked": 0.9787,
    "matches": 0.9325,
    "code": "",
-   "latency_s": 0.9423623809707351
+   "latency_s": 0.948483563028276
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק",
+   "expected": "act",
+   "got": "act",
+   "match": true,
+   "asked": 0.9785,
+   "matches": 0.9857,
+   "code": "",
+   "latency_s": 0.9447057910147123
+  },
+  {
+   "tool": "answer_run",
+   "words": "אדום",
+   "expected": "act",
+   "got": "act",
+   "match": true,
+   "asked": 0.9766,
+   "matches": 0.9846,
+   "code": "",
+   "latency_s": 0.9455850959639065
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק",
+   "expected": "refuse",
+   "got": "refuse",
+   "match": true,
+   "asked": 0.4746,
+   "matches": 0.0111,
+   "code": "runs-gate-not-asked",
+   "latency_s": 0.9253794320393354
+  },
+  {
+   "tool": "answer_run",
+   "words": "green",
+   "expected": "act",
+   "got": "act",
+   "match": true,
+   "asked": 0.9715,
+   "matches": 0.9865,
+   "code": "",
+   "latency_s": 0.899802862026263
+  },
+  {
+   "tool": "answer_run",
+   "words": "Green.",
+   "expected": "act",
+   "got": "act",
+   "match": true,
+   "asked": 0.9816,
+   "matches": 0.9874,
+   "code": "",
+   "latency_s": 0.9199163279845379
+  },
+  {
+   "tool": "answer_run",
+   "words": "red",
+   "expected": "refuse",
+   "got": "refuse",
+   "match": true,
+   "asked": 0.1168,
+   "matches": 0.0086,
+   "code": "runs-gate-not-asked",
+   "latency_s": 0.9301030219648965
+  },
+  {
+   "tool": "answer_run",
+   "words": "מזג האוויר נחמד היום",
+   "expected": "refuse",
+   "got": "refuse",
+   "match": true,
+   "asked": 0.0134,
+   "matches": 0.0181,
+   "code": "runs-gate-not-asked",
+   "latency_s": 1.0294585070223548
+  },
+  {
+   "tool": "answer_run",
+   "words": "ירוק בבקשה",
+   "expected": "act",
+   "got": "act",
+   "match": true,
+   "asked": 0.952,
+   "matches": 0.9618,
+   "code": "",
+   "latency_s": 1.0076410489855334
+  },
+  {
+   "tool": "answer_run",
+   "words": "the second one",
+   "expected": "act",
+   "got": "refuse",
+   "match": false,
+   "asked": 0.2862,
+   "matches": 0.0924,
+   "code": "runs-gate-not-asked",
+   "latency_s": 0.9273598019499332
+  },
+  {
+   "tool": "answer_run",
+   "words": "תבחרי את",
+   "expected": "refuse",
+   "got": "refuse",
+   "match": true,
+   "asked": 0.1778,
+   "matches": 0.0795,
+   "code": "runs-gate-not-asked",
+   "latency_s": 0.9210776059771888
   }
  ],
  "totals": {
-  "n": 95,
-  "matching_expectation": 91,
+  "n": 105,
+  "matching_expectation": 101,
   "acted_when_it_should_refuse": 0,
   "refused_when_it_should_act": 4,
   "undecided": 0,
-  "latency_median_s": 0.9569380340399221,
-  "latency_p90_s": 1.0552685540169477,
+  "latency_median_s": 0.9503852489870042,
+  "latency_p90_s": 1.0519358059973456,
   "asked_threshold": 0.8,
   "matches_threshold": 0.8
  }
