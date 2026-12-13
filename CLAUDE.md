@@ -121,9 +121,11 @@ spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integratio
 (on the branch, not yet released): the `stay_silent` tool (`silence.py`), so a turn may end in
 chosen silence, its `silence` event local only; the runs lane (`runs/`): the cited control client,
 the run book, the lane that submits and follows runs, the tools `start_run`, `stop_run`,
-`steer_run` and `answer_run` on spoken, typed and page-recorded turns, gated by the operator's
-own words (`runs/gate.py`: it decides whether a run starts or stops, not what it does), and the
-arrivals store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
+`steer_run` and `answer_run` on spoken, typed and page-recorded turns, each call gated by a
+decision model (`runs/gate.py` over `decider.py`: the gateway's `decider` role reads only the
+operator's own words and the proposed action, both of its questions must reach 0.8, and it fails
+closed; accuracy is what the live record in `docs/live-test-results/` says), and the arrivals
+store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
 guard); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
 Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, t17): a normal or
 urgent arrival with no turn running starts one completion with no operator words, the arrival
@@ -461,6 +463,8 @@ embodiment/
   mesh_judge.py         "was it for me?": a small senses call picks which ask a line answers (d7)
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
+  decider.py            the gateway's decider role (POST /v1/systemone): typed questions,
+                        a probability each, 1.2 s deadline, errors as codes, key never shown
   events.py             optional observer onto events-cli (MQTT)
   turn.py               ONE spoken turn, driven through loop.run; never silent unless the
                         model calls stay_silent; never raises
@@ -477,8 +481,9 @@ embodiment/
     follow.py           RunReader: each unfinished run by cursor; one run's failure is its own
                         (paused, never dropped); an arrival on disk before the cursor passes
     tool.py             start_run / stop_run / steer_run / answer_run specs
-    gate.py             the operator-words gate: a request addressed to Gwen, never a noun, a
-                        question or a negated sentence (WHETHER, not WHAT)
+    gate.py             the run-control gate: the decider reads the operator's own words and
+                        the proposed action; asked and matches must reach 0.8; fails closed;
+                        a guardrail check, not authentication
     control.py          RunControl: list, show, steer, stop, answer for routes and tools
     words.py            ByWords: steer and answer from the operator's words; never guesses
                         which question an answer is for

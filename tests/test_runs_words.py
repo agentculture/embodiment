@@ -12,6 +12,7 @@ from typing import Any, Optional
 import pytest
 
 from embodiment.runs import control as control_module
+from embodiment.runs import gate as gate_module
 from embodiment.runs import tool as tool_module
 from embodiment.runs.control import ALREADY_ANSWERED, RunControl
 from embodiment.runs.tool import ANSWER_RUN_TOOL_NAME, STEER_RUN_TOOL_NAME, TurnRef
@@ -100,11 +101,21 @@ class TestSteerByWords:
         (sent,) = rig.core.steers
         assert sent["run_token"] == rig.core.tokens[run_id]
 
-    def test_words_with_no_steer_ask_send_nothing(self, rig: Rig) -> None:
+    def test_a_steer_the_decider_does_not_confirm_sends_nothing(self, rig: Rig) -> None:
         rig.run()
         rig.words = "how is it going"
-        assert tool_module.REFUSE_NOT_ASKED in rig.steer(message="use the other branch")
+        rig.lane.decider.refuse()
+        assert gate_module.REFUSE_NOT_CONFIRMED in rig.steer(message="use the other branch")
         assert rig.core.steers == []
+
+    def test_the_decider_reads_the_words_and_the_instruction(self, rig: Rig) -> None:
+        run_id = rig.run()
+        rig.words = "tell it to use the other branch"
+        rig.steer(message="use the other branch")
+        state = rig.lane.decider.requests[-1]["state"]
+        assert '"tell it to use the other branch"' in state
+        assert "use the other branch" in state.split("What Gwen would do now:")[1]
+        assert run_id not in state  # the latest run is named as such, not by its id
 
     def test_a_turn_that_is_not_the_operators_sends_nothing(self, rig: Rig) -> None:
         rig.run()
@@ -121,6 +132,7 @@ class TestSteerByWords:
     def test_with_no_run_the_refusal_says_so(self, rig: Rig) -> None:
         rig.words = "steer it"
         assert rig.steer(message="go").startswith("run-refused-no-run")
+        assert rig.lane.decider.requests == []
 
 
 class TestAnswerByWords:
@@ -213,11 +225,27 @@ class TestAnswerByWords:
         assert again.startswith(ALREADY_ANSWERED)
         assert len(rig.core.answers) == 1
 
-    def test_words_that_are_a_question_answer_nothing(self, rig: Rig) -> None:
+    def test_words_the_decider_does_not_take_as_an_answer_answer_nothing(self, rig: Rig) -> None:
         self._wait(rig)
         rig.words = "what colour should it be?"
-        assert tool_module.REFUSE_NOT_ASKED in rig.answer(answer="teal")
+        rig.lane.decider.refuse()
+        assert gate_module.REFUSE_NOT_CONFIRMED in rig.answer(answer="teal")
         assert rig.core.answers == []
+
+    def test_the_decider_reads_the_question_as_data_with_the_words(self, rig: Rig) -> None:
+        self._wait(rig)
+        rig.words = "teal"
+        rig.answer(answer="teal")
+        body = rig.lane.decider.requests[-1]
+        assert SECRET_QUESTION_TEXT in body["state"]
+        assert body["questions"]["asked"]["instructions"] == gate_module.QUESTION_ANSWERS
+
+    def test_with_more_than_one_waiting_the_decider_is_not_asked(self, rig: Rig) -> None:
+        self._wait(rig)
+        self._wait(rig)
+        rig.words = "teal"
+        assert rig.answer(answer="teal").startswith(WHICH_RUN)
+        assert rig.lane.decider.requests == []
 
     def test_a_turn_that_is_not_the_operators_answers_nothing(self, rig: Rig) -> None:
         self._wait(rig)
@@ -242,22 +270,13 @@ class TestApprovals:
         assert rig.answer(decision=decision).startswith(tool_module.ANSWER_SENT)
         assert rig.core.answers[0]["decision"] == decision
 
-    @pytest.mark.parametrize(
-        ("words", "decision"),
-        [
-            ("no do not", "approve"),
-            ("yes", "deny"),
-            ("hmm let me think", "approve"),
-            ("teal", "approve"),
-        ],
-    )
-    def test_a_decision_the_words_do_not_say_is_not_sent(
-        self, rig: Rig, words: str, decision: str
-    ) -> None:
+    def test_a_decision_the_decider_does_not_match_is_not_sent(self, rig: Rig) -> None:
         self._approval(rig)
-        rig.words = words
-        assert tool_module.REFUSE_NOT_ASKED in rig.answer(decision=decision)
+        rig.words = "no do not"
+        rig.lane.decider.matches = 0.1
+        assert gate_module.REFUSE_NOT_CONFIRMED in rig.answer(decision="approve")
         assert rig.core.answers == []
+        assert "approve" in rig.lane.decider.requests[-1]["state"]
 
 
 class TestTheConfirmationCounters:
@@ -268,6 +287,7 @@ class TestTheConfirmationCounters:
 
     def test_a_refusal_counts_as_a_call_and_nothing_more(self, rig: Rig) -> None:
         rig.words = "how are you"
+        rig.lane.decider.refuse()
         rig.tools[tool_module.START_RUN_TOOL_NAME](task="fix it")
         assert rig.lane.tool_counts() == (1, 0, 0)
 

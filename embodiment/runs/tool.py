@@ -7,32 +7,33 @@ conversation cancels it (owner, q17). The work runs in the culture-agents core: 
 tools only ask the runs lane (:mod:`embodiment.runs.lane`) to submit or cancel, within
 the lane's own deadline, and return a value. They never raise into the turn.
 
-WHETHER a run may start, stop or be steered is the set_todo_done rule the owner named for
-runs: only a turn that carries the operator's own words (spoken, typed, or a clip recorded
-on the page; never a turn another agent started on the mesh, an uploaded file or a turn
-the daemon starts), and only when those words ask for it in this turn
-(:mod:`embodiment.runs.gate`: a request addressed to Gwen, never a question, a noun or a
-negated sentence). Text from recalled memory, the library, a mesh answer or a relayed
-event cannot make that decision: with no such request in the operator's words, no run
-starts or stops whatever that text says.
+Who may use them: only a turn that carries the operator's own words (spoken, typed, or a
+clip recorded on the page; never a turn another agent started on the mesh, an uploaded file
+or a turn the daemon starts). Whether a call acts is decided by a decision model, the
+gateway's ``decider`` (:mod:`embodiment.runs.gate`): it reads the operator's own words of
+this turn and the action the call would take (the task, the instruction, the answer and its
+question, which run), and answers whether the person asked for this and whether the action
+is what they asked for with nothing important added. Both must reach their thresholds;
+anything else does not act and the result tells Gwen to ask the operator to say it again.
+The decider never sees recalled memory, library text, mesh text, an arrival or anything
+else from the prompt, so such text cannot make a call act, and a task it shaped into
+something the operator did not ask for is refused by the second question. The decider can
+be wrong: its accuracy is what the live measurement record says
+(``docs/live-test-results/``), and Gwen's one-sentence announcement and "stop" remain the
+operator's own check. It is a guardrail check, not authentication: the authority is the
+turn being the operator's own.
 
-The gate does NOT decide WHAT the run does. The task is written by the model, and in a turn
-that passes the gate, text from recalled memory, the library or a mesh answer in that
-turn's context can shape it (a known limit, pinned by a test). The protection for the task
-is that Gwen says at once, in one sentence, what was started, and "stop" cancels it.
-
-``steer_run`` follows the same rule (a steer request in the operator's words). ``answer_run``
-cannot: an answer is the operator's plain words ("blue", "yes"), with no stem. It needs an
-operator turn whose words are not a question, and an approval's decision must match the
-approve or deny the operator's words say. Which question the answer is for is never
-guessed (:mod:`embodiment.runs.words`).
+Structure the tools still check themselves: a run to stop must exist before the decider is
+asked, and an answer goes to one named question (with more than one waiting the run must be
+named; :mod:`embodiment.runs.words`). An answer is confirmed too: the decider reads the
+question's text, as data, and the operator's words, and is asked whether they answer it;
+otherwise any sentence said while a question waits would become its answer.
 
 Pure: the lane, the turn and the words are injected.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -99,6 +100,11 @@ REFUSE_BAD_CHOICE = "run-refused-not-allowed"
 
 #: The longest task sent to the core (one spoken or typed request is far shorter).
 MAX_TASK_CHARS = 4000
+#: The whole of a tool call's time with the core: the decision and the call share it
+#: (the lane's submit deadline, obligation o2). What the decision took is subtracted.
+ACTION_BUDGET_S = 2.0
+#: The least the call itself is given after a slow decision.
+MIN_ACTION_BUDGET_S = 0.3
 
 
 @dataclass(frozen=True)
@@ -108,42 +114,6 @@ class TurnRef:
     conversation_id: str
     turn_id: str
     words: str
-
-
-#: How the operator's words answer an approval. Deny wins: "no, don't" is a deny.
-_DENY_WORDS = (
-    re.compile(r"\b(?:no|nope|deny|denied|reject|refuse|don['’]?t|do\s+not|never)\b", re.I),
-    re.compile(r"(?:^|\s)ו?(?:לא|אל|תדחי|דחי|אסור)(?:\s|$|[.!,])"),
-)
-_APPROVE_WORDS = (
-    re.compile(
-        r"\b(?:yes|yeah|yep|approve|approved|allow|go\s+ahead|go\s+for\s+it|do\s+it|ok|okay|"
-        r"sure|fine)\b",
-        re.I,
-    ),
-    re.compile(r"(?:^|\s)ו?(?:כן|אשרי|תאשרי|מאשר|מאשרת|בסדר|סבבה|קדימה)(?:\s|$|[.!,])"),
-)
-#: The longest turn whose words are taken as an answer (one answer is far shorter).
-MAX_ANSWER_WORDS_CHARS = 2000
-
-
-def operator_asks(tool: str, words: object) -> bool:
-    """Do the operator's OWN words in this turn ask for *tool*? (:mod:`embodiment.runs.gate`)"""
-    return gate.operator_asks(tool, words)
-
-
-def operator_answers(words: object) -> bool:
-    """Are the operator's words in this turn an answer, not a question? Biased to refusing."""
-    text = " ".join(words.split()) if isinstance(words, str) else ""
-    return 0 < len(text) <= MAX_ANSWER_WORDS_CHARS and not gate.only_questions(text)
-
-
-def stance(words: object) -> Optional[str]:
-    """``approve`` or ``deny`` when the operator's words say it, else ``None``."""
-    text = " ".join(words.split()) if isinstance(words, str) else ""
-    if any(p.search(text) for p in _DENY_WORDS):
-        return "deny"
-    return "approve" if any(p.search(text) for p in _APPROVE_WORDS) else None
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -165,6 +135,7 @@ class _RunTools:
         self._lane = lane
         self._turn = turn
         self._words = words
+        self._budget = ACTION_BUDGET_S
 
     def counted(self, tool: Callable[..., str]) -> Callable[..., str]:
         """*tool*, counting each call and whether it acted, for the daemon's confirmation of
@@ -177,19 +148,29 @@ class _RunTools:
 
         return run
 
-    def _allowed(self, tool: str) -> tuple[Optional[TurnRef], str]:
-        """The turn when it may use *tool*; else ``None`` and the refusal (recorded)."""
+    def _operator(self, tool: str) -> tuple[Optional[TurnRef], str]:
+        """The turn when it is the operator's own and holds words; else the refusal."""
         here = self._turn()
         if here is None:
             return None, self._lane.guarded(tool, REFUSE_NOT_OPERATOR)
-        if not operator_asks(tool, here.words):
+        if not here.words.strip():
             return None, self._lane.guarded(tool, REFUSE_NOT_ASKED)
         return here, ""
+
+    def _confirm(
+        self, here: TurnRef, tool: str, action: str, question: Optional[str] = None
+    ) -> str:
+        """Ask the gate; "" when the call may act, else the tool result that says why not.
+        Keeps what is left of the turn's budget for the call itself."""
+        decision = self._lane.gate.decide(gate.Proposal(tool, here.words, action, question))
+        spent = decision.latency_s or 0.0
+        self._budget = max(MIN_ACTION_BUDGET_S, ACTION_BUDGET_S - spent)
+        return "" if decision.allowed else self._lane.gate.refusal(decision)
 
     def start_run(
         self, task: object = "", repo: object = None, harness: object = None, **_ignored: Any
     ) -> str:
-        here, refusal = self._allowed(START_RUN_TOOL_NAME)
+        here, refusal = self._operator(START_RUN_TOOL_NAME)
         if here is None:
             return refusal
         text = task.strip() if isinstance(task, str) else ""
@@ -200,21 +181,36 @@ class _RunTools:
         chosen_harness = _pick(harness, config.harnesses)
         if chosen_repo is None or chosen_harness is None:
             return self._lane.refused(REFUSE_BAD_CHOICE)
-        return self._lane.submit(text, chosen_repo, chosen_harness, here)
+        refused = self._confirm(here, START_RUN_TOOL_NAME, gate.describe(START_RUN_TOOL_NAME, text))
+        if refused:
+            return refused
+        return self._lane.submit(text, chosen_repo, chosen_harness, here, budget=self._budget)
 
     def stop_run(self, run_id: object = None, **_ignored: Any) -> str:
-        here, refusal = self._allowed(STOP_RUN_TOOL_NAME)
+        here, refusal = self._operator(STOP_RUN_TOOL_NAME)
         if here is None:
             return refusal
-        wanted = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
-        return self._lane.cancel(wanted, here)
+        wanted = _named(run_id)
+        if not self._lane.can_stop(wanted, here):
+            return self._lane.cancel(wanted, here)  # the lane's own "no run to stop"
+        action = gate.describe(STOP_RUN_TOOL_NAME, "", wanted)
+        refused = self._confirm(here, STOP_RUN_TOOL_NAME, action)
+        if refused:
+            return refused
+        return self._lane.cancel(wanted, here, budget=self._budget)
 
     def steer_run(self, message: object = "", run_id: object = None, **_ignored: Any) -> str:
-        here, refusal = self._allowed(STEER_RUN_TOOL_NAME)
+        here, refusal = self._operator(STEER_RUN_TOOL_NAME)
         if here is None:
             return refusal
-        wanted = run_id.strip() if isinstance(run_id, str) and run_id.strip() else None
-        return self._words.steer(here, wanted, message)
+        text = message if isinstance(message, str) else ""
+
+        def confirm(target: str) -> str:
+            named = target if _named(run_id) else None
+            action = gate.describe(STEER_RUN_TOOL_NAME, text, named)
+            return self._confirm(here, STEER_RUN_TOOL_NAME, action)
+
+        return self._words.steer(here, _named(run_id), message, confirm=confirm)
 
     def answer_run(
         self,
@@ -225,14 +221,17 @@ class _RunTools:
         decision: object = None,
         **_ignored: Any,
     ) -> str:
-        here = self._turn()
+        here, refusal = self._operator(ANSWER_RUN_TOOL_NAME)
         if here is None:
-            return self._lane.guarded(ANSWER_RUN_TOOL_NAME, REFUSE_NOT_OPERATOR)
-        if not operator_answers(here.words) or (decision and decision != stance(here.words)):
-            return self._lane.guarded(ANSWER_RUN_TOOL_NAME, REFUSE_NOT_ASKED)
+            return refusal
+
+        def confirm(question: str, shown: str) -> str:
+            action = gate.describe(ANSWER_RUN_TOOL_NAME, shown)
+            return self._confirm(here, ANSWER_RUN_TOOL_NAME, action, question)
+
         named = [_named(v) for v in (run_id, question_id)]
         parts = {"answer": answer, "choices": choices, "decision": decision}
-        return self._words.answer(here, *named, **parts)
+        return self._words.answer(here, *named, confirm=confirm, **parts)
 
 
 def _named(value: object) -> Optional[str]:

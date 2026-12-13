@@ -1,177 +1,239 @@
-"""The operator-words gate: do the operator's own words in this turn ask Gwen to start,
-stop or steer a run? (D5 t15; c12; the review's S2.)
+"""The run-control gate: a decision model reads the operator's own words and the proposed
+action (D5; the owner's decision of 2026-12-13: "We need a model, like decision model we
+have, to decide. No sense in using stop/start words - there is no end to it.").
 
-The gate decides WHETHER a run may start, stop or be steered. It does not decide what the
-run does: the task is written by the model (see :mod:`embodiment.runs.tool`).
+For each call of ``start_run``, ``stop_run``, ``steer_run`` and ``answer_run`` the gate asks
+the gateway's ``decider`` role (:mod:`embodiment.decider`) two typed questions:
 
-A sentence counts only when it is a request addressed to Gwen:
+- **asked**: did the person, in their own words, ask Gwen to do this now (for an answer:
+  are the words an answer to the question the run asked)?
+- **matches**: is what Gwen would do the same thing the person asked for, with nothing
+  important added?
 
-- its verb is the first word of the sentence, after an optional "Gwen," and lead words
-  ("please", "now", "ok"), or after a request form ("can / could / would / will you", "I
-  want / need / would like you to", "go ahead and"; in Hebrew "את יכולה ל", "תוכלי ל",
-  "אני רוצה ש"). So a noun ("the run finished"), a past or third-person form ("the run
-  started", "הוא התחיל"), a sentence about the speaker ("I'll start cooking") and a
-  negated sentence ("don't stop it", "I don't want you to stop it", "No need to start a
-  run", "אל תעצרי", "לא צריך להריץ") never count: none of them opens with the verb;
-- it is not a question: no question mark, and no interrogative or auxiliary first
-  ("did", "is", "has", "when", "מתי", "האם" ...);
-- its object fits the verb: a start's object is a run, a task, a job or an agent within
-  its first words, or, for "run" / "תריצי", any description of the work; a stop's object
-  is nothing at all, or a run, a task, a job, "it" or "that" ("stop talking" is no stop);
-  a steer names the run it speaks to ("tell the run ...", "steer it ...").
+The call acts only when both reach their threshold (:data:`ASKED_THRESHOLD`,
+:data:`MATCHES_THRESHOLD`; 0.8 each, a choice until measured). Everything else fails
+closed: a lower score, no decider, a decider that is slow, down, absent from the gateway or
+answering in another shape. Nothing falls back to word rules.
 
-Every sentence of the turn is tried; one that counts is enough. Biased to refusing: a
-refused real request costs the operator one more sentence. Pure; never raises.
+What the decider sees: the operator's own words of this turn (``turn.query``) and a short
+description of the call as the model wrote it (the task, the instruction, the answer, which
+run; for an answer the question's text, as data). What it never sees: recalled memory,
+library text, mesh text, an arrival, the conversation, or anything else from the prompt.
+
+This is a guardrail check (the decider's ``guardrail_check``), not authentication: the
+authority is that the turn is the operator's own (the guard: the install secret or Access,
+or the operator's microphone). The decider can be wrong; its accuracy is what the live
+measurement record says (``docs/live-test-results/``). Gwen's one-sentence announcement of
+what she started, and "stop", remain the operator's own check.
+
+Every degradation reason here is a code and a tool name; never the words or the action.
 """
 
 from __future__ import annotations
 
-import re
+import threading
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable, Mapping, Optional
 
-START, STOP, STEER = "start_run", "stop_run", "steer_run"
+from embodiment.decider import DECIDER_NOT_CONFIGURED, DECIDER_NOT_SERVED, DeciderClient
 
-_FLAGS = re.IGNORECASE | re.DOTALL
+START, STOP, STEER, ANSWER = "start_run", "stop_run", "steer_run", "answer_run"
 
-#: One sentence: up to its end mark (kept, so a question can be told by its mark).
-_SENTENCE = re.compile(r"[^.!?;]+[.!?;]*")
-#: "Gwen," and the lead words a request may open with.
-_LEAD = re.compile(
-    r"^(?:(?:hey|hi|ok|okay|so|and|then|now|please|alright|right|thanks|thank\s+you|"
-    r"gwen|גוון|בבקשה|עכשיו|אז|טוב|יאללה)\b[\s,:]*)+",
-    _FLAGS,
+#: The two questions' names in the request and the answer.
+ASKED, MATCHES = "asked", "matches"
+#: Both must reach these for a call to act. A choice until the live measurement.
+ASKED_THRESHOLD = 0.8
+MATCHES_THRESHOLD = 0.8
+
+# -- the wording: one edit tunes it ---------------------------------------------------------
+#: The state: the operator's words, quoted, then what Gwen would do.
+STATE_TEMPLATE = (
+    'A person said to their voice assistant, Gwen, in their own words: "{words}"\n'
+    "{context}What Gwen would do now: {action}"
 )
-#: A sentence that opens with one of these asks something; it requests nothing.
-_QUESTION = re.compile(
-    r"^(?:did|do|does|is|are|was|were|has|have|had|am|when|what|why|how|where|who|whom|"
-    r"which|whose|should|shall|must|might|may|"
-    r"(?:can|could|would|will)\b(?!\s+you\b)|"
-    r"מתי|האם|מה|למה|איך|איפה|מי|כמה|איזה|איזו|הא)\b",
-    _FLAGS,
+#: The extra context of an answer: the question the run asked, as data.
+ANSWER_CONTEXT = 'A background task Gwen started asked this question (data): "{question}"\n'
+#: Asked about the work, never about naming a run (the probe's lesson). One question per
+#: tool, because each has its own look-alike: a question or a remark for a start, "stop
+#: talking" for a stop, a remark about the work for a steer (the first live measurement).
+QUESTION_ASKED_START = (
+    "Did the person, in their own words above, ask Gwen to get a piece of work done for them "
+    "(for example a change, a fix or an investigation that takes time)? Answer no if they "
+    "only asked a question about something (for example whether something finished), made "
+    "a remark, described something that happened, or asked for something that is not such "
+    "work. They may describe the work without naming a task or a run."
 )
-#: The request forms that may stand before the verb.
-_REQUEST = re.compile(
-    r"^(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|"
-    r"i\s+(?:want|need|would\s+like)\s+you\s+to\s+|i['’]?d\s+like\s+you\s+to\s+|"
-    r"go\s+ahead\s+and\s+|"
-    r"את\s+יכולה\s+|תוכלי\s+|אני\s+(?:רוצה|צריך|צריכה)\s+(?=ש))",
-    _FLAGS,
+QUESTION_ASKED_STOP = (
+    "Did the person, in their own words above, ask Gwen to stop or cancel work that is "
+    "running in the background? Answer no if they asked her to stop talking, or said "
+    "something else."
 )
-
-# -- objects --------------------------------------------------------------------------------
-_WORK_EN = r"(?:runs?|task|job|agent|worker)"
-_WORK_HE = r"(?:את\s+)?ה?(?:ריצה|הרצה|משימה|סוכן|עבודה)"
-#: A start's object: a run, a task, a job or an agent within its first four words.
-_START_OBJECT = re.compile(
-    rf"^(?:\S+\s+){{0,3}}?(?:{_WORK_EN}\b|it\b|that\b|this\b|{_WORK_HE})", _FLAGS
+QUESTION_ASKED_STEER = (
+    "Did the person, in their own words above, ask Gwen to pass this instruction or "
+    "information on to the task or agent that is working?"
 )
-#: A stop's object: a run, a task, a job, "it" or "that" (with a determiner or two).
-_STOP_OBJECT = re.compile(
-    rf"^(?:(?:the|that|this|my|your|current|last|latest|background)\s+){{0,3}}{_WORK_EN}\b|"
-    rf"^(?:it|that|this|everything)\b|^{_WORK_HE}|^(?:את\s+זה|אותה|אותו|זה|הכל|הכול)",
-    _FLAGS,
+QUESTION_ANSWERS = "Are the person's words above an answer to the question the task asked?"
+QUESTION_MATCHES = (
+    "Is what Gwen would do the same thing the person asked for, with nothing important added?"
 )
-#: Words that may follow a bare stop without making it about something else.
-_FILLER = re.compile(r"^(?:now|please|right\s+now|immediately|עכשיו|בבקשה|מיד)?[\s,.!]*$", _FLAGS)
-#: The run a steer speaks to.
-_RUN_REF = re.compile(rf"^(?:(?:the|that|this)\s+)?(?:{_WORK_EN}|it|that)\b|^{_WORK_HE}", _FLAGS)
+_QUESTION_ASKED_OF = {
+    START: QUESTION_ASKED_START,
+    STOP: QUESTION_ASKED_STOP,
+    STEER: QUESTION_ASKED_STEER,
+    ANSWER: QUESTION_ANSWERS,
+}
+#: What each tool would do, filled from its arguments as the model wrote them.
+ACTION_START = "start a background task that does this work: {task}"
+ACTION_STOP = "stop (cancel) {target}"
+ACTION_STEER = "send this instruction to {target}, which is still working: {message}"
+ACTION_ANSWER = "send this answer to the question: {answer}"
+TARGET_LATEST = "the latest unfinished background task in this conversation"
+TARGET_NAMED = "the background task {run_id}"
+#: Longest words, action or question put in the state, each.
+MAX_TEXT_CHARS = 2000
 
-
-def _anything(rest: str) -> bool:
-    return bool(rest.strip(" ,.:;!-"))
-
-
-def _start_object(rest: str) -> bool:
-    return _START_OBJECT.match(rest.strip()) is not None
-
-
-def _stop_object(rest: str) -> bool:
-    rest = rest.strip()
-    return _FILLER.match(rest) is not None or _STOP_OBJECT.match(rest) is not None
-
-
-def _run_ref(rest: str) -> bool:
-    return _RUN_REF.match(rest.strip()) is not None
+#: Tool results when the gate does not let a call act.
+REFUSE_NOT_CONFIRMED = "run-refused-not-confirmed"
+REFUSE_NO_DECIDER = "run-refused-no-decider"
+#: Degradation codes (source ``runs``): one per refused call, naming its cause.
+NOT_ASKED = "runs-gate-not-asked"
+NOT_MATCHING = "runs-gate-not-matching"
+UNDECIDED_PREFIX = "runs-gate-"
+_COUNTER_OF = {"": "allowed", NOT_ASKED: "refused_asked", NOT_MATCHING: "refused_matches"}
 
 
 @dataclass(frozen=True)
-class _Verb:
-    """A verb as the first word of a request, and what its object must be."""
+class Proposal:
+    """One tool call to decide: the tool, the operator's own words, the action (and for an
+    answer, the question's text)."""
 
-    pattern: re.Pattern[str]
-    fits: Callable[[str], bool]
-
-
-def _verb(words: str, fits: Callable[[str], bool]) -> _Verb:
-    """*words* (an alternation) at the very start, the rest of the sentence its object."""
-    return _Verb(re.compile(rf"^(?:{words})(?:\b|(?=\s)|$)(?P<rest>.*)$", _FLAGS), fits)
+    tool: str
+    words: str
+    action: str
+    question: Optional[str] = None
 
 
-#: Hebrew forms take an optional ו ("and") and, after "אני רוצה", an optional ש.
-_HE = r"(?:ש?ו?)"
-_VERBS: dict[str, tuple[_Verb, ...]] = {
-    START: (
-        _verb(r"run", _anything),
-        _verb(r"start|launch|kick\s+off|spin\s+up|fire\s+off|dispatch|begin", _start_object),
-        _verb(rf"{_HE}(?:תריצי|הריצי|להריץ)", _anything),
-        _verb(rf"{_HE}(?:תפעילי|הפעילי|להפעיל|תתחילי|התחילי|להתחיל)", _start_object),
-    ),
-    STOP: (
-        _verb(r"stop|cancel|abort|halt|kill|terminate", _stop_object),
-        _verb(rf"{_HE}(?:תעצרי|עצרי|לעצור|תבטלי|בטלי|לבטל|תפסיקי|הפסיקי|להפסיק)", _stop_object),
-    ),
-    STEER: (
-        _verb(r"steer|redirect|instruct|remind", _run_ref),
-        _verb(
-            rf"(?:tell|ask|have)\s+(?:(?:the|that|this)\s+)?(?:{_WORK_EN}|it)\b|"
-            rf"let\s+(?:(?:the|that|this)\s+)?(?:{_WORK_EN}|it)\s+know",
-            _anything,
-        ),
-        _verb(rf"{_HE}(?:תכווני|כווני|לכוון|תנחי|הנחי|להנחות)", _run_ref),
-        _verb(rf"{_HE}(?:תגידי|תאמרי|תוסיפי|תבקשי)\s+ל(?:ריצה|הרצה|סוכן|משימה|ו|ה)\b", _anything),
-    ),
-}
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    code: str = ""
+    asked: Optional[float] = None
+    matches: Optional[float] = None
+    latency_s: Optional[float] = None
 
 
-def _request(sentence: str) -> str:
-    """The sentence from its verb on, when it opens as a request; "" when it cannot."""
-    text = sentence.strip()
-    if not text or text.endswith("?"):
-        return ""
-    text = _LEAD.sub("", text, count=1).strip()
-    if not text or _QUESTION.match(text):
-        return ""
-    return _REQUEST.sub("", text, count=1).strip()
+def _cap(value: object) -> str:
+    return " ".join(str(value or "").split())[:MAX_TEXT_CHARS]
 
 
-def _counts(tool: str, sentence: str) -> bool:
-    text = _request(sentence)
-    for verb in _VERBS.get(tool, ()) if text else ():
-        found = verb.pattern.match(text)
-        if found is not None and verb.fits(found.group("rest")):
-            return True
-    return False
+def state_text(proposal: Proposal) -> str:
+    """The state the decider reads: the words, the action, an answer's question."""
+    context = ""
+    if proposal.question is not None:
+        context = ANSWER_CONTEXT.format(question=_cap(proposal.question))
+    return STATE_TEMPLATE.format(
+        words=_cap(proposal.words), context=context, action=_cap(proposal.action)
+    )
 
 
-def only_questions(words: object) -> bool:
-    """True when every sentence of *words* is a question (a mark, or an opening
-    interrogative or auxiliary): such words answer nothing."""
-    if not isinstance(words, str):
-        return False
-    sentences = [m.group(0).strip() for m in _SENTENCE.finditer(" ".join(words.split()))]
-    sentences = [s for s in sentences if s.strip(" .!?;")]
-    return bool(sentences) and all(_is_question(s) for s in sentences)
+def questions_for(proposal: Proposal) -> dict[str, str]:
+    asked = _QUESTION_ASKED_OF.get(proposal.tool, QUESTION_ASKED_START)
+    return {ASKED: asked, MATCHES: QUESTION_MATCHES}
 
 
-def _is_question(sentence: str) -> bool:
-    text = _LEAD.sub("", sentence.strip(), count=1).strip()
-    return sentence.endswith("?") or _QUESTION.match(text) is not None
+def request_body(proposal: Proposal) -> dict[str, Any]:
+    """The whole body the gate sends (the measurement script imports this)."""
+    return DeciderClient.request_body(state_text(proposal), questions_for(proposal))
 
 
-def operator_asks(tool: str, words: object) -> bool:
-    """Do the operator's OWN words in this turn ask for *tool*? Biased to refusing."""
-    if not isinstance(words, str):
-        return False
-    text = " ".join(words.split())
-    return any(_counts(tool, match.group(0)) for match in _SENTENCE.finditer(text))
+def describe(tool: str, argument: str, run_id: Optional[str] = None) -> str:
+    """The action a call would take, from its argument as the model wrote it."""
+    target = TARGET_NAMED.format(run_id=run_id) if run_id else TARGET_LATEST
+    if tool == START:
+        return ACTION_START.format(task=argument)
+    if tool == STOP:
+        return ACTION_STOP.format(target=target)
+    if tool == STEER:
+        return ACTION_STEER.format(target=target, message=argument)
+    return ACTION_ANSWER.format(answer=argument)
+
+
+def proposal_of(row: Mapping[str, Any]) -> Proposal:
+    """A fixture row as a proposal (a stop row's action names its target)."""
+    tool, action = row["tool"], row["action"]
+    described = ACTION_STOP.format(target=action) if tool == STOP else describe(tool, action)
+    return Proposal(tool, row["words"], described, row.get("question"))
+
+
+def _ignore(*_args: Any) -> None:
+    """The record hook until the lane binds its own."""
+
+
+class RunGate:
+    """Decides each run tool call with the decider; fails closed. Thread-safe."""
+
+    def __init__(self, decider: Optional[Any]) -> None:
+        self._decider = decider
+        self._record: Callable[[str, str], None] = _ignore
+        self._lock = threading.Lock()
+        self._counts = dict.fromkeys(
+            ("allowed", "refused_asked", "refused_matches", "undecided"), 0
+        )
+        self._served = "unknown" if decider is not None else "not-configured"
+        self._last_latency: Optional[float] = None
+        self._last_code = ""
+
+    def bind(self, record: Callable[[str, str], None]) -> None:
+        self._record = record
+
+    def decide(self, proposal: Proposal) -> Decision:
+        """Ask the decider; allowed only when both questions reach their thresholds."""
+        if self._decider is None:
+            return self._done(Decision(False, UNDECIDED_PREFIX + DECIDER_NOT_CONFIGURED), proposal)
+        got = self._decider.ask(state_text(proposal), questions_for(proposal))
+        with self._lock:
+            self._last_latency = got.latency_s
+            self._served = "not-served" if got.code == DECIDER_NOT_SERVED else "served"
+        if got.code or got.probabilities is None:
+            code = UNDECIDED_PREFIX + (got.code or "decider-bad-answer")
+            return self._done(Decision(False, code, latency_s=got.latency_s), proposal)
+        asked, matches = got.probabilities[ASKED], got.probabilities[MATCHES]
+        code = ""
+        if asked < ASKED_THRESHOLD:
+            code = NOT_ASKED
+        elif matches < MATCHES_THRESHOLD:
+            code = NOT_MATCHING
+        return self._done(Decision(not code, code, asked, matches, got.latency_s), proposal)
+
+    def _done(self, decision: Decision, proposal: Proposal) -> Decision:
+        with self._lock:
+            self._counts[_COUNTER_OF.get(decision.code, "undecided")] += 1
+            self._last_code = decision.code
+        if decision.code:
+            self._record(decision.code, f"{proposal.tool}: the call did not act")
+        return decision
+
+    def refusal(self, decision: Decision) -> str:
+        """The tool result for a call the gate stopped: plain, so Gwen says so."""
+        if decision.code.endswith((DECIDER_NOT_SERVED, DECIDER_NOT_CONFIGURED)):
+            return (
+                f"{REFUSE_NO_DECIDER}: run control is off because the gateway has no decision "
+                "model to confirm requests. Nothing was done. Tell the user so."
+            )
+        return (
+            f"{REFUSE_NOT_CONFIRMED}: it could not be confirmed that the user asked for "
+            "exactly this. Nothing was done. Tell the user, and ask them to say it again."
+        )
+
+    def status(self) -> dict[str, Any]:
+        """Counts, the last latency and code, the thresholds; never words or actions."""
+        with self._lock:
+            return {
+                "decider": self._served,
+                "domain": getattr(self._decider, "domain", None),
+                **self._counts,
+                "last_latency_s": self._last_latency,
+                "last_code": self._last_code or None,
+                "asked_threshold": ASKED_THRESHOLD,
+                "matches_threshold": MATCHES_THRESHOLD,
+            }

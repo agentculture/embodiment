@@ -173,21 +173,33 @@ Both are in 0.26.0 (D5), and both are narrow.
   repositories or aliases she may name, comma separated, the first the default).
   `EMBODIMENT_RUNS_SOCKET` names the core's control socket; unset, the client finds it
   as the `agents` CLI does. The core's own allow-list still decides every submit.
-- **Whose words, and what they decide.** The tools are offered on a spoken turn, a
-  typed turn and a clip recorded on the page's mic; never on a turn another agent
-  started on the mesh, an uploaded file, or any other kind of turn. A start, stop or
-  steer acts only when the operator's own words in that turn ask Gwen for it: a
-  sentence whose verb comes first (after "Gwen," or "please", or "can you" / "I want
-  you to") with a run, a task, a job, "it" or "that" as its object (for a start, also a
-  description of the work). A noun ("the run finished"), a past or third-person form, a
-  question (a question mark, or a sentence that opens with "did", "is", "when", "מתי",
-  "האם" ...) and a negated sentence never count; a refused call is `runs-guarded`. This
-  decides WHETHER a run starts or stops: text from memory, the library, the mesh or a
-  relayed event cannot make it start or stop when the operator's words do not ask. It
-  does not decide WHAT the run does: the task is written by the model, and in a turn
-  whose words do ask, text from memory, the library or a mesh answer in that turn can
-  shape it. The protection for the task is that Gwen says at once, in one sentence,
-  what she started, and "stop" cancels it.
+- **Whose words.** The tools are offered on a spoken turn, a typed turn and a clip
+  recorded on the page's mic; never on a turn another agent started on the mesh, an
+  uploaded file, or any other kind of turn. That is the authority: the turn is the
+  operator's own (the guard, the install secret or Access, or his microphone).
+- **The decision model that gates every call.** Each `start_run`, `stop_run`,
+  `steer_run` and `answer_run` call is decided by the gateway's `decider` role
+  (`POST /v1/systemone`, `X-Lobes-Model: decider:<domain>`; the domain is
+  `EMBODIMENT_RUNS_DECIDER_DOMAIN`, `general` when unset), as a guardrail check. It
+  reads only the operator's own words of this turn and the action the call would take:
+  the task for a start, which run for a stop, the instruction for a steer, the answer
+  and (as data) its question for an answer. It never sees recalled memory, library
+  text, mesh text, an arrival or the conversation. It answers two questions: did the
+  person ask Gwen to do this now (for an answer: are the words an answer to that
+  question), and is what Gwen would do the same thing they asked for, with nothing
+  important added. The call acts only when both reach 0.8 (a choice until measured);
+  so a task shaped by other text into something he did not ask for is refused too.
+  Otherwise nothing is done, Gwen says she could not confirm the request and asks him to
+  say it again, and one degradation names the cause (`runs-gate-not-asked`,
+  `runs-gate-not-matching`, or `runs-gate-decider-*` when the decider is unavailable,
+  slow, not served, of an unknown domain or answers in another shape). It fails closed:
+  there is no fallback and no ungated mode, and a gateway without a decider turns run
+  control off (`run-refused-no-decider`). The decision takes part of the 2 seconds
+  (its own deadline is 1.2 s). Structure still checked first: a stop needs a run to
+  stop, and with more than one question waiting an answer must name the run. The
+  decider can be wrong: its accuracy is what the live measurement record in
+  `docs/live-test-results/` says. Gwen's one-sentence announcement of what she started,
+  and "stop", remain the operator's check.
 - **Submit.** `start_run` writes the idempotency key and the request to the run book
   (`runs.json`, 0600) before it sends, then answers within 2 seconds with
   `run-started <run id>` and one sentence for Gwen to say, or a refusal code and one
@@ -653,8 +665,11 @@ off. On, it holds `agent`, `harnesses` and `repos` (the configuration), `lane`
 memory: they start at zero), `runs_failing` (runs waiting out a pause after a failed
 read), `stops_pending` (stops said while a submit is not confirmed), `unseen_arrivals`,
 `last_error` (the last refusal or degradation code),
-`last_submit_s` (the time from the tool call to its answer, the last submit) and
-`submit_deadline_s` (2). It never holds a token.
+`last_submit_s` (the time from the tool call to its answer, the last submit),
+`submit_deadline_s` (2) and `gate`: the decision model's `decider` (`served`,
+`not-served`, `unknown` before the first call), `domain`, the counts `allowed`,
+`refused_asked`, `refused_matches` and `undecided`, `last_latency_s`, `last_code` and the
+two thresholds. It never holds a token, the operator's words or a task.
 
 `proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch,
 `EMBODIMENT_PROACTIVE_TURNS`, named in `switch`), the counters `started`, `replied`,

@@ -230,6 +230,36 @@ class Hooks:
         return [data for k, data in self.published if k == kind]
 
 
+class FakeDecider:
+    """The gateway's decider, faked: answers the probabilities it holds (or a code) and keeps
+    every request body it was sent. The default lets every call act."""
+
+    def __init__(self, asked: float = 0.95, matches: float = 0.95, code: str = "") -> None:
+        self.asked, self.matches, self.code = asked, matches, code
+        self.requests: list[dict[str, Any]] = []
+        self.domain = "general"
+
+    def ask(self, state: str, questions: dict[str, str]) -> Any:
+        from embodiment.decider import DeciderAnswer, DeciderClient
+
+        self.requests.append(DeciderClient.request_body(state, questions))
+        if self.code:
+            return DeciderAnswer(code=self.code, latency_s=0.01)
+        return DeciderAnswer(
+            probabilities={"asked": self.asked, "matches": self.matches}, latency_s=0.05
+        )
+
+    def refuse(self) -> None:
+        """The decider says the operator did not ask."""
+        self.asked = 0.05
+
+
+def gate_for(decider: Any) -> Any:
+    from embodiment.runs.gate import RunGate
+
+    return RunGate(decider)
+
+
 def build_lane(tmp_path: Path, core: FakeCore, **kwargs: Any) -> Any:
     """A lane over a fake core, a run book and an arrivals store whose clock ticks one
     second per read, so arrivals have a fixed order. Hooks are bound to ``lane.hooks``."""
@@ -242,9 +272,16 @@ def build_lane(tmp_path: Path, core: FakeCore, **kwargs: Any) -> Any:
         max_event_age_s=10**9,
         max_arrival_age_s=10**9,
     )
+    decider = kwargs.pop("decider", None) or FakeDecider()
     lane = lane_module.RunsLane(
-        config, book, arrivals, client_factory=lambda timeout: core, **kwargs
+        config,
+        book,
+        arrivals,
+        client_factory=lambda timeout: core,
+        gate=gate_for(decider),
+        **kwargs,
     )
+    lane.decider = decider
     lane.hooks = Hooks()
     lane.hooks.bind(lane)
     return lane

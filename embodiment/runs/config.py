@@ -15,10 +15,13 @@ off, with a declared code, like the Access names):
 - :data:`ENV_REPOS`: the repositories (absolute paths on the core's host) or aliases she
   may name, comma separated; the first is the default. The owner names them one at a time.
 
-One name is optional:
+Two names are optional:
 
 - :data:`ENV_SOCKET`: the core's control socket. Unset, the cited client's own chain is
   used (``CULTURE_AGENTS_SOCKET``, then the runtime directory, then the state directory).
+- :data:`ENV_DECIDER_DOMAIN`: the domain of the gateway's decider that gates every run
+  tool call (:mod:`embodiment.runs.gate`); ``general`` when unset. The gate is on whenever
+  the lane is: there is no ungated mode.
 
 Pure: no I/O, never raises.
 """
@@ -33,6 +36,9 @@ ENV_AGENT = "EMBODIMENT_RUNS_AGENT"
 ENV_HARNESS = "EMBODIMENT_RUNS_HARNESS"
 ENV_REPOS = "EMBODIMENT_RUNS_REPOS"
 ENV_SOCKET = "EMBODIMENT_RUNS_SOCKET"
+#: The decider's domain on the gateway (``X-Lobes-Model: decider:<domain>``).
+ENV_DECIDER_DOMAIN = "EMBODIMENT_RUNS_DECIDER_DOMAIN"
+DEFAULT_DECIDER_DOMAIN = "general"
 #: The three names that turn the lane on, together.
 REQUIRED_ENV = (ENV_AGENT, ENV_HARNESS, ENV_REPOS)
 
@@ -58,6 +64,8 @@ class RunsConfig:
     harnesses: tuple[str, ...] = ()
     repos: tuple[str, ...] = ()
     socket: Optional[str] = None
+    #: The decider's domain that gates run control (the gate is on whenever the lane is).
+    decider_domain: str = DEFAULT_DECIDER_DOMAIN
     #: Why the lane is off although something was set (a declared code), else None.
     error: Optional[str] = None
 
@@ -69,6 +77,7 @@ class RunsConfig:
     def from_env(cls, environ: Mapping[str, str]) -> "RunsConfig":
         values = {name: (environ.get(name) or "").strip() for name in REQUIRED_ENV}
         socket = (environ.get(ENV_SOCKET) or "").strip() or None
+        domain = (environ.get(ENV_DECIDER_DOMAIN) or "").strip() or DEFAULT_DECIDER_DOMAIN
         present = [name for name, value in values.items() if value]
         if not present:
             return cls(socket=socket)
@@ -84,10 +93,13 @@ class RunsConfig:
             and repos
             and all(_repo(r) for r in repos)
             and (socket is None or _repo(socket))
+            and _HARNESS.fullmatch(domain) is not None
         )
         if not valid:
             return cls(error=CONFIG_INVALID)
-        return cls(agent_id=agent, harnesses=harnesses, repos=repos, socket=socket)
+        return cls(
+            agent_id=agent, harnesses=harnesses, repos=repos, socket=socket, decider_domain=domain
+        )
 
 
 def _split(value: str) -> tuple[str, ...]:
