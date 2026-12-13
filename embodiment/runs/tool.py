@@ -160,8 +160,12 @@ class _RunTools:
             refused = replies.refusal_code(result)
             if refused is not None:
                 self._lane.note_refusal(tool.__name__, refused)
+            here = self._turn()
             self._lane.note_tool(
-                result.startswith(STARTED_RESULT), result.startswith(SENT_RESULTS), refused
+                result.startswith(STARTED_RESULT),
+                result.startswith(SENT_RESULTS),
+                refused,
+                turn=(here.conversation_id, here.turn_id) if here is not None else None,
             )
             return result
 

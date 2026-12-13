@@ -66,6 +66,7 @@ from embodiment.runs.follow import (  # noqa: F401  # re-exported: the lane's co
 )
 from embodiment.runs.gate import RunGate
 from embodiment.runs.naming import run_token
+from embodiment.runs.replies import ACTED_SENT, ACTED_STARTED
 from embodiment.runs.tool import TurnRef
 
 #: How long the submit and the stop calls to the core may take (c56, h43, obligation o2).
@@ -97,6 +98,8 @@ REFUSE_UNCONFIRMED = "run-refused-unconfirmed"
 REFUSE_CORE = "run-refused-by-core"
 REFUSE_BOOK = "run-refused-book"
 REFUSE_NO_RUN = "run-refused-no-run"
+#: What a run tool call did in a turn (:meth:`RunLane.turn_outcome`); the replies name them.
+TURN_STARTED, TURN_SENT = ACTED_STARTED, ACTED_SENT
 
 #: Degradation codes (source ``runs``).
 DEGRADED_SUBMIT_UNAVAILABLE = "runs-submit-unavailable"
@@ -547,15 +550,34 @@ class RunsLane:
         """Publish a bus event through the daemon's hook (local-only kinds)."""
         self._publish(kind, data)
 
-    def note_tool(self, started: bool, sent: bool, refused: Optional[str] = None) -> None:
+    def note_tool(
+        self, started: bool, sent: bool, refused: Optional[str] = None, turn: Any = None
+    ) -> None:
         """A run tool was called in a turn: counted, whether it started or sent, and the
         code of a refusal: counted by code and recorded as one line with the tool's name
-        and the code only (:meth:`note_refusal`)."""
+        and the code only (:meth:`note_refusal`).
+
+        This thread also keeps a record of the *turn* (any value naming it): what acted in
+        it and its last refusal (:meth:`turn_outcome`), so a reply after a refused call
+        never denies a run another call of the same turn started (review of t18, finding
+        3). A call in another turn than the one recorded starts the record again."""
         with self._lock:
             self._tool_calls += 1
             self._tool_started += int(started)
             self._tool_sent += int(sent)
         self._here.last = refused
+        if getattr(self._here, "turn", None) != turn or not hasattr(self._here, "acted"):
+            self._here.turn, self._here.acted, self._here.turn_refused = turn, (), None
+        for kind, did in ((TURN_STARTED, started), (TURN_SENT, sent)):
+            if did and kind not in self._here.acted:
+                self._here.acted = (*self._here.acted, kind)
+        if refused is not None:
+            self._here.turn_refused = refused
+
+    def turn_outcome(self) -> tuple[tuple[str, ...], Optional[str]]:
+        """This thread's current turn: what its run tools did (:data:`TURN_STARTED`,
+        :data:`TURN_SENT`, in the order first done) and its last refusal's code."""
+        return getattr(self._here, "acted", ()), getattr(self._here, "turn_refused", None)
 
     def begin_tool(self) -> None:
         """A run tool call starts on this thread: nothing recorded for it yet."""

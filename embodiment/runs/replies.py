@@ -109,6 +109,19 @@ SENTENCES = {
     },
 }
 
+#: What a run tool did in a turn (the lane's per-turn record), named in a reply that also
+#: names a refusal.
+ACTED_STARTED, ACTED_SENT = "started", "sent"
+ACTED = {
+    ACTED_STARTED: {_HEBREW: "התחלתי ריצה", _ENGLISH: "I started a run"},
+    ACTED_SENT: {_HEBREW: "שלחתי לריצה", _ENGLISH: "I sent it to the run"},
+}
+#: A turn where one run tool call acted and another was refused: both are named.
+MIXED_LINE = {
+    _HEBREW: "{acted}. אבל בקשה אחרת לא עברה: {refusal}",
+    _ENGLISH: "{acted}. But another request did not go through: {refusal}",
+}
+
 #: The tool line while a question waits, per language.
 WAITING_LINE = {
     _HEBREW: (
@@ -150,6 +163,17 @@ def honest_reply(code: Optional[str], language: str) -> Optional[str]:
     return None if kind is None else SENTENCES[_language(language)][kind]
 
 
+def mixed_reply(acted: Iterable[str], code: Optional[str], language: str) -> Optional[str]:
+    """The reply for a turn in which *acted* happened and the call with *code* was
+    refused: both named; ``None`` when nothing was refused."""
+    refusal = honest_reply(code, language)
+    if refusal is None:
+        return None
+    lang = _language(language)
+    done = "; ".join(ACTED[kind][lang] for kind in acted if kind in ACTED)
+    return MIXED_LINE[lang].format(acted=done, refusal=refusal) if done else refusal
+
+
 def waiting_line(run_ids: Iterable[str], language: str) -> str:
     """The tool line naming the runs whose question waits; "" when none does."""
     runs = " ".join(run_token(r) for r in run_ids)
@@ -183,11 +207,14 @@ def honest_after(
     lane: Any, before: tuple[int, ...], after: tuple[int, ...], language: str
 ) -> Optional[str]:
     """The daemon's ``_answer_tool_step`` asks this: when a run tool ran in this round
-    (``[5]`` of its tool counts moved) and this thread's last run tool call was refused,
-    the fixed sentence that replaces the model's words; else ``None``."""
+    (``[5]`` of its tool counts moved) and a run tool call of this turn was refused, the
+    fixed sentence that replaces the model's words; else ``None``. When another run tool
+    call of the same turn started a run or sent something, the sentence names that too:
+    a reply never denies what the turn did (review of t18, finding 3)."""
     if lane is None or len(after) < 6 or len(before) < 6 or after[5] == before[5]:
         return None
-    return honest_reply(lane.last_tool_code(), language)
+    acted, refused = lane.turn_outcome()
+    return mixed_reply(acted, refused, language)
 
 
 def prompt_line(lane: Any, arrivals: Any, control: Any, turn: Any, language: str) -> str:

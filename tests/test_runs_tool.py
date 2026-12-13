@@ -73,6 +73,7 @@ class FakeLane:
         self.config = RunsConfig(agent_id=AGENT, harnesses=(HARNESS, "claude-code"), repos=(REPO,))
         self.calls: list[tuple[Any, ...]] = []
         self.noted: list[tuple[bool, bool]] = []
+        self.turns: list[Any] = []
         self.decider = FakeDecider()
         self.gate = gate_for(self.decider)
         self.stoppable = True
@@ -94,8 +95,11 @@ class FakeLane:
         self.calls.append(("refused", code))
         return code
 
-    def note_tool(self, started: bool, sent: bool, refused: Optional[str] = None) -> None:
+    def note_tool(
+        self, started: bool, sent: bool, refused: Optional[str] = None, turn: Any = None
+    ) -> None:
         self.noted.append((started, sent))
+        self.turns.append(turn)
 
     def begin_tool(self) -> None:
         self.begun = True
@@ -161,6 +165,16 @@ class TestTheTools:
         answer = specs[START_RUN_TOOL_NAME].fn(task="fix the tests")
         assert answer == tool_module.REFUSE_NOT_OPERATOR
         assert lane.calls == [("guarded", START_RUN_TOOL_NAME, tool_module.REFUSE_NOT_OPERATOR)]
+
+    def test_each_call_names_its_turn_to_the_lane(self) -> None:
+        lane, specs = _tools("fix the tests")
+        specs[START_RUN_TOOL_NAME].fn(task="fix the tests")
+        assert lane.turns == [("conv-1", "typed-3")]
+
+    def test_a_call_outside_an_operator_turn_names_no_turn(self) -> None:
+        lane, specs = _tools(None)
+        specs[START_RUN_TOOL_NAME].fn(task="fix the tests")
+        assert lane.turns == [None]
 
     def test_a_start_the_decider_does_not_confirm_sends_nothing(self) -> None:
         lane, specs = _tools("what did the library say about deploys")

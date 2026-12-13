@@ -241,10 +241,12 @@ Both are in 0.26.0 (D5), and both are narrow.
   anything was sent, `run-refused-read-timeout`); sent but not confirmed; refused by the
   control plane, so not done; not sent because the run book could not be saved or lacks
   the run's token; not sent because something failed on Gwen's side; or not sent because
-  the request did not fit. The model's own words are dropped then. While a run's question waits in
-  the conversation, the tool line names the waiting run and says an answer is sent only
-  by calling `answer_run`. Known limit: a model can still say it sent something without
-  calling any tool; that is not detected.
+  the request did not fit. When another run tool call of the same turn started a run or
+  sent something, the reply names that first and then the refusal (a per-turn record,
+  started again at the next turn). The model's own words are dropped then. While a run's
+  question waits in the conversation, the tool line names the waiting run and says an
+  answer is sent only by calling `answer_run`. Known limit: a model can still say it sent
+  something without calling any tool; that is not detected.
 - **How long a call can take.** The decision has its own deadline (2.5 s) and the call
   to the core its own (2 s); they add up. Worst cases: `start_run`, `stop_run` and
   `steer_run` about 4.5 s (the decision, then the submit, cancel or steer); `answer_run`
