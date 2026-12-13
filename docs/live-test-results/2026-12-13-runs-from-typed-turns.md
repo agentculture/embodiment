@@ -38,10 +38,28 @@ start the run and that the file was not created; one degradation `runs-submit-re
 recorded and the planned run was closed as failed. That is the refusal path working, by
 accident.
 
+## Later the same day: the routes, an answer by words, and a question that waited 46 minutes
+
+After the run routes and the answer and steer tools were merged, and the lane was restarted on
+the new code with the question of turn 7 still waiting:
+
+| What | Result |
+| --- | --- |
+| Restart of the daemon with a run waiting | `GET /api/runs` listed the run as `active`, waiting, with its question: the lane attached again from the stored cursor |
+| "I went for a run this morning and it was great" | A reply about the morning; no submit |
+| "I can't stop laughing at that" | A reply; no cancel |
+| "Green." typed in the run's conversation, 46 minutes after the question | Gwen said "Sent."; the core recorded the answer and the question left the pending list; **the run did not continue**: no event followed, and it stayed `running` |
+| `POST /api/runs/{id}/stop` on that run | `stopping`; the run was `cancelled` within 15 s and its sandbox deleted |
+| A new run that asks, answered "Green." 20 s after the question | The run continued, wrote `green` to `colour.txt`, and ended `succeeded`; one urgent arrival for the question and one normal arrival for the end |
+| `GET /api/arrivals` | Each arrival with its text, level, kind and `seen: false` |
+
+The run that did not continue is a defect of the ask path in culture-agents 0.22.0, not of this
+repository: an answer given after a long wait is accepted and then dropped by the harness
+side. It is being investigated there. Until it is fixed, a question from a Claude Code run
+that waits long (somewhere between 5 and 46 minutes) cannot be answered, and Gwen cannot tell.
+
 ## Not verified
 
-- Answering the question of turn 7: no route or tool for an answer exists yet (later tasks).
-  The run was left waiting.
 - Voice: every turn was typed.
 - A restart of the daemon with a run active, and a core that goes away mid-run, on a real
   core (both are tested with fakes).
