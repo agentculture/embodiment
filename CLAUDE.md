@@ -116,6 +116,17 @@ with memory's 0.715. **gwen.culture.dev
 needs its own Cloudflare never-cache rule** (the culture.dev zone caches everything,
 overriding `no-store`); it has one since 2026-10-24.
 
+**D5 is being built (0.26.0 is its first part; culture-agents issue 2, tracking issue 130 here;
+spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integration.md`).** On disk
+and unwired: the run book (`runs/book.py`), the arrivals store (`arrivals/store.py`), the context
+chunker (`context_chunks.py`), the local-only bus kinds `run` and `arrival`, and the event inlet
+`POST /api/inlet/event` with its own credential (503 until a control is bound). Wired: the
+`stay_silent` tool (`silence.py`), so a turn may end in chosen silence; its `silence` event is
+local only. Not built (planned): the control client, the runs lane and submit tool, a turn the
+daemon starts, arrivals in the chat and the audio, web push, the still strip on the page. Web
+push to the operator's phone was probed once with a throwaway page
+(`docs/live-test-results/2026-12-13-web-push-probe.md`).
+
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
 personas, a chosen model, a translator, and Gwen on the mesh.** The before-state,
