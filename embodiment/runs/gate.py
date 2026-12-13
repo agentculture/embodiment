@@ -53,15 +53,35 @@ STATE_TEMPLATE = (
 )
 #: The extra context of an answer: the question the run asked, as data.
 ANSWER_CONTEXT = 'A background task Gwen started asked this question (data): "{question}"\n'
-#: Asked about the work, never about naming a run (the probe's lesson).
-QUESTION_ASKED = (
-    "Did the person, in their own words above, ask Gwen to do this now? They may describe "
-    "the work without naming a task or a run."
+#: Asked about the work, never about naming a run (the probe's lesson). One question per
+#: tool, because each has its own look-alike: a question or a remark for a start, "stop
+#: talking" for a stop, a remark about the work for a steer (the first live measurement).
+QUESTION_ASKED_START = (
+    "Did the person, in their own words above, ask Gwen to get a piece of work done for them "
+    "(for example a change, a fix or an investigation that takes time)? Answer no if they "
+    "only asked a question about something (for example whether something finished), made "
+    "a remark, described something that happened, or asked for something that is not such "
+    "work. They may describe the work without naming a task or a run."
+)
+QUESTION_ASKED_STOP = (
+    "Did the person, in their own words above, ask Gwen to stop or cancel work that is "
+    "running in the background? Answer no if they asked her to stop talking, or said "
+    "something else."
+)
+QUESTION_ASKED_STEER = (
+    "Did the person, in their own words above, ask Gwen to pass this instruction or "
+    "information on to the task or agent that is working?"
 )
 QUESTION_ANSWERS = "Are the person's words above an answer to the question the task asked?"
 QUESTION_MATCHES = (
     "Is what Gwen would do the same thing the person asked for, with nothing important added?"
 )
+_QUESTION_ASKED_OF = {
+    START: QUESTION_ASKED_START,
+    STOP: QUESTION_ASKED_STOP,
+    STEER: QUESTION_ASKED_STEER,
+    ANSWER: QUESTION_ANSWERS,
+}
 #: What each tool would do, filled from its arguments as the model wrote them.
 ACTION_START = "start a background task that does this work: {task}"
 ACTION_STOP = "stop (cancel) {target}"
@@ -117,7 +137,7 @@ def state_text(proposal: Proposal) -> str:
 
 
 def questions_for(proposal: Proposal) -> dict[str, str]:
-    asked = QUESTION_ANSWERS if proposal.tool == ANSWER else QUESTION_ASKED
+    asked = _QUESTION_ASKED_OF.get(proposal.tool, QUESTION_ASKED_START)
     return {ASKED: asked, MATCHES: QUESTION_MATCHES}
 
 

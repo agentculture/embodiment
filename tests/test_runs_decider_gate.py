@@ -204,9 +204,9 @@ def test_status_holds_counts_and_latency_never_words_or_task() -> None:
 @pytest.mark.parametrize(
     ("proposal", "asked_question"),
     [
-        (Proposal(gate_module.START, "fix it", "fix the tests"), gate_module.QUESTION_ASKED),
-        (Proposal(gate_module.STOP, "stop", "x"), gate_module.QUESTION_ASKED),
-        (Proposal(gate_module.STEER, "tell it", "x"), gate_module.QUESTION_ASKED),
+        (Proposal(gate_module.START, "fix it", "fix the tests"), gate_module.QUESTION_ASKED_START),
+        (Proposal(gate_module.STOP, "stop", "x"), gate_module.QUESTION_ASKED_STOP),
+        (Proposal(gate_module.STEER, "tell it", "x"), gate_module.QUESTION_ASKED_STEER),
         (
             Proposal(gate_module.ANSWER, "blue", "x", question="which colour?"),
             gate_module.QUESTION_ANSWERS,
