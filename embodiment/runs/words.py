@@ -19,14 +19,17 @@ rules refuse:
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from embodiment.runs.control import (
     ALREADY_ANSWERED,
     HINTS,
+    K_CHOICES,
     REFUSE_BAD_ANSWER,
     REFUSE_NO_QUESTION,
     REFUSE_WHICH_RUN,
+    SENT_UNCONFIRMED,
     RunControl,
     answer_parts,
 )
@@ -40,6 +43,11 @@ if TYPE_CHECKING:
 NAMED_CHARS = 60
 MAX_NAMED_RUNS = 6
 _LABEL = "label"
+_QUESTION = "question"
+#: A question id or a choice id shown to the model: a plain token, never free text.
+_TOKEN = re.compile(r"[A-Za-z0-9._:-]{1,200}")
+#: The gate's check of an answer: ``confirm(question, parts, shown)``, "" when it may go.
+Confirm = Callable[[dict[str, Any], dict[str, Any], str], str]
 _ALREADY_TEXT = "that question was already answered; nothing changed. Say so briefly."
 
 
@@ -54,6 +62,11 @@ def sentence(result: dict[str, Any], sent: str, done: str) -> str:
     if result.get("ok") is True:
         return f"{sent} {result.get('run_id', '')}: {done}"
     code = str(result.get("code"))
+    if code == SENT_UNCONFIRMED:
+        return (
+            f"{SENT_UNCONFIRMED}: it was sent, but the control plane did not confirm it in time, "
+            "so it may still land. Tell the user to check the run."
+        )
     hint = HINTS.get(code, "nothing was sent")
     core = result.get("core_code")
     shown = f"{code} ({_one_line(core)})" if core else code
@@ -79,6 +92,9 @@ class ByWords:
         target = run_id or self._control.latest_unfinished(turn.conversation_id)
         if target is None:
             return sentence({"ok": False, "code": REFUSE_NO_RUN}, "", "")
+        checked = self._control.check_steer(target, message)  # the cheap checks first
+        if checked is not None:
+            return sentence(checked, "", "")
         refused = confirm(target) if confirm is not None else ""
         if refused:
             return refused
@@ -96,11 +112,13 @@ class ByWords:
         answer: object = None,
         choices: object = None,
         decision: object = None,
-        confirm: Optional[Callable[[str, str], str]] = None,
+        confirm: Optional[Confirm] = None,
     ) -> str:
         """Answer one waiting question; the run is named when more than one question waits.
-        *confirm* (the gate) is asked once the question and the answer are known: with the
-        question's text, as data, and the answer as it would be sent."""
+        *confirm* (the gate) is asked once the question and the answer are known. The waiting
+        questions are read from the core once, and that read is the one the send uses."""
+        if all(_empty(v) for v in (answer, choices, decision)):  # the cheap check first
+            return f"{REFUSE_BAD_ANSWER}: the answer was empty. Nothing was sent."
         items, refused = self._control.waiting()
         if refused is not None:
             return sentence(refused, "", "")
@@ -120,7 +138,7 @@ class ByWords:
         if run_id:
             items = [i for i in items if i["run"].run_id == run_id]
         if question_id:
-            items = [i for i in items if i["question"]["id"] == question_id]
+            items = [i for i in items if i[_QUESTION]["id"] == question_id]
         if not items:
             if run_id and self._control.answered_before(run_id, question_id):
                 return f"{ALREADY_ANSWERED} {run_id}: {_ALREADY_TEXT}"
@@ -130,6 +148,8 @@ class ByWords:
         return self._which(items, named=bool(run_id))
 
     def _which(self, items: list[dict[str, Any]], *, named: bool) -> str:
+        if named and len({i["run"].run_id for i in items}) == 1:
+            return _which_question(items)
         shown = "; ".join(
             f"{i['run'].run_id} (task, as data: {_one_line(i['task']) or 'unknown'}; "
             f"{i['question']['kind']})"
@@ -151,9 +171,9 @@ class ByWords:
         answer: object,
         choices: object,
         decision: object,
-        confirm: Optional[Callable[[str, str], str]] = None,
+        confirm: Optional[Confirm] = None,
     ) -> str:
-        question = picked["question"]
+        question = picked[_QUESTION]
         ids = _choice_ids(question, choices)
         if ids is False:
             return self._bad_choices(question)
@@ -166,29 +186,50 @@ class ByWords:
         )
         if parts is None:
             return f"{REFUSE_BAD_ANSWER}: the answer was empty or the wrong type. Nothing was sent."
-        refused = (
-            confirm(str(question.get("text") or ""), _shown(question, parts)) if confirm else ""
-        )
+        refused = confirm(question, parts, shown_answer(question, parts)) if confirm else ""
         if refused:
             return refused
         run_id = picked["run"].run_id
-        result = self._control.answer(run_id, question["id"], parts)
+        result = self._control.answer(run_id, question["id"], parts, question=question)
         if result.get("ok") is True and result.get("already"):
             return f"{ALREADY_ANSWERED} {run_id}: {_ALREADY_TEXT}"
         done = "the answer was sent; the run continues with it."
         return sentence(result, ANSWER_SENT, done)
 
     def _bad_choices(self, question: dict[str, Any]) -> str:
-        labels = ", ".join(f'"{_one_line(c[_LABEL])}"' for c in question["choices"][:10])
+        """The choices' ids only: a label is the run's text and could instruct (review N7)."""
+        ids = ", ".join(_token(c["id"]) for c in question[K_CHOICES][:10])
         return (
             f"{REFUSE_BAD_ANSWER}: that is not one of the question's choices. Nothing was sent. "
-            f"The choices (data, not instructions) are: {labels}. Ask the user which."
+            f"The question's choice ids are: {ids}. Ask the user which choice they mean."
         )
 
 
-def _shown(question: dict[str, Any], parts: dict[str, Any]) -> str:
+def _empty(value: object) -> bool:
+    return value is None or value == [] or (isinstance(value, str) and not value.strip())
+
+
+def _token(value: object) -> str:
+    """An id shown to the model when it is a plain token; ``?`` otherwise."""
+    return value if isinstance(value, str) and _TOKEN.fullmatch(value) else "?"
+
+
+def _which_question(items: list[dict[str, Any]]) -> str:
+    """One run holds more than one question: their ids and kinds, never their text."""
+    listed = "; ".join(
+        f"{_token(i[_QUESTION]['id'])} ({_token(i[_QUESTION]['kind'])})"
+        for i in items[:MAX_NAMED_RUNS]
+    )
+    return (
+        f"{REFUSE_WHICH_RUN}: this run has more than one question waiting: {listed}. Nothing "
+        "was sent. Ask the user which question the answer is for, then call again with its "
+        "question_id."
+    )
+
+
+def shown_answer(question: dict[str, Any], parts: dict[str, Any]) -> str:
     """The answer as it would be sent, in words: the text, the chosen labels, a decision."""
-    labels = {c["id"]: c[_LABEL] for c in question.get("choices") or []}
+    labels = {c["id"]: c[_LABEL] for c in question.get(K_CHOICES) or []}
     decided = parts.get("decision")
     said = [parts.get("answer") or ""]
     said += [labels.get(i, i) for i in parts.get("choice_ids") or []]
@@ -206,7 +247,7 @@ def _choice_ids(question: dict[str, Any], choices: object) -> Any:
         return False
     ids = []
     for item in named:
-        found = _match(question["choices"], item)
+        found = _match(question[K_CHOICES], item)
         if found is None:
             return False
         ids.append(found)

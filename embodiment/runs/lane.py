@@ -67,7 +67,10 @@ from embodiment.runs.follow import (  # noqa: F401  # re-exported: the lane's co
 from embodiment.runs.gate import RunGate
 from embodiment.runs.tool import TurnRef
 
-#: How long the submit and the stop tools may hold the turn (c56, h43, obligation o2).
+#: How long the submit and the stop calls to the core may take (c56, h43, obligation o2).
+#: The decision before them has its own deadline (2.5 s), so a tool call can take about
+#: 4.5 s in all: o2's 2 s holds for the call to the core, not the whole tool (a deviation
+#: the owner was asked to approve).
 SUBMIT_DEADLINE_S = 2.0
 #: The pause between two rounds of reading the unfinished runs.
 LANE_POLL_S = 1.0
@@ -105,6 +108,7 @@ DEGRADED_CANCEL = "runs-cancel-failed"
 DEGRADED_CORE_DOWN = "runs-lane-core-unavailable"
 DEGRADED_RESEND_REFUSED = "runs-resend-refused"
 DEGRADED_LANE_FAULT = "runs-lane-fault"
+DEGRADED_CALL_FAULT = "runs-call-fault"
 
 #: Bus kinds (``embodiment.bus``, both local only).
 RUN_EVENT, ARRIVAL_EVENT = "run", "arrival"
@@ -148,6 +152,8 @@ class CoreCall:
     value: Any = None
     error: Optional[BaseException] = None
     timed_out: bool = False
+    #: The call raised something no client raises (a fault here, not the core's answer).
+    fault: bool = False
 
 
 @dataclass
@@ -490,8 +496,7 @@ class RunsLane:
     def _cancel_pending(self, run_id: Optional[str], turn: TurnRef) -> str:
         key = self._pending_key(turn) if run_id is None else None
         if key is None:
-            self._count(CANCEL_REFUSALS, REFUSE_NO_RUN)
-            return f"{REFUSE_NO_RUN}: there is no unfinished run to stop. Say so briefly."
+            return self.nothing_to_stop()
         with self._lock:
             self._stop_wanted.add(key)
         self._log("runs-cancel-pending", key=key)
@@ -535,12 +540,18 @@ class RunsLane:
         with self._lock:
             return self._tool_calls, self._tool_started, self._tool_sent
 
+    def nothing_to_stop(self) -> str:
+        """The refusal for a stop with no run to stop: counted, nothing sent."""
+        self._count(CANCEL_REFUSALS, REFUSE_NO_RUN)
+        return f"{REFUSE_NO_RUN}: there is no unfinished run to stop. Say so briefly."
+
     def call_core(self, call: Callable[[Any], Any], *, reader: bool = False) -> CoreCall:
         """Run ``call(client)`` on a thread of its own and wait at most :attr:`deadline`.
 
         ``reader`` picks the short-timeout client (reads); else the sender's (a keyed
         request that retries itself). A raised client error is returned, never raised;
-        a call past the deadline is abandoned and reported as ``timed_out``."""
+        a call past the deadline is abandoned and reported as ``timed_out``; anything else
+        it raises is returned at once as a ``fault`` and recorded."""
         box: list[CoreCall] = []
 
         def work() -> None:
@@ -548,6 +559,9 @@ class RunsLane:
                 box.append(CoreCall(value=call(self._reader if reader else self._sender)))
             except (ClientError, ValueError, OSError) as exc:
                 box.append(CoreCall(error=exc))
+            except Exception as exc:  # noqa: BLE001  # a fault is returned, never a false timeout
+                box.append(CoreCall(error=exc, fault=True))
+                self._record(DEGRADED_CALL_FAULT, type(exc).__name__)
 
         worker = threading.Thread(target=work, name="embodiment-runs-control")
         worker.daemon = True

@@ -18,8 +18,8 @@ it, so a click and a spoken word take the same path:
   outcome when this process sent it), and nothing is sent. A refusal the core's rules would
   make (the question's kind, choices, free text, one choice or many) is made here, before
   anything is sent.
-- **By words** (:meth:`RunControl.steer_by_words`, :meth:`RunControl.answer_by_words`): an
-  answer is never guessed. With one question waiting, in the conversation the run was asked
+- **By words** (:class:`embodiment.runs.words.ByWords`, over this object): an answer is
+  never guessed. With one question waiting, in the conversation the run was asked
   from, it is that question's answer; with more than one waiting, or one from another
   conversation, nothing is sent until the run is named, and the refusal lists the runs.
 - **Responses are built from the run book's view and a whitelist of the core's fields**:
@@ -55,7 +55,11 @@ REFUSE_BAD_MESSAGE = "run-refused-bad-message"
 REFUSE_BAD_ANSWER = "run-refused-bad-answer"
 REFUSE_NO_QUESTION = "run-refused-no-question"
 REFUSE_WHICH_RUN = "run-refused-which-run"
-REFUSE_BAD_REQUEST = "run-refused-bad-request"
+#: A steer, a stop or an answer whose answer did not come in time: it was sent and may still
+#: land (the lane's cancel says the same). Not a refusal: nothing is known to have failed.
+SENT_UNCONFIRMED = "run-sent-unconfirmed"
+#: A call that failed here, not at the core (an unexpected fault; recorded by the lane).
+REFUSE_FAULT = "run-refused-fault"
 
 #: Success states of a response's ``state``.
 STATE_STEERED, STATE_STOPPING, STATE_ANSWERED = "steered", "stopping", "answered"
@@ -91,7 +95,27 @@ HINTS = {
     REFUSE_BAD_MESSAGE: "the message was empty or too long",
     REFUSE_BAD_ANSWER: "the answer does not fit the question",
     REFUSE_NO_QUESTION: "no such question is waiting",
+    REFUSE_FAULT: "it failed here, before an answer from the control plane",
 }
+
+
+#: The keys of the core's objects and of the responses, named once.
+K_CONFLICT = "conflict"
+K_CHOICES = "choices"
+K_APPROVAL = "approval"
+K_FREE_TEXT = "free_text"
+K_MULTIPLE = "multiple"
+K_ANSWER = "answer"
+K_CHOICE_IDS = "choice_ids"
+K_DECISION = "decision"
+K_ARRIVAL_ID = "arrival_id"
+K_LEVEL = "level"
+K_SOURCE = "source"
+K_CONVERSATION_ID = "conversation_id"
+K_RUN_ID = "run_id"
+K_RECEIVED_AT = "received_at"
+K_STATE = "state"
+K_IDEMPOTENCY_KEY = "idempotency_key"
 
 
 def refusal(code: str, status: int, **detail: Any) -> dict[str, Any]:
@@ -114,16 +138,16 @@ def project_question(question: object) -> Optional[dict[str, Any]]:
         return None
     choices = [
         {"id": _text(c.get("id"), MAX_LABEL_CHARS), "label": _text(c.get("label"), MAX_LABEL_CHARS)}
-        for c in question.get("choices") or []
+        for c in question.get(K_CHOICES) or []
         if isinstance(c, dict) and isinstance(c.get("id"), str)
     ]
     shown: dict[str, Any] = {
         "id": question["id"],
-        "kind": "approval" if question.get("kind") == "approval" else "question",
+        "kind": K_APPROVAL if question.get("kind") == K_APPROVAL else "question",
         "text": _text(question.get("text"), MAX_QUESTION_CHARS),
-        "choices": choices,
-        "free_text": question.get("free_text") is True,
-        "multiple": question.get("multiple") is True,
+        K_CHOICES: choices,
+        K_FREE_TEXT: question.get(K_FREE_TEXT) is True,
+        K_MULTIPLE: question.get(K_MULTIPLE) is True,
         "answer_by": _text(question.get("answer_by"), MAX_LABEL_CHARS),
     }
     if isinstance(question.get("tool"), str):
@@ -145,13 +169,13 @@ def check_answer(
     decision: Optional[str],
 ) -> Optional[str]:
     """Why an answer does not fit the question (the core's rules), or ``None`` when it fits."""
-    if question["kind"] == "approval":
+    if question["kind"] == K_APPROVAL:
         if decision not in (APPROVE, DENY) or choice_ids:
             return "an approval takes approve or deny and no choices"
         return None
     if decision is not None:
         return "a question takes no decision"
-    if answer is not None and not question["free_text"]:
+    if answer is not None and not question[K_FREE_TEXT]:
         return "this question takes no free text"
     return _check_choices(question, choice_ids)
 
@@ -161,10 +185,10 @@ def _check_choices(question: dict[str, Any], choice_ids: Optional[list[str]]) ->
         return None
     if len(set(choice_ids)) != len(choice_ids):
         return "a choice was given twice"
-    known = {c["id"] for c in question["choices"]}
+    known = {c["id"] for c in question[K_CHOICES]}
     if any(i not in known for i in choice_ids):
         return "a choice is not one of the question's"
-    if len(choice_ids) > 1 and not question["multiple"]:
+    if len(choice_ids) > 1 and not question[K_MULTIPLE]:
         return "this question takes one choice"
     return None
 
@@ -172,7 +196,7 @@ def _check_choices(question: dict[str, Any], choice_ids: Optional[list[str]]) ->
 def answer_parts(body: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The answer, choice ids and decision of a request body, or ``None`` when one is the
     wrong type or none was given (nothing to send)."""
-    answer, ids, decision = body.get("answer"), body.get("choice_ids"), body.get("decision")
+    answer, ids, decision = body.get(K_ANSWER), body.get(K_CHOICE_IDS), body.get(K_DECISION)
     if answer is not None and (not isinstance(answer, str) or len(answer) > MAX_ANSWER_CHARS):
         return None
     if ids is not None and not _id_list(ids):
@@ -181,7 +205,7 @@ def answer_parts(body: dict[str, Any]) -> Optional[dict[str, Any]]:
         return None
     if answer is None and not ids and decision is None:
         return None
-    return {"answer": answer, "choice_ids": ids or None, "decision": decision}
+    return {K_ANSWER: answer, K_CHOICE_IDS: ids or None, K_DECISION: decision}
 
 
 def _id_list(value: object) -> bool:
@@ -195,28 +219,31 @@ def _id_list(value: object) -> bool:
 def arrival_view(rec: dict[str, Any]) -> dict[str, Any]:
     """One arrival as the page reads it. ``text`` is untrusted: data, never a prompt."""
     return {
-        "id": rec.get("arrival_id"),
-        "level": rec.get("level"),
+        "id": rec.get(K_ARRIVAL_ID),
+        K_LEVEL: rec.get(K_LEVEL),
         "kind": rec.get("kind"),
-        "source": rec.get("source"),
+        K_SOURCE: rec.get(K_SOURCE),
         "origin": rec.get("origin"),
-        "conversation_id": rec.get("conversation_id"),
-        "run_id": rec.get("run_id"),
+        K_CONVERSATION_ID: rec.get(K_CONVERSATION_ID),
+        K_RUN_ID: rec.get(K_RUN_ID),
         "text": rec.get("text"),
         "at": rec.get("at"),
-        "received_at": rec.get("received_at"),
+        K_RECEIVED_AT: rec.get(K_RECEIVED_AT),
         "seen": bool(rec.get("seen")),
         "gone": bool(rec.get("gone")),
     }
 
 
-def _failed(call: CoreCall) -> Optional[dict[str, Any]]:
-    """The refusal for a call that did not answer or was refused; ``None`` when it answered."""
+def _failed(call: CoreCall, *, sent: bool = False) -> Optional[dict[str, Any]]:
+    """The refusal for a call that did not answer or was refused; ``None`` when it answered.
+    A *sent* request (a steer, a stop, an answer) past its deadline was sent and may land."""
     if call.timed_out:
-        return refusal(REFUSE_TIMEOUT, 504)
+        return refusal(SENT_UNCONFIRMED if sent else REFUSE_TIMEOUT, 504)
     exc = call.error
     if exc is None:
         return None
+    if call.fault:
+        return refusal(REFUSE_FAULT, 500)
     if isinstance(exc, CoreRefused):
         code = code_of(exc)
         return refusal(REFUSE_CORE, _CORE_STATUS.get(code, 502), core_code=code)
@@ -245,7 +272,7 @@ class RunControl:
             self._see(run.run_id, question["id"])
         core = core_run if isinstance(core_run, dict) else {}
         row.update(
-            core_state=_text(core.get("state"), MAX_LABEL_CHARS) or None,
+            core_state=_text(core.get(K_STATE), MAX_LABEL_CHARS) or None,
             harness=_text(core.get("harness"), MAX_LABEL_CHARS) or None,
             task=_text(core.get("task"), MAX_TASK_CHARS) or None,
             pending_questions=questions,
@@ -276,7 +303,11 @@ class RunControl:
         call = self._lane.call_core(lambda c: c.show(run.run_id), reader=True)
         core_run = call.value if isinstance(call.value, dict) else None
         gone = isinstance(call.error, CoreRefused) and code_of(call.error) == "not_found"
-        core = "gone" if gone else "ok" if core_run is not None else "unavailable"
+        core = "unavailable"
+        if gone:
+            core = "gone"
+        elif core_run is not None:
+            core = "ok"
         return {"ok": True, "core": core, "run": self._row(run, core_run)}
 
     # -- the shared start of steer, stop and answer ------------------------------------------
@@ -303,27 +334,35 @@ class RunControl:
         return mine[-1].run_id if mine and mine[-1].run_id else None
 
     # -- steer and stop --------------------------------------------------------------------
-    def steer(self, run_id: object, message: object, key: Optional[str] = None) -> dict[str, Any]:
-        """Send a mid-run instruction. It lands in the running turn: it is not preemption."""
+    def check_steer(self, run_id: object, message: object) -> Optional[dict[str, Any]]:
+        """The cheap checks of a steer (the message; the run unfinished, with its token), or
+        ``None`` when it may be sent. Made before anything costly is asked."""
         text = message.strip() if isinstance(message, str) else ""
         if not text or len(text) > MAX_MESSAGE_CHARS:
             return refusal(REFUSE_BAD_MESSAGE, 400)
-        run, token, refused = self._with_token(run_id)
-        if run is None:
-            return refused or refusal(REFUSE_NO_RUN, 404)
+        run, _token, refused = self._with_token(run_id)
+        return None if run is not None else refused or refusal(REFUSE_NO_RUN, 404)
+
+    def steer(self, run_id: object, message: object, key: Optional[str] = None) -> dict[str, Any]:
+        """Send a mid-run instruction. It lands in the running turn: it is not preemption."""
+        refused = self.check_steer(run_id, message)
+        if refused is not None:
+            return refused
+        text = message.strip() if isinstance(message, str) else ""
+        run, token, _refused = self._with_token(run_id)
         key = key or new_key("steer")
         call = self._lane.call_core(
             lambda c: c.steer(run.run_id, text, run_token=token, idempotency_key=key)
         )
-        failed = _failed(call)
+        failed = _failed(call, sent=True)
         if failed is not None:
             return failed
         replayed = isinstance(call.value, dict) and call.value.get("replayed") is True
         return {
             "ok": True,
-            "state": STATE_STEERED,
-            "run_id": run.run_id,
-            "idempotency_key": key,
+            K_STATE: STATE_STEERED,
+            K_RUN_ID: run.run_id,
+            K_IDEMPOTENCY_KEY: key,
             "replayed": replayed,
         }
 
@@ -334,17 +373,17 @@ class RunControl:
         if run is None:
             return refused or refusal(REFUSE_NO_RUN, 404)
         token = self._book.token(run.run_id)
-        options = {"reason": "the operator said stop", "idempotency_key": f"{run.key}-cancel"}
+        options = {"reason": "the operator said stop", K_IDEMPOTENCY_KEY: f"{run.key}-cancel"}
 
         def cancel(client: Any) -> Any:
             if token:
                 return client.cancel(run.run_id, run_token=token, **options)
             return client.cancel(run.run_id, without_token=True, **options)
 
-        failed = _failed(self._lane.call_core(cancel))
+        failed = _failed(self._lane.call_core(cancel), sent=True)
         if failed is not None:
             return failed
-        return {"ok": True, "state": STATE_STOPPING, "run_id": run.run_id}
+        return {"ok": True, K_STATE: STATE_STOPPING, K_RUN_ID: run.run_id}
 
     # -- answer -----------------------------------------------------------------------------
     def _see(self, run_id: str, question_id: str) -> None:
@@ -361,8 +400,8 @@ class RunControl:
             first = self._answered.get((run_id, question_id))
         return {
             "ok": True,
-            "state": STATE_ANSWERED,
-            "run_id": run_id,
+            K_STATE: STATE_ANSWERED,
+            K_RUN_ID: run_id,
             "question_id": question_id,
             "already": already,
             "first": first,
@@ -395,9 +434,11 @@ class RunControl:
         question_id: object,
         parts: Optional[dict[str, Any]],
         key: Optional[str] = None,
+        question: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         """Answer one pending question, once. An answered question reports ``answered`` and
-        nothing is sent."""
+        nothing is sent. *question* is the pending question when the caller read it just
+        now (the turn's answer): the core is not asked for it again."""
         if parts is None or not isinstance(question_id, str) or not question_id:
             return refusal(REFUSE_BAD_ANSWER, 400)
         if isinstance(run_id, str) and self._is_answered(run_id, question_id):
@@ -405,16 +446,22 @@ class RunControl:
         run, token, refused = self._with_token(run_id)
         if run is None:
             return self._answered_after_end(run_id, question_id, refused)
-        questions, refused = self._pending(run.run_id)
-        if refused is not None:
-            return refused
-        question = next((q for q in questions if q["id"] == question_id), None)
+        if question is None or question.get("id") != question_id:
+            question, refused = self._pending_one(run.run_id, question_id)
+            if refused is not None:
+                return refused
         if question is None:
             return self._not_waiting(run.run_id, question_id)
-        misfit = check_answer(question, *(parts[k] for k in ("answer", "choice_ids", "decision")))
+        misfit = check_answer(question, *(parts[k] for k in (K_ANSWER, K_CHOICE_IDS, K_DECISION)))
         if misfit is not None:
             return refusal(REFUSE_BAD_ANSWER, 400, reason=misfit)
-        return self._send_answer(run.run_id, token, question_id, parts, key or new_key("answer"))
+        return self._send_answer(run.run_id, token, question_id, parts, key or new_key(K_ANSWER))
+
+    def _pending_one(
+        self, run_id: str, question_id: str
+    ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+        questions, refused = self._pending(run_id)
+        return next((q for q in questions if q["id"] == question_id), None), refused
 
     def _answered_after_end(
         self, run_id: object, question_id: str, refused: Optional[dict[str, Any]]
@@ -442,16 +489,16 @@ class RunControl:
                 run_id, question_id, run_token=token, idempotency_key=key, **_present(parts)
             )
         )
-        if isinstance(call.error, CoreRefused) and code_of(call.error) == "conflict":
+        if isinstance(call.error, CoreRefused) and code_of(call.error) == K_CONFLICT:
             return self._after_conflict(run_id, question_id)
-        failed = _failed(call)
+        failed = _failed(call, sent=True)
         if failed is not None:
             return failed
         action = call.value.get("action") if isinstance(call.value, dict) else None
         outcome = action.get("outcome") if isinstance(action, dict) else None
         first = {"at": self._clock(), "outcome": _text(outcome, MAX_LABEL_CHARS) or "accepted"}
         self._keep(self._answered, (run_id, question_id), first)
-        return {**self._answered_result(run_id, question_id, already=False), "idempotency_key": key}
+        return {**self._answered_result(run_id, question_id, already=False), K_IDEMPOTENCY_KEY: key}
 
     def _after_conflict(self, run_id: str, question_id: str) -> dict[str, Any]:
         """The core said ``conflict``: the question has its answer (another device, or a
@@ -460,7 +507,7 @@ class RunControl:
         if refused is not None:
             return refused
         if any(q["id"] == question_id for q in questions):
-            return refusal(REFUSE_CORE, 409, core_code="conflict")
+            return refusal(REFUSE_CORE, 409, core_code=K_CONFLICT)
         return self._answered_result(run_id, question_id, already=True)
 
     # -- the arrivals ---------------------------------------------------------------------------
@@ -473,11 +520,11 @@ class RunControl:
         after_found = True
         if after is not None:
             everything = self._arrivals.list(since=since)
-            ids = [a["arrival_id"] for a in everything]
+            ids = [a[K_ARRIVAL_ID] for a in everything]
             after_found = after in ids
             start = ids.index(after) + 1 if after_found else 0
-            kept = {a["arrival_id"] for a in found}
-            found = [a for a in everything[start:] if a["arrival_id"] in kept]
+            kept = {a[K_ARRIVAL_ID] for a in found}
+            found = [a for a in everything[start:] if a[K_ARRIVAL_ID] in kept]
         return {
             "ok": True,
             "arrivals": [arrival_view(a) for a in found],
@@ -498,12 +545,12 @@ class RunControl:
     def _seen_event(self, arrival_id: str, rec: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": arrival_id,
-            "level": rec["level"],
-            "source": rec["source"],
-            "conversation_id": rec.get("conversation_id"),
+            K_LEVEL: rec[K_LEVEL],
+            K_SOURCE: rec[K_SOURCE],
+            K_CONVERSATION_ID: rec.get(K_CONVERSATION_ID),
             "seen": True,
-            "at": rec.get("received_at", self._clock()),
-            "run_id": rec.get("run_id"),
+            "at": rec.get(K_RECEIVED_AT, self._clock()),
+            K_RUN_ID: rec.get(K_RUN_ID),
         }
 
     # -- by words (the turn's tools) ---------------------------------------------------------

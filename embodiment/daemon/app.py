@@ -194,7 +194,6 @@ from embodiment.daemon.recordings import RECORDINGS_DIRNAME, RecordingStore, Utt
 from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState, resolve_state_dir
 from embodiment.daemon.text_turns import TextTurns, TextTurnsConfig
 from embodiment.daemon.todos import BY_OPERATOR, valid_todo_id
-from embodiment.decider import DeciderClient
 from embodiment.http import access as access_module
 from embodiment.http import guard as guard_module
 from embodiment.http import server as server_module
@@ -249,7 +248,7 @@ from embodiment.runs import tool as runs_tool_module
 from embodiment.runs import words as runs_words_module
 from embodiment.runs.book import RUNS_NAME, RunBook
 from embodiment.runs.config import RunsConfig
-from embodiment.runs.gate import RunGate
+from embodiment.runs.gate import gate_for_gateway
 from embodiment.session import (
     ACTIONS_FIELD,
     ASK_RECORD_TYPE,
@@ -10935,8 +10934,8 @@ def _runs_lane_from_env(
     )
     if not config.enabled:
         return config, None, arrivals
-    decider = DeciderClient(gateway[0], gateway[1], domain=config.decider_domain)
-    lane = runs_lane_module.RunsLane(config, book, arrivals, gate=RunGate(decider))
+    gate = gate_for_gateway(gateway[0], gateway[1], config.decider_domain)
+    lane = runs_lane_module.RunsLane(config, book, arrivals, gate=gate)
     return config, lane, arrivals
 
 

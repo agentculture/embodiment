@@ -54,6 +54,17 @@ _ID = re.compile(r"^[A-Za-z0-9._:-]{1,160}\Z")
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{1,128}\Z")
 #: How many arrival ids one mark may name (the page's own list is far smaller).
 MAX_SEEN_IDS = 200
+#: The run body's bound, sized from what it may carry (review N9): the longest steer message
+#: or answer text (the controls' ``MAX_MESSAGE_CHARS`` and ``MAX_ANSWER_CHARS``), the most
+#: choice ids at their longest, each character at its longest as escaped JSON (``\uXXXX``,
+#: six bytes), and the envelope (the keys, a key, a question id).
+MAX_TEXT_CHARS = 4000
+MAX_CHOICE_ID_TOTAL_CHARS = 50 * 200
+MAX_JSON_BYTES_PER_CHAR = 6
+ENVELOPE_BYTES = 2048
+RUN_BODY_MAX_BYTES = (
+    MAX_TEXT_CHARS + MAX_CHOICE_ID_TOTAL_CHARS
+) * MAX_JSON_BYTES_PER_CHAR + ENVELOPE_BYTES
 #: Longest question id accepted, in characters.
 MAX_QUESTION_ID_CHARS = 200
 #: The HTTP status of a refusal that names none a client could use.
@@ -61,6 +72,16 @@ _FALLBACK_STATUS = 502
 #: Fields of a refusal that reach the page beside the code.
 _REFUSAL_DETAIL = ("core_code", "state", "reason")
 _METHOD_NOT_ALLOWED = "http-method-not-allowed"
+
+
+def _refusal_status(status: object) -> bool:
+    """An HTTP refusal status: an int (not a bool) from 400 to 599."""
+    return isinstance(status, int) and not isinstance(status, bool) and 400 <= status <= 599
+
+
+def _id_batch(ids: object) -> bool:
+    """A list of one to :data:`MAX_SEEN_IDS` ids."""
+    return isinstance(ids, list) and 0 < len(ids) <= MAX_SEEN_IDS
 
 
 def _parse_json_object(body: bytes) -> Optional[dict[str, Any]]:
@@ -123,7 +144,7 @@ class RunRoutes:
         if method != "POST":
             self._refuse_unread(405, _METHOD_NOT_ALLOWED, "this route is POST only")
             return
-        body = self._read_body()
+        body = self._read_body(limit=RUN_BODY_MAX_BYTES)
         if body is None:
             return
         payload = _parse_json_object(body)
@@ -149,7 +170,7 @@ class RunRoutes:
         question_id = payload.get("question_id")
         if not valid or not isinstance(question_id, str):
             return None
-        if not 0 < len(question_id) <= MAX_QUESTION_ID_CHARS:
+        if len(question_id) == 0 or len(question_id) > MAX_QUESTION_ID_CHARS:
             return None
         said = {k: payload.get(k) for k in ("answer", "choice_ids", "decision")}
         return self._app.controls.run_answer, run_id, question_id, said, key
@@ -177,7 +198,7 @@ class RunRoutes:
     def _send_refusal(self, result: dict[str, Any]) -> None:
         """A declared refusal: its code, its status, and the few fields that explain it."""
         status = result.get("http_status")
-        if not isinstance(status, int) or isinstance(status, bool) or not 400 <= status <= 599:
+        if not _refusal_status(status):
             status = _FALLBACK_STATUS
         code = str(result.get("code") or RUNS_BAD_SHAPE_CODE)
         body: dict[str, Any] = {
@@ -222,7 +243,7 @@ class RunRoutes:
             return
         payload = _parse_json_object(body)
         ids = payload.get("ids") if payload is not None else None
-        if not isinstance(ids, list) or not 0 < len(ids) <= MAX_SEEN_IDS:
+        if not _id_batch(ids):
             self._send_error(400, RUNS_BAD_REQUEST_CODE, 'the body must be {"ids": [...]}')
             return
         if not all(isinstance(i, str) and _ID.match(i) for i in ids):

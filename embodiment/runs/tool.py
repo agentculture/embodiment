@@ -10,24 +10,32 @@ the lane's own deadline, and return a value. They never raise into the turn.
 Who may use them: only a turn that carries the operator's own words (spoken, typed, or a
 clip recorded on the page; never a turn another agent started on the mesh, an uploaded file
 or a turn the daemon starts). Whether a call acts is decided by a decision model, the
-gateway's ``decider`` (:mod:`embodiment.runs.gate`): it reads the operator's own words of
-this turn and the action the call would take (the task, the instruction, the answer and its
-question, which run), and answers whether the person asked for this and whether the action
-is what they asked for with nothing important added. Both must reach their thresholds;
-anything else does not act and the result tells Gwen to ask the operator to say it again.
-The decider never sees recalled memory, library text, mesh text, an arrival or anything
-else from the prompt, so such text cannot make a call act, and a task it shaped into
-something the operator did not ask for is refused by the second question. The decider can
+gateway's ``decider`` (:mod:`embodiment.runs.gate`). What it sees, each field
+JSON-encoded in its own labelled block: the operator's own words of this turn for every
+tool, and the action: the task (start), which run (stop), the instruction and which run
+(steer), or the answer with the run's question (a text or choice answer). An approval is
+decided on his words and ``approve`` or ``deny`` alone; the run's question is not sent. The
+task and the instruction come from the model; a question's text and its choice labels come
+from a run and are untrusted: the decider is told those blocks are written by software and
+are judged, never obeyed. It answers whether the person asked for this and whether the
+action is what they asked for with nothing important added. Both must reach their
+thresholds; anything else does not act and the result tells Gwen to ask the operator to say
+it again. It never sees recalled memory, library text, mesh text, an arrival's text or the
+conversation, so such text cannot make a call act, and a task it shaped into something the
+operator did not ask for is refused by the second question. The decider can
 be wrong: its accuracy is what the live measurement record says
 (``docs/live-test-results/``), and Gwen's one-sentence announcement and "stop" remain the
 operator's own check. It is a guardrail check, not authentication: the authority is the
 turn being the operator's own.
 
-Structure the tools still check themselves: a run to stop must exist before the decider is
-asked, and an answer goes to one named question (with more than one waiting the run must be
-named; :mod:`embodiment.runs.words`). An answer is confirmed too: the decider reads the
-question's text, as data, and the operator's words, and is asked whether they answer it;
-otherwise any sentence said while a question waits would become its answer.
+Structure the tools check themselves, before the decider is asked: a run to stop must
+exist, a steer's message must fit and its run be in the book, an answer must hold something,
+and it goes to one named question (with more than one waiting the run, and in one run the
+question, must be named; :mod:`embodiment.runs.words`).
+
+How long a call can take: the decision (``decider.DECIDER_DEADLINE_S``, 2.5 s) and the call
+to the core (2 s) add up: about 4.5 s for start, stop and steer, about 6.5 s for an answer
+(one read of the waiting questions, the decision, the send; 8.5 s after a ``conflict``).
 
 Pure: the lane, the turn and the words are injected.
 """
@@ -98,11 +106,15 @@ REFUSE_NOT_ASKED = "run-refused-not-asked"
 REFUSE_BAD_TASK = "run-refused-bad-task"
 REFUSE_BAD_CHOICE = "run-refused-not-allowed"
 
+#: The tools' run id parameter.
+RUN_ID_PARAM = "run_id"
+DECISION_PARAM = "decision"
 #: The longest task sent to the core (one spoken or typed request is far shorter).
 MAX_TASK_CHARS = 4000
 #: A tool call's time with the core (the lane's submit deadline, obligation o2). The
-#: decision before it has its own deadline (``decider.DECIDER_DEADLINE_S``) and is not
-#: subtracted: a slow decision must not starve the call it allowed.
+#: decision before it has its own deadline (``decider.DECIDER_DEADLINE_S``, 2.5 s) and is
+#: not subtracted: a slow decision must not starve the call it allowed. So a start, stop or
+#: steer can take about 4.5 s, and an answer about 6.5 s (a read, the decision, the send).
 ACTION_BUDGET_S = 2.0
 
 
@@ -160,8 +172,24 @@ class _RunTools:
         self, here: TurnRef, tool: str, action: str, question: Optional[str] = None
     ) -> str:
         """Ask the gate; "" when the call may act, else the tool result that says why not."""
-        decision = self._lane.gate.decide(gate.Proposal(tool, here.words, action, question))
+        return self._decided(gate.Proposal(tool, here.words, action, question))
+
+    def _decided(self, proposal: gate.Proposal) -> str:
+        decision = self._lane.gate.decide(proposal)
         return "" if decision.allowed else self._lane.gate.refusal(decision)
+
+    def _confirm_answer(
+        self, here: TurnRef, question: dict[str, Any], parts: dict[str, Any], shown: str
+    ) -> str:
+        """An approval is decided on the operator's words and the decision alone (the run's
+        question is not sent: :data:`~embodiment.runs.gate.APPROVAL_WITHOUT_QUESTION`); any
+        other answer with the question as encoded context."""
+        text = str(question.get("text") or "")
+        decided = parts.get(DECISION_PARAM)
+        if question.get("kind") == "approval" and decided:
+            return self._decided(gate.approval(here.words, decided, text))
+        action = gate.describe(ANSWER_RUN_TOOL_NAME, shown)
+        return self._confirm(here, ANSWER_RUN_TOOL_NAME, action, text)
 
     def start_run(
         self, task: object = "", repo: object = None, harness: object = None, **_ignored: Any
@@ -188,7 +216,7 @@ class _RunTools:
             return refusal
         wanted = _named(run_id)
         if not self._lane.can_stop(wanted, here):
-            return self._lane.cancel(wanted, here)  # the lane's own "no run to stop"
+            return self._lane.nothing_to_stop()  # nothing is sent and nothing is asked
         action = gate.describe(STOP_RUN_TOOL_NAME, "", wanted)
         refused = self._confirm(here, STOP_RUN_TOOL_NAME, action)
         if refused:
@@ -221,12 +249,11 @@ class _RunTools:
         if here is None:
             return refusal
 
-        def confirm(question: str, shown: str) -> str:
-            action = gate.describe(ANSWER_RUN_TOOL_NAME, shown)
-            return self._confirm(here, ANSWER_RUN_TOOL_NAME, action, question)
+        def confirm(question: dict[str, Any], parts: dict[str, Any], shown: str) -> str:
+            return self._confirm_answer(here, question, parts, shown)
 
         named = [_named(v) for v in (run_id, question_id)]
-        parts = {"answer": answer, "choices": choices, "decision": decision}
+        parts = {"answer": answer, "choices": choices, DECISION_PARAM: decision}
         return self._words.answer(here, *named, confirm=confirm, **parts)
 
 
@@ -264,7 +291,7 @@ def build_run_tools(
     )
     stop = ToolSpec(
         name=STOP_RUN_TOOL_NAME,
-        parameters=_schema({"run_id": _text(RUN_ID_DESCRIPTION)}, []),
+        parameters=_schema({RUN_ID_PARAM: _text(RUN_ID_DESCRIPTION)}, []),
         fn=tools.counted(tools.stop_run),
         description=STOP_RUN_DESCRIPTION,
     )
@@ -280,7 +307,7 @@ def _control_specs(tools: _RunTools) -> tuple[ToolSpec, ToolSpec]:
         parameters=_schema(
             {
                 "message": _text(STEER_MESSAGE_DESCRIPTION),
-                "run_id": _text(STEER_RUN_ID_DESCRIPTION),
+                RUN_ID_PARAM: _text(STEER_RUN_ID_DESCRIPTION),
             },
             ["message"],
         ),
@@ -288,7 +315,7 @@ def _control_specs(tools: _RunTools) -> tuple[ToolSpec, ToolSpec]:
         description=STEER_RUN_DESCRIPTION,
     )
     properties = {
-        "run_id": _text(ANSWER_RUN_ID_DESCRIPTION),
+        RUN_ID_PARAM: _text(ANSWER_RUN_ID_DESCRIPTION),
         "question_id": _text(ANSWER_QUESTION_DESCRIPTION),
         "answer": _text(ANSWER_TEXT_DESCRIPTION),
         "choices": {
@@ -296,7 +323,7 @@ def _control_specs(tools: _RunTools) -> tuple[ToolSpec, ToolSpec]:
             "items": {"type": "string"},
             "description": ANSWER_CHOICES_DESCRIPTION,
         },
-        "decision": _choice(ANSWER_DECISION_DESCRIPTION, ("approve", "deny")),
+        DECISION_PARAM: _choice(ANSWER_DECISION_DESCRIPTION, ("approve", "deny")),
     }
     answer = ToolSpec(
         name=ANSWER_RUN_TOOL_NAME,
