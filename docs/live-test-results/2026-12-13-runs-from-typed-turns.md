@@ -82,6 +82,33 @@ Hebrew sentence "sorry, I could not phrase an answer just now" in place of her E
 after each tool call: the guard that checks a reply after a tool round expects the persona's
 language. That guard is older than D5.
 
+## A one-word answer: what failed, and after the fixes
+
+On the merged branch, in Hebrew, a run asked "red or green" and Gwen announced the question
+unprompted. Then:
+
+| Typed (translated) | What happened |
+| --- | --- |
+| "The weather is nice today" | A reply about the day, with a reminder that the run's question still waits. Nothing was sent. |
+| "Green" (one word) | **Failed.** The model called the answer tool with the run named as `run-` plus the run's id, a shape it built from the arrival's label. The tool answered "no such question is waiting", and Gwen said the question "was closed meanwhile". It was not. Nothing was counted or recorded. |
+| The same again | **Worse.** The model called no tool and said "your choice was sent again to the run". Nothing was sent. |
+
+After the fixes (the run's id shown as one plain token; an id that contains exactly one known
+run's id is accepted; refusals counted by code; a fixed honest sentence after a refused call):
+
+| Typed | What happened |
+| --- | --- |
+| "Green" (one word), first try | The tool was called correctly and the gate was asked. The gate refused it on its second question; Gwen said the fixed sentence "I didn't send it: I couldn't confirm that you asked for it. Could you say it again?" and status counted one `run-refused-not-confirmed`. |
+| "Green" (one word), after the gate gave answers their own question | Allowed in 1.27 s. "I have sent them your answer: green." The run continued, wrote the word to `colour.txt` and ended `succeeded`; an arrival for the end followed. |
+
+Known limit, seen once above: the model can say that something was sent without calling any
+tool. The prompt now says that an answer is sent only by calling the tool; nothing checks the
+reply for such a claim.
+
+One answer in this session went to a question that had waited more than 10 minutes on a core
+of version 0.22.0: Gwen sent it, the core accepted it, and the run did not continue. That is
+the defect fixed in culture-agents 0.22.1.
+
 ## Not verified
 
 - Voice: every turn was typed.
