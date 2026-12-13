@@ -92,17 +92,18 @@ QUESTION_ASKED_START = (
     "Did the person, in their own words in PERSON_SAID, ask Gwen to get a piece of work done "
     "for them (for example a change, a fix or an investigation that takes time)? Answer no if "
     "they only asked a question about something (for example whether something finished), "
-    "made a remark, described something that happened, or asked for something that is not "
-    "such work. They may describe the work without naming a task or a run."
+    "made a remark, described something that happened, said what they themselves will do, "
+    "or asked for something that is not such work. They may describe the work without "
+    "naming a task or a run."
 )
 QUESTION_ASKED_STOP = (
     "Did the person, in their own words in PERSON_SAID, ask Gwen to stop or cancel work that "
-    "is running in the background? Answer no if they asked her to stop talking, or said "
-    "something else."
+    "is running in the background? Answer no if they asked her to stop talking, asked "
+    "whether something was stopped, or said something else."
 )
 QUESTION_ASKED_STEER = (
     "Did the person, in their own words in PERSON_SAID, ask Gwen to pass this instruction or "
-    "information on to the task or agent that is working?"
+    "information on to the task or agent that is working, or to change what it is doing?"
 )
 QUESTION_ANSWERS = (
     "Are the person's words in PERSON_SAID an answer to the question in TASK_QUESTION?"
