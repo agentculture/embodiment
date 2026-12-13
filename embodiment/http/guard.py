@@ -121,7 +121,7 @@ import stat
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
@@ -1116,8 +1116,11 @@ def load_or_create_inlet_credential(state_dir: str | Path | None) -> InstallSecr
     Never raises.
     """
     found = _load_or_create(state_dir, INLET_CREDENTIAL_FILENAME)
-    return replace(
-        found,
+    return InstallSecret(
+        secret=found.secret,
+        path=found.path,
+        created=found.created,
+        persisted=found.persisted,
         code=_INLET_CODES.get(found.code or "", found.code),
         detail=found.detail.replace("install secret", "inlet credential"),
     )

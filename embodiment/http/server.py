@@ -949,18 +949,20 @@ class _Handler(BaseHTTPRequestHandler):
             self._chat_result_route(route[len(CHAT_ROUTE) + 1 :], method)
             return True
         if route in _CONTROL_ROUTES:
-            if method != "POST":
-                self._refuse_unread(405, "http-method-not-allowed", "this control is POST only")
-                return True
-            if route in _TEXT_ROUTES:
-                self._text_route(route)
-            else:
-                self._control(route)
+            self._control_or_text(route, method)
             return True
         if route.startswith("/api/"):
             self._refuse_unread(404, "http-unknown-route", UNKNOWN_ROUTE_TEXT)
             return True
         return False
+
+    def _control_or_text(self, route: str, method: str) -> None:
+        if method != "POST":
+            self._refuse_unread(405, "http-method-not-allowed", "this control is POST only")
+        elif route in _TEXT_ROUTES:
+            self._text_route(route)
+        else:
+            self._control(route)
 
     def _stream_or_status(self, route: str, method: str, decision: Any) -> None:
         if route == STREAM_ROUTE:

@@ -85,7 +85,7 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     if len(a) != len(b):
         return 0.0
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    if norm == 0.0:
+    if not norm > 0.0:
         return 0.0
     return sum(x * y for x, y in zip(a, b)) / norm
 
@@ -237,7 +237,7 @@ class ContextChunker:
                 pending += 1
             else:
                 embedded += 1
-            if current.sentences and self._starts_new(current, sentence, vec):
+            if current.sentences and self._starts_new(current, vec):
                 closed.append(current)
                 current = _Chunk()
             current.add(sentence, vec)
@@ -249,7 +249,7 @@ class ContextChunker:
         )
         return ChunkResult(points, pending == 0, pending, embedded)
 
-    def _starts_new(self, chunk: _Chunk, sentence: str, vec: Optional[Sequence[float]]) -> bool:
+    def _starts_new(self, chunk: _Chunk, vec: Optional[Sequence[float]]) -> bool:
         if chunk.full(self._max_sentences, self._max_chars):
             return True
         if vec is None or not chunk.has_vectors:
