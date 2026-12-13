@@ -117,15 +117,21 @@ needs its own Cloudflare never-cache rule** (the culture.dev zone caches everyth
 overriding `no-store`); it has one since 2026-10-24.
 
 **D5 is being built (0.26.0 is its first part; culture-agents issue 2, tracking issue 130 here;
-spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integration.md`).** On disk
-and unwired: the run book (`runs/book.py`), the arrivals store (`arrivals/store.py`), the context
-chunker (`context_chunks.py`), the local-only bus kinds `run` and `arrival`, and the event inlet
-`POST /api/inlet/event` with its own credential (503 until a control is bound). Wired: the
-`stay_silent` tool (`silence.py`), so a turn may end in chosen silence; its `silence` event is
-local only. Not built (planned): the control client, the runs lane and submit tool, a turn the
-daemon starts, arrivals in the chat and the audio, web push, the still strip on the page. Web
-push to the operator's phone was probed once with a throwaway page
-(`docs/live-test-results/2026-12-13-web-push-probe.md`).
+spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integration.md`).** Wired
+(on the branch, not yet released): the `stay_silent` tool (`silence.py`), so a turn may end in
+chosen silence, its `silence` event local only; the runs lane (`runs/`): the cited control client,
+the run book, the lane that submits and follows runs, the tools `start_run`, `stop_run`,
+`steer_run` and `answer_run` on spoken, typed and page-recorded turns, gated by the operator's
+own words (`runs/gate.py`: it decides whether a run starts or stops, not what it does), and the
+arrivals store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
+guard); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
+Seen once on a private core with typed turns
+(`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`). On disk and unwired: web push
+(`push/`, with pywebpush and cryptography), the context chunker (`context_chunks.py`) and the
+event inlet's control (`POST /api/inlet/event` answers 503; the daemon now creates and scrubs
+its credential). Not built (planned): a turn the daemon starts, arrivals in the chat and the
+audio, the page's runs view, the still strip. Web push to the operator's phone was probed once
+with a throwaway page (`docs/live-test-results/2026-12-13-web-push-probe.md`).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -455,7 +461,20 @@ embodiment/
                         + stay_silent) + bind_tools; the additive tool seam
   silence.py            stay_silent(reason) (issue 90): the one way a turn may end silent;
                         no fallback, no degradation, its own counter and `silence` event
-  runs/                 the D5 run path, on disk and unwired (nothing imports it but tests):
+  runs/                 the D5 run path, wired; off unless EMBODIMENT_RUNS_* are set:
+    config.py           RunsConfig.from_env: agent, harnesses, repos (set together), socket
+    book.py             the run book (runs.json, 0600): key and request on disk before a
+                        submit; run id, token, cursor, conversation, state (incl. `gone`)
+    lane.py             RunsLane: submit and stop within 2 s (o2), keep a plan the core may
+                        have taken and resend it by key, the lane thread, status
+    follow.py           RunReader: each unfinished run by cursor; one run's failure is its own
+                        (paused, never dropped); an arrival on disk before the cursor passes
+    tool.py             start_run / stop_run / steer_run / answer_run specs
+    gate.py             the operator-words gate: a request addressed to Gwen, never a noun, a
+                        question or a negated sentence (WHETHER, not WHAT)
+    control.py          RunControl: list, show, steer, stop, answer for routes and tools
+    words.py            ByWords: steer and answer from the operator's words; never guesses
+                        which question an answer is for
     client.py           the control client, CITED from culture-agents' reference client
                         (`reference/python-client/control_client.py`, commit 28495b2): stdlib
                         only, Unix socket only, routes AST-pinned; the cited part is hash-pinned
@@ -509,6 +528,13 @@ embodiment/
                         secret on the public Host only); the secret file, 0600, race-free
   http/server.py        loopback (or --bind-public) HTTP: static dashboard, SSE
                         projection with a last-ditch redact, control API under a deadline
+  http/run_routes.py    /api/runs (list, show, steer, stop, answer) and /api/arrivals, guarded;
+                        no response holds a token
+  arrivals/store.py     arrivals.json (0600): deduplicated by id; relayed events dropped by age
+                        or a known run; the run reader's own never dropped for age
+  push/                 web push, on disk and unwired: keys.py (VAPID, 0600), subscriptions.py
+                        (endpoints on an allow-list of push services), service.py (level and
+                        count only; never raises), sender.py (pywebpush, the one outbound POST)
   daemon/state.py       state dir (0700), bounded log, crash-durable degradation ledger,
                         per-session transcript logs (0600)
   daemon/lifecycle.py   start/status/stop by (pid, starttime) identity; never raises

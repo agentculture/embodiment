@@ -162,39 +162,72 @@ Both are in 0.26.0 (D5), and both are narrow.
   request is refused 401, and a request that did carry a configured credential would
   pass the guard and be answered 503 (`http-control-unbound`). The route's rules are
   on disk and tested; the relay and the store behind it are not here yet.
-- **The runs lane: `start_run` and `stop_run`.** Off unless configured: with the
-  default configuration no run tool is offered on any turn and nothing is sent to
-  the culture-agents core. Three names turn it on, set together or not at all
-  (a partial or malformed set leaves it off and records `runs-config-incomplete` or
-  `runs-config-invalid`): `EMBODIMENT_RUNS_AGENT` (Gwen's agent id on the core, a
-  mesh id such as `thor-gwen`; runs are submitted for it and with it as the caller),
-  `EMBODIMENT_RUNS_HARNESS` (the harnesses she may ask for, comma separated, the
-  first the default) and `EMBODIMENT_RUNS_REPOS` (the repositories or aliases she may
-  name, comma separated, the first the default). `EMBODIMENT_RUNS_SOCKET` names the
-  core's control socket; unset, the client finds it as the `agents` CLI does. The
-  core's own allow-list still decides every submit. On, a spoken or typed turn (never
-  a turn another agent started on the mesh) is offered `start_run(task, repo,
-  harness)` and `stop_run(run_id)`; either acts only when the operator's own words in
-  that turn ask for it (a question or a negated ask never counts), so text from
-  memory, the library, the mesh or a relayed event cannot start or stop a run; a
-  refused call is `runs-guarded`. `start_run` writes the idempotency key to the run
-  book (`runs.json`, 0600) before it sends, then answers within 2 seconds with
-  `run-started <run id>` and one sentence for Gwen to say, or a refusal code
-  (`run-refused-timeout`, `run-refused-core-unavailable`, `run-refused-by-core`, ...)
-  and one recorded degradation; a stopped core never parks the turn. A submit whose
-  answer comes after the 2 seconds is still kept (the run exists, so it can be
-  stopped); a planned submit is sent again, with the same key, only after the daemon
-  died while it was in flight. `stop_run` cancels this conversation's latest
-  unfinished run (or the one named) with its token. The run's caller reference is
-  `embodiment` with the values `conversation` and `turn`. A thread of its own follows
-  each unfinished run by cursor and turns an end, a question and a failure into one
-  arrival each in `arrivals.json` (a question urgent, an end or a failure normal, a
-  cancel quiet; a replayed event adds nothing), publishing the local-only `run` and
-  `arrival` events; after a restart it attaches again from the stored cursor. A run's
-  token is kept only in the run book: it joins the scrub sets when it arrives and is
-  in no reply, event, log line or status field. Not built yet: steering and
-  answering a run, the run routes, a turn the daemon starts for an arrival, and the
-  page.
+- **The runs lane: `start_run`, `stop_run`, `steer_run` and `answer_run`.** Off
+  unless configured: with the default configuration no run tool is offered on any turn
+  and nothing is sent to the culture-agents core. Three names turn it on, set together
+  or not at all (a partial or malformed set leaves it off and records
+  `runs-config-incomplete` or `runs-config-invalid`): `EMBODIMENT_RUNS_AGENT` (Gwen's
+  agent id on the core, a mesh id such as `thor-gwen`; runs are submitted for it and
+  with it as the caller), `EMBODIMENT_RUNS_HARNESS` (the harnesses she may ask for,
+  comma separated, the first the default) and `EMBODIMENT_RUNS_REPOS` (the
+  repositories or aliases she may name, comma separated, the first the default).
+  `EMBODIMENT_RUNS_SOCKET` names the core's control socket; unset, the client finds it
+  as the `agents` CLI does. The core's own allow-list still decides every submit.
+- **Whose words, and what they decide.** The tools are offered on a spoken turn, a
+  typed turn and a clip recorded on the page's mic; never on a turn another agent
+  started on the mesh, an uploaded file, or any other kind of turn. A start, stop or
+  steer acts only when the operator's own words in that turn ask Gwen for it: a
+  sentence whose verb comes first (after "Gwen," or "please", or "can you" / "I want
+  you to") with a run, a task, a job, "it" or "that" as its object (for a start, also a
+  description of the work). A noun ("the run finished"), a past or third-person form, a
+  question (a question mark, or a sentence that opens with "did", "is", "when", "מתי",
+  "האם" ...) and a negated sentence never count; a refused call is `runs-guarded`. This
+  decides WHETHER a run starts or stops: text from memory, the library, the mesh or a
+  relayed event cannot make it start or stop when the operator's words do not ask. It
+  does not decide WHAT the run does: the task is written by the model, and in a turn
+  whose words do ask, text from memory, the library or a mesh answer in that turn can
+  shape it. The protection for the task is that Gwen says at once, in one sentence,
+  what she started, and "stop" cancels it.
+- **Submit.** `start_run` writes the idempotency key and the request to the run book
+  (`runs.json`, 0600) before it sends, then answers within 2 seconds with
+  `run-started <run id>` and one sentence for Gwen to say, or a refusal code and one
+  recorded degradation; a stopped core never parks the turn. The run's caller
+  reference is `embodiment` with the values `conversation` and `turn`.
+- **When the answer does not come in time.** A submit whose answer misses the 2
+  seconds is `run-refused-timeout` ("not confirmed, may still start"): it finishes on
+  its own thread, and a late answer keeps the run. A submit whose answer was lost after
+  it was sent, or came back in a shape the client does not know, is
+  `run-refused-unconfirmed`: the plan is kept with its key, the degradation
+  `runs-submit-unconfirmed` names the key (not a secret), and the lane sends the same
+  key again until the core answers; the core then returns the run it took, or takes it
+  now. So a run can start after Gwen said it was not confirmed. Only a submit that never
+  reached the core (no answer to the version check) or that the core refused (`denied`,
+  `invalid` ...) is dropped. "Stop" said while a submit is not confirmed is remembered
+  and sent when the run arrives (in memory: a restart forgets it).
+- **Stop.** `stop_run` cancels this conversation's latest unfinished run, or the one
+  named, with its token. A run whose token Gwen never got (a resend the core answered
+  as a replay) is in her run book without a token and is cancelled as the socket's
+  owner (`without_token`), which the core records in the run's events.
+- **Following runs.** A thread of its own reads each unfinished run by cursor and turns
+  an end, a question and a failure into one arrival each in `arrivals.json` (a question
+  urgent, an end or a failure normal, a cancel quiet; a replayed event adds nothing;
+  an arrival of her own run is never dropped for its age), publishing the local-only
+  `run` and `arrival` events. The cursor passes an end or a question only once its
+  arrival is on disk. A run that cannot be read is recorded once per cause
+  (`runs-run-unreadable`) and read again after a pause that doubles up to 30 minutes;
+  the other runs go on. A run the core says has ended without an end event is ended
+  from the core's answer; a run the core no longer has is `gone` (never `failed`) and is
+  not read again. After a restart the lane sends the unconfirmed plans again and
+  attaches from the stored cursors. A run's token is kept only in the run book: it
+  joins the scrub sets when it arrives and is in no reply, event, log line or status
+  field.
+- **Finding and stopping a run by hand.** On the core's machine, as the core's user,
+  `agents runs list` lists the runs (the caller reference names Gwen's conversation and
+  turn), and `agents runs cancel <run id> --without-token` stops one whose token is not
+  at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
+  routes (`/api/runs`, `/api/runs/{id}/steer|stop|answer`, `/api/arrivals`) are behind
+  the dashboard's guard. Not built yet: a turn the daemon starts for an arrival, and
+  the page's runs view.
 
 ## Software presence, not a robot body
 
@@ -594,10 +627,12 @@ null>}`: the error says why a partial or malformed `EMBODIMENT_RUNS_*` set left 
 off. On, it holds `agent`, `harnesses` and `repos` (the configuration), `lane`
 (`running` or `stopped`, the thread that follows runs), `core` (`up`, `down` or
 `unknown`, as the lane last read it), `runs` (the run book's count per state:
-`planned`, `active`, `succeeded`, `failed`, `cancelled`), the counters `submits`,
-`submit_refusals`, `submit_timeouts`, `late_submits`, `resends`, `refusals`,
-`guarded`, `cancels`, `cancel_refusals`, `arrivals` and `faults` (kept in memory:
-they start at zero), `last_error` (the last refusal or degradation code),
+`planned`, `active`, `succeeded`, `failed`, `cancelled`, `gone`), the counters
+`submits`, `submit_refusals`, `submit_timeouts`, `late_submits`, `resends`,
+`refusals`, `guarded`, `cancels`, `cancel_refusals`, `arrivals` and `faults` (kept in
+memory: they start at zero), `runs_failing` (runs waiting out a pause after a failed
+read), `stops_pending` (stops said while a submit is not confirmed), `unseen_arrivals`,
+`last_error` (the last refusal or degradation code),
 `last_submit_s` (the time from the tool call to its answer, the last submit) and
 `submit_deadline_s` (2). It never holds a token.
 
