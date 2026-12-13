@@ -61,6 +61,13 @@ Gwen can also read a document aloud: `GET /api/reading`, `/api/reading/{id}/next
 `reading-positions.json` (0600). The live acceptance (t9) ran on a phone
 (`docs/live-test-results/2026-10-26-library-queried-and-heard.md`): tap to first sound
 warm at once, cold about 6 s (over the 5 s bar), by ear, n = 1.
+The context strip (D5): `GET /api/context/points`, behind the same guard, answers the points of
+the live conversation's context (the window's turns and what the last completion's recall, mesh
+and arrivals added), cut by meaning and embedded off every turn's thread. It holds vectors,
+counts, an `order` (oldest first) and a `version` that changes with the context, and no text. A
+request never waits for the embedding: while it runs the answer says `updating` and
+`current: false`; when the embedder fails it says `unavailable` with no points and records
+`context-strip-embed-failed`.
 Runs (D5, when the runs lane is configured; behind the same guard as every route): the page
 reads and controls a run only through the daemon: `GET /api/runs`, `GET /api/runs/{id}`
 (with the run's pending questions), `POST /api/runs/{id}/steer`, `/stop` and `/answer`, and

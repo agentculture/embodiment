@@ -158,6 +158,7 @@ from embodiment.capabilities import CapabilitiesPoller
 from embodiment.contract import ModelResponse
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import arrival_voice as arrival_voice_module
+from embodiment.daemon import context_strip as context_strip_module
 from embodiment.daemon import drain as drain_module
 from embodiment.daemon import inlet_host
 from embodiment.daemon import reading as daemon_reading
@@ -3281,6 +3282,15 @@ class DaemonApp:
         self._embedder_seen = 0
         self._cache_seen = 0
         self._init_library(lanes.library)
+        # The strip's points (D5 t20): chunked off every turn's thread, read from a snapshot.
+        self._strip_extras = ""
+        self._context_strip = context_strip_module.ContextStrip(
+            source=self._strip_source,
+            embed=context_strip_module.embed_with(lanes.embedder, memory_module.DOCUMENT_PROMPT),
+            record=lambda code, reason: self._record(
+                code, reason, source="context-strip", once=True
+            ),
+        )
         self._settle_thread: Optional[threading.Thread] = None
         #: Whether each to-do is done, kept by Gwen (d16).
         self._todo_states = todos_module.TodoStates(Path(self._state.dir) / todos_module.TODOS_NAME)
@@ -4971,6 +4981,7 @@ class DaemonApp:
         # Arrivals (D5 t17) through the same fence, with their own label, beside them.
         arrivals = self._arrival_block(here)
         recalled = "\n\n".join(part for part in (memory, mesh_block, arrivals) if part)
+        self._strip_extras = recalled  # what the strip's context adds to the window
         english = tool_prompt_language(persona) == "en"
         config = TurnConfig(
             role=target.role,
@@ -5183,6 +5194,10 @@ class DaemonApp:
 
     def _record_recall_event(self, code: str, reason: str) -> None:
         self._record(code, reason, source="recall-events")
+
+    def _strip_source(self) -> list[str]:
+        """The context the strip chunks: the window, then the last completion's extras."""
+        return context_strip_module.context_segments(self._window_now(), self._strip_extras)
 
     def _window_now(self) -> list[dict[str, str]]:
         with self._lock:
@@ -9446,6 +9461,7 @@ class DaemonApp:
             # Unbound without a library: the routes answer 503 library-not-configured.
             library_list=self._library_list if self._library is not None else None,
             reading_list=self._reading_list if self._reader is not None else None,
+            context_points=self._context_strip.read,
             reading_next=self._reader.next if self._reader is not None else None,
             reading_heard=self._reader.heard if self._reader is not None else None,
             reading_clear=self._reader.clear if self._reader is not None else None,

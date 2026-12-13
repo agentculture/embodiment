@@ -28,6 +28,7 @@ route                   guarded   what it is
 ``POST /api/runs/{id}/steer|stop|answer``  **yes**  steer, stop or answer a run
 ``GET /api/arrivals?after=&since=&unseen=``  **yes**  arrivals after an id or a time
 ``POST /api/arrivals/seen``  **yes**  ``{"ids": [...]}``: mark arrivals seen
+``GET /api/context/points``  **yes**  the context's points for the strip: vectors, no text (D5 t20)
 ``GET /api/reading``       **yes**   ``{"positions": [...]}``: Gwen's saved reading positions
 ``GET /api/reading/{id}/next?section=&paragraph=``  **yes**  one unit, or ``{"done": true}``
 ``POST /api/reading/{id}/heard``  **yes**  ``{"position"}`` -> ``{"moved", "cursor"}``
@@ -379,6 +380,7 @@ LIBRARY_SEARCH_ROUTE = "/api/library/search"
 TODOS_ROUTE = "/api/todos"
 #: Reading aloud, a unit at a time (embodiment#107): the library's text, never a model.
 READING_ROUTE = "/api/reading"
+CONTEXT_POINTS_ROUTE = "/api/context/points"
 _READING_ID = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 #: Longest ``section`` / ``paragraph`` accepted, in digits.
 READING_INDEX_MAX_DIGITS = 9
@@ -739,6 +741,9 @@ class Controls:
     #: ``reading_clear(item_id) -> {"cleared"}``. Any may answer ``{"error": code}``
     #: with a library code (404 / 410 / 503).
     reading_list: Optional[Callable[[], dict[str, Any]]] = None
+    #: ``context_points() -> {"state", "current", "version", "points": [...], ...}``: the
+    #: strip's points (D5 t20); answers from a snapshot and never chunks on the caller.
+    context_points: Optional[Callable[[], dict[str, Any]]] = None
     reading_next: Optional[Callable[..., dict[str, Any]]] = None
     reading_heard: Optional[Callable[[str, Any], dict[str, Any]]] = None
     reading_clear: Optional[Callable[[str], dict[str, Any]]] = None
@@ -967,6 +972,9 @@ class _Handler(run_routes_module.RunRoutes, BaseHTTPRequestHandler):
             return True
         if route == READING_ROUTE or route.startswith(READING_ROUTE + "/"):
             self._reading_route(route, method)
+            return True
+        if route == CONTEXT_POINTS_ROUTE:
+            self._context_points_route(method)
             return True
         if _is_library_route(route):
             self._library_route(route, method)
@@ -1391,6 +1399,19 @@ class _Handler(run_routes_module.RunRoutes, BaseHTTPRequestHandler):
             self._send_error(status, code, message)
             return
         self._send_json(200, {"ok": True, "result": result})
+
+    def _context_points_route(self, method: str) -> None:
+        """``GET /api/context/points``: the strip's points (D5 t20), behind the guard."""
+        if method != "GET":
+            self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+            return
+        self._read_route(
+            "api.context.points",
+            self._app.controls.context_points,
+            (),
+            self._app.config.todos_timeout_s,
+            "points",
+        )
 
     def _reading_route(self, route: str, method: str) -> None:
         """``GET /api/reading`` and ``/api/reading/{id}/{next|heard|clear}`` (embodiment#107).
