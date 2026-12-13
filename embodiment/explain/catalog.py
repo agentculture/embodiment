@@ -108,6 +108,50 @@ Released in 0.24.0 (#117, merged 2026-10-31); measured only where stated.
   `remember`/`forget` call rate, voice latency per role and for the translator,
   and mesh answer latency.
 
+## Chosen silence and the event inlet
+
+Both are in 0.26.0 (D5), and both are narrow.
+
+- **Chosen silence.** Gwen has a tool, `stay_silent(reason)`, offered on every
+  turn she runs (spoken, typed, and a turn an agent starts on the mesh). Only a
+  call that succeeds ends a turn in silence: no words, no fallback sentence, no
+  confirmation after a tool round, no degradation, and no assistant record in the
+  conversation. An empty or unspeakable ending without that call is still a
+  recorded degradation with the fixed fallback spoken: the model chooses silence by
+  saying so, and nothing else is read as a choice. A typed caller (`POST
+  /api/chat`) gets `"silent": true` and `"reply": ""`; the key is absent on every
+  other answer, and the reason is not in the answer. The page shows a quiet mark,
+  a dot and the word Silent, where the reply would be; it is not kept, so a reload
+  of the conversation does not show it. Each chosen silence publishes one `silence`
+  event, local only (never sent to the mesh), carrying `reason` (capped at 300
+  characters) and `path` (`typed` for a typed turn), and adds one to
+  `status()["turns"]["chosen_silence"]`. That counter is kept in memory: it starts
+  at zero each time the daemon starts. The event is also not stored, so after a
+  restart the reasons are gone.
+- **The event inlet, `POST /api/inlet/event`.** One relayed event per request, from
+  a relay on this machine. Its credential is the contents of the file
+  `inlet-credential` in the daemon's state directory, sent as
+  `Authorization: Bearer <credential>` and in no other header (no cookie, no Access
+  assertion). The install secret is refused there (401, `http-refused-inlet-credential`),
+  and so is the public hostname (403, `http-refused-inlet-host`): a relay calls
+  loopback. The body is JSON, with a `Content-Length` (411 without one) of at most
+  24576 bytes (413). Required, all strings: `id` (1 to 160 characters of letters,
+  digits and `.`, `_`, `:`, `-`), `source` and `type` (1 to 200 characters, no
+  control character), `text` (non-blank, at most 4000 characters, newlines kept; it
+  is untrusted data). Optional: `level` (one lowercase word of up to 32 characters
+  from letters, digits, `_`, `-`), `time` (epoch seconds as a number, or a string of
+  up to 64 characters), `run_id` and `conversation` (tokens like `id`). Any other
+  key is dropped. A bad body is 400 (`http-inlet-bad-event`, or `http-bad-request`
+  when it is not a JSON object); other than POST is 405. The answer is
+  `{"ok": true, "code": "", "id": <the event id>, "outcome": <word>}`, where
+  `outcome` is what the daemon's event store says (`accepted`, or `duplicate` for a
+  repeated `id`); a refusal from the store keeps its own code and status.
+  **In this release nothing creates the credential and nothing is bound to the
+  route:** the guard has no inlet credential, so every request is refused 401, and
+  a request that did carry a configured credential would pass the guard and be
+  answered 503 (`http-control-unbound`). The route's rules are on disk and tested;
+  the relay and the store behind it are not here yet.
+
 ## Software presence, not a robot body
 
 "Embodiment" is an overloaded word in this mesh. This package is
@@ -491,6 +535,15 @@ a healthy machine report `dead (unclean)`, and the next `start` reclaims it.
 
 Always exits `0`: a stopped or dead daemon is a fact to report, not a failure
 of the command.
+
+## What the daemon's status counts
+
+`embodiment status` reads the process; the daemon's own snapshot (`GET /api/status`)
+holds the counters. Under `turns`, `completed`, `failed` and `recent` (the last
+measurements, newest last) count **voice turns only**: a typed turn adds to none of
+them. `chosen_silence` counts the turns, voice or typed, that ended in
+`stay_silent`; it is kept in memory and starts at zero when the daemon starts. See
+`embodiment explain` for chosen silence.
 
 ## Usage
 

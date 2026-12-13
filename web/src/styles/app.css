@@ -838,6 +838,17 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
 }
 .answer-fallback code { font-family: var(--mono); font-size: 0.75rem; }
 
+/* A chosen silence (stay_silent): one quiet mark where the reply would be. A ring and a word,
+   in the quiet text colour; no new colour, no bubble, no reason. */
+.answer-silent {
+  display: inline-flex; align-items: center; gap: 0.45rem; margin: 0.4rem 0 0;
+  color: var(--quiet); font-size: var(--step--1);
+}
+.answer-silent__dot {
+  flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
 /* Live text of a turn being answered (deviation d5): reasoning muted and scrolled to its
    newest lines, then the answer as it forms. Folded under the answer once it lands. */
 .livetext { display: grid; gap: 0.5rem; margin-block-start: 0.5rem; }

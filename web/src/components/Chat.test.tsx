@@ -48,6 +48,23 @@ describe("Chat", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
+  it("marks a chosen silence with a quiet word where the reply would be, and only then", async () => {
+    const silent = fetchOk({ ok: true, code: "", reply: "", sources: [], turn_serial: 1, silent: true });
+    const first = render(<Chat secret="k" clientOptions={{ fetchFn: silent }} />);
+    await send("just noting something");
+    const mark = await screen.findByText("Silent");
+    expect(mark).toBeVisible();
+    expect(mark.querySelector("[aria-hidden='true']")).not.toBeNull();
+    expect(first.container.querySelector(".answer")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+    first.unmount();
+    const normal = render(<Chat secret="k" clientOptions={{ fetchFn: fetchOk({ reply: "Real answer.", sources: [] }) }} />);
+    await send("again");
+    await screen.findByText(/Real answer/);
+    expect(screen.queryByText("Silent")).toBeNull();
+    expect(normal.container.querySelector(".answer")).not.toBeNull();
+  });
+
   it("a fetched web source links out in a new tab, never to the reader", async () => {
     const page = { source: "web", kind: "web", title: "Thor ships", date: "", start: null, end: null, section: "", link: "https://example.test/thor", text: "article text", item_id: "" };
     const javascript = { ...page, title: "bad", link: "javascript:alert(1)" };

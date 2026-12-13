@@ -202,6 +202,19 @@ class TestATypedTurnMayChooseSilence:
         assert text_turns_module.TEXT_TURN_FAILED not in h.ledger_codes()
         assert _codes(h) == _codes(control)  # the silence added none of its own
 
+    def test_the_answer_says_so_and_a_normal_answer_does_not(self, harness: Any) -> None:
+        chosen = harness(complete=Script(_silent()))
+        chosen.clear()
+        normal = harness(complete=Script())
+        normal.clear()
+
+        silent_answer = chosen.app.controls().chat(TYPED)
+        normal_answer = normal.app.controls().chat(TYPED)
+
+        assert silent_answer["silent"] is True
+        assert silent_answer[REPLY] == ""
+        assert normal_answer["silent"] is False
+
     def test_it_counts_and_publishes_with_the_typed_path(self, harness: Any) -> None:
         script = Script(_silent())
         h = harness(complete=script)

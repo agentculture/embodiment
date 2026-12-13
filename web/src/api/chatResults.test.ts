@@ -34,8 +34,10 @@ describe("a chat answer that outlives its request", () => {
     expect(await get({ state: "unknown", result: null })).toEqual({ state: "unknown" });
     expect(await get({ state: "done", result: { ok: true, reply: "late", sources: [], turn_serial: 3, fallback: null } })).toEqual({
       state: "done",
-      outcome: { ok: true, value: { reply: "late", sources: [], turnSerial: 3, fallback: null } },
+      outcome: { ok: true, value: { reply: "late", sources: [], turnSerial: 3, fallback: null, silent: false } },
     });
+    const quiet = await get({ state: "done", result: { ok: true, reply: "", sources: [], turn_serial: 4, silent: true } });
+    expect(quiet).toMatchObject({ state: "done", outcome: { ok: true, value: { reply: "", silent: true } } });
     expect(await get({ state: "done", result: { ok: false, code: "app-text-model-unavailable" } })).toEqual({
       state: "done",
       outcome: { ok: false, code: "app-text-model-unavailable" },

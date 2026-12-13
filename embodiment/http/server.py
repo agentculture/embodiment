@@ -31,6 +31,14 @@ route                   guarded   what it is
 ``GET /api/conversations/{id}`` **yes**  ``{"conversation": {...}, "turns": [...]}``
 ======================  ========  ==================================
 
+The inlet (``POST /api/inlet/event``) is guarded by its own credential, not the install
+secret: the contents of the ``inlet-credential`` file in the state directory, sent as
+``Authorization: Bearer <credential>`` and in no other header, and never on the public
+hostname. It answers ``{"ok", "code", "id", "outcome"}``. In this release nothing sets the
+credential or binds the control, so it answers 401 (503 if it were set and still unbound).
+``POST /api/chat`` adds ``"silent": true`` to its answer, and only then, when the turn
+chose silence (``stay_silent``); the reply is then empty.
+
 Static assets are unguarded because the dashboard must load before it can
 present a credential; they carry no secret, which
 ``tests/test_http_server.py`` proves by planting a marker. **The stream is
@@ -1728,7 +1736,7 @@ class _Handler(BaseHTTPRequestHandler):
                 202, {"ok": True, "state": CHAT_PENDING_STATE, "request_id": request_id}
             )
             return
-        self._answer_text(outcome, ("reply",), serial=True, sources=True)
+        self._answer_text(outcome, ("reply",), serial=True, sources=True, silent=True)
 
     def _text_refusal(self, outcome: ControlOutcome) -> bool:
         """Answer a transport-level failure (unbound, slow, raised). ``True`` if answered."""
@@ -1757,9 +1765,11 @@ class _Handler(BaseHTTPRequestHandler):
         *,
         serial: bool = False,
         sources: bool = False,
+        silent: bool = False,
     ) -> None:
         """A text route's 200. ``serial`` adds ``turn_serial`` (int or null; chat and
-        clip both run a typed turn), ``sources`` the chat's cited records."""
+        clip both run a typed turn), ``sources`` the chat's cited records, ``silent``
+        the chat's ``"silent": true``, present only when the turn chose silence."""
         if self._text_refusal(outcome) or self._layer_refusal(outcome.result):
             return
         result = outcome.result
@@ -1774,6 +1784,8 @@ class _Handler(BaseHTTPRequestHandler):
             number = result.get("turn_serial")
             usable = isinstance(number, int) and not isinstance(number, bool)
             reply["turn_serial"] = number if usable else None
+        if silent and result.get("silent") is True:
+            reply["silent"] = True
         self._send_json(200, reply)
 
     def _answer_speak(self, outcome: ControlOutcome) -> None:

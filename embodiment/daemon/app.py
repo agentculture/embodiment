@@ -1032,7 +1032,7 @@ def _valid_request_id(value: Any) -> bool:
 
 
 #: The fields of a typed result the store keeps and serves (http_status stays internal).
-CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "code", "fallback")
+CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "code", "fallback", "silent")
 #: A spoken turn on a role whose voice latency is not measured (or still probing):
 #: no completion was asked of it, and the fixed notice was spoken instead.
 APP_VOICE_ROLE_GATED = "app-voice-role-gated"
@@ -5037,6 +5037,8 @@ class DaemonApp:
             "code": result.code,
             "http_status": result.http_status,
             "fallback": turn.fallback if turn is not None else None,
+            # A chosen silence (issue 90): the page marks it; the reason stays in the event.
+            "silent": result.silent,
         }
 
     def _control_speak(self, text: Any) -> dict[str, Any]:

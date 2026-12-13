@@ -107,6 +107,19 @@ interface Message {
   note?: string;
   /** The reasoning that streamed while it was answered (d5), shown folded. */
   reasoning?: string;
+  /** The turn ended in chosen silence: a quiet mark stands where the reply would be. */
+  silent?: boolean;
+}
+
+/** The reasoning that streamed while a turn was answered, folded. */
+function Reasoning({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <details className="answer-reasoning">
+      <summary>Reasoning</summary>
+      <p dir="auto">{text}</p>
+    </details>
+  );
 }
 
 /** What has streamed so far for one request: reasoning muted, then the answer. Text only. */
@@ -503,6 +516,7 @@ export function Chat({
             text: outcome.value.reply,
             sources: outcome.value.sources,
             fallback: outcome.value.fallback,
+            silent: outcome.value.silent,
             reveal: !calmMotion(),
             reasoning: liveReasoning(liveRef.current[id]) || undefined,
           };
@@ -564,6 +578,7 @@ export function Chat({
           text: outcome.value.reply,
           sources: outcome.value.sources,
           fallback: outcome.value.fallback,
+          silent: outcome.value.silent,
           reveal: !calmMotion(),
           reasoning: liveReasoning(liveRef.current[requestId]) || undefined,
         },
@@ -638,14 +653,17 @@ export function Chat({
                 <p className="answer-fallback" role="note">
                   {m.note}
                 </p>
+              ) : m.silent ? (
+                <>
+                  <Reasoning text={m.reasoning} />
+                  <p className="answer-silent">
+                    <span className="answer-silent__dot" aria-hidden="true" />
+                    Silent
+                  </p>
+                </>
               ) : (
               <>
-              {m.reasoning && (
-                <details className="answer-reasoning">
-                  <summary>Reasoning</summary>
-                  <p dir="auto">{m.reasoning}</p>
-                </details>
-              )}
+              <Reasoning text={m.reasoning} />
               <div className="answer" dir="auto">
                 <Answer text={m.text} sources={m.sources} reveal={!!m.reveal} onOpen={onOpenCitation} />
               </div>
