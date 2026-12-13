@@ -60,6 +60,8 @@ class Host:
         self.recorded: list[str] = []
         self.during: Any = kw.get("during")
         self.session_found = kw.get("session_found", True)
+        self.silenced: list[str] = []
+        self.sessions_asked = 0
 
     def host(self) -> at.ArrivalHost:
         return at.ArrivalHost(
@@ -68,12 +70,14 @@ class Host:
             complete=self._complete,
             write=self._write,
             record=lambda code, reason: self.recorded.append(code),
+            silent=lambda turn, reason: self.silenced.append(reason),
         )
 
-    def _session_for(self, conversation: Optional[str]) -> tuple[Any, str]:
+    def _session_for(self, arrival: dict[str, Any]) -> tuple[Any, str]:
+        self.sessions_asked += 1
         if not self.session_found:
             return None, ""
-        return object(), conversation or "live"
+        return object(), arrival.get("conversation_id") or "live"
 
     def _complete(self, turn: at.ArrivalTurn, session: Any) -> tuple[Any, Optional[str]]:
         self.turns.append(turn)
@@ -152,17 +156,42 @@ class TestWhatStartsATurn:
         assert turns.tick(Host().host()) == at.NOTHING
         assert turns.status()["waiting"] == 0
 
-    def test_several_arrivals_enter_one_turn_together(self, tmp_path: Any) -> None:
-        """A restart's catch-up is one completion, never a burst of turns."""
+    def test_several_arrivals_of_one_conversation_enter_one_turn_together(
+        self, tmp_path: Any
+    ) -> None:
+        """A restart's catch-up is one completion per conversation, never a burst."""
         turns, store, _ = _turns(tmp_path)
         _add(store, "a1", st.URGENT)
-        _add(store, "a2", st.NORMAL, conversation_id=OTHER, text="the deploy failed")
+        _add(store, "a2", st.NORMAL, text="the deploy failed")
         host = Host()
         turns.tick(host.host())
         (turn,) = host.turns
         assert [a["arrival_id"] for a in turn.arrivals] == ["a1", "a2"]
-        assert turn.conversation == OTHER  # the newest arrival's conversation
-        assert at.OTHER_CONVERSATION_LINE.format(conversation=CONV) in turn.block
+
+    def test_one_turn_takes_one_conversation_the_oldest_first(self, tmp_path: Any) -> None:
+        """S10: a turn never answers conversation Y's arrivals in conversation X."""
+        turns, store, _ = _turns(tmp_path)
+        _add(store, "a1", st.URGENT, conversation_id=OTHER)
+        _add(store, "a2", st.NORMAL)
+        host = Host()
+        turns.tick(host.host())
+        assert host.turns[0].conversation == OTHER
+        assert host.turns[0].ids == ("a1",)
+        assert store.get("a2")["entered"] is False
+        turns.tick(host.host())
+        assert host.turns[1].conversation == CONV
+        assert host.turns[1].ids == ("a2",)
+
+    def test_a_long_queue_is_served_oldest_first(self, tmp_path: Any) -> None:
+        turns, store, _ = _turns(tmp_path)
+        for n in range(at.MAX_ARRIVALS_PER_TURN + 3):
+            _add(store, f"a{n:02d}", st.NORMAL)
+        host = Host()
+        turns.tick(host.host())
+        turns.tick(host.host())
+        first, second = host.turns
+        assert first.ids == tuple(f"a{n:02d}" for n in range(at.MAX_ARRIVALS_PER_TURN))
+        assert second.ids == ("a08", "a09", "a10")
 
     def test_a_conversation_that_cannot_be_found_starts_nothing(self, tmp_path: Any) -> None:
         turns, store, _ = _turns(tmp_path)
@@ -171,6 +200,24 @@ class TestWhatStartsATurn:
         assert turns.tick(host.host()) == at.FAILED
         assert host.recorded == [at.ARRIVAL_TURN_NO_SESSION]
         assert store.get("a1")["entered"] is False
+
+    def test_no_session_is_recorded_once_per_outage_and_backs_off(self, tmp_path: Any) -> None:
+        """S6: not a degradation every second."""
+        turns, store, clock = _turns(tmp_path)
+        _add(store, "a1", st.URGENT)
+        host = Host(session_found=False)
+        for _ in range(5):
+            turns.tick(host.host())
+        assert host.recorded == [at.ARRIVAL_TURN_NO_SESSION]
+        assert host.sessions_asked == 1
+        assert turns.status()["failed"] == 1
+        clock.t += at.ARRIVAL_TURN_RETRY_S + 1
+        turns.tick(host.host())
+        assert host.sessions_asked == 2
+        assert host.recorded == [at.ARRIVAL_TURN_NO_SESSION]
+        host.session_found = True
+        clock.t += at.ARRIVAL_TURN_RETRY_S + 1
+        assert turns.tick(host.host()) == at.REPLIED
 
 
 class TestOutcomes:
@@ -181,8 +228,32 @@ class TestOutcomes:
         host.silence = "nothing worth saying"
         assert turns.tick(host.host()) == at.SILENT
         assert host.written == []
+        assert host.silenced == ["nothing worth saying"]
         assert store.get("a1")["entered"] is True
         assert turns.status()["silent"] == 1
+
+    def test_a_superseded_silence_publishes_and_marks_nothing(self, tmp_path: Any) -> None:
+        """N12."""
+        turns, store, _ = _turns(tmp_path)
+        _add(store, "a1", st.URGENT)
+        host = Host(during=turns.operator_turn)
+        host.silence = "nothing worth saying"
+        assert turns.tick(host.host()) == at.SUPERSEDED
+        assert host.silenced == []
+        assert store.get("a1")["entered"] is False
+
+    def test_a_silence_that_ends_after_close_publishes_and_marks_nothing(
+        self, tmp_path: Any
+    ) -> None:
+        """N12: the daemon is stopping (busy) when the completion comes back."""
+        turns, store, _ = _turns(tmp_path)
+        _add(store, "a1", st.URGENT)
+        host = Host()
+        host.silence = "nothing worth saying"
+        host.during = lambda: setattr(host, "is_busy", True)
+        assert turns.tick(host.host()) == at.SUPERSEDED
+        assert host.silenced == []
+        assert store.get("a1")["entered"] is False
 
     def test_an_empty_ending_says_nothing_and_the_arrival_stays_unread(self, tmp_path: Any) -> None:
         turns, store, _ = _turns(tmp_path)
@@ -279,6 +350,89 @@ class TestTheOperatorComesFirst:
         assert turns.take(_Turn(), "") == ""
 
 
+class TestTheFenceTakesWhatItShows:
+    def test_only_what_was_fenced_is_marked_read(self, tmp_path: Any) -> None:
+        """M1: twelve unread, eight in the fence, eight marked; the rest come next."""
+        turns, store, _ = _turns(tmp_path)
+        for n in range(12):
+            _add(store, f"a{n:02d}", st.QUIET)
+        first = _Turn()
+        assert turns.take(first, CONV) != ""
+        assert len(turns.taken(first)) == at.MAX_ARRIVALS_PER_TURN
+        assert turns.entered(first, answered=True) == at.MAX_ARRIVALS_PER_TURN
+        unread = [a["arrival_id"] for a in store.list() if not a["entered"]]
+        assert unread == ["a08", "a09", "a10", "a11"]
+        second = _Turn()
+        turns.take(second, CONV)
+        assert turns.taken(second) == ("a08", "a09", "a10", "a11")
+
+    def test_a_later_completion_never_widens_past_the_bound(self, tmp_path: Any) -> None:
+        turns, store, _ = _turns(tmp_path)
+        for n in range(at.MAX_ARRIVALS_PER_TURN):
+            _add(store, f"a{n:02d}", st.QUIET)
+        operator = _Turn()
+        turns.take(operator, CONV)
+        _add(store, "late", st.QUIET)
+        turns.take(operator, CONV)
+        assert "late" not in turns.taken(operator)
+
+
+class TestAnUrgentArrivalRepeats:
+    """Owner, 2026-12-12: urgent is "also repeated at the start of your next turn until you
+    saw it", within MAX_URGENT_REPEATS operator turns."""
+
+    def _read_once(self, tmp_path: Any, **kw: Any) -> tuple[at.ArrivalTurns, Any]:
+        turns, store, _ = _turns(tmp_path, **kw)
+        _add(store, "u1", st.URGENT, text="which branch should I use?")
+        first = _Turn()
+        turns.take(first, CONV)
+        turns.entered(first, answered=True)
+        return turns, store
+
+    def test_an_unseen_urgent_arrival_is_in_the_next_turns_fence_marked_waiting(
+        self, tmp_path: Any
+    ) -> None:
+        turns, _ = self._read_once(tmp_path)
+        block = turns.take(_Turn(), CONV)
+        assert at.STILL_WAITING_LINE in block
+        assert "which branch should I use?" in block
+
+    def test_it_counts_once_per_turn_and_stops_at_the_bound(self, tmp_path: Any) -> None:
+        turns, _ = self._read_once(tmp_path)
+        for _ in range(at.MAX_URGENT_REPEATS):
+            turn = _Turn()
+            assert turns.take(turn, CONV) != ""
+            assert turns.take(turn, CONV) != ""  # a second completion of the same turn
+        assert turns.take(_Turn(), CONV) == ""
+
+    def test_seen_it_stops(self, tmp_path: Any) -> None:
+        turns, store = self._read_once(tmp_path)
+        store.mark_seen(["u1"])
+        assert turns.take(_Turn(), CONV) == ""
+
+    def test_a_question_answered_or_a_run_ended_stops_it(self, tmp_path: Any) -> None:
+        waiting = {"u1": True}
+        turns, _ = self._read_once(
+            tmp_path, still_waiting=lambda arrival: waiting[arrival["arrival_id"]]
+        )
+        waiting["u1"] = False
+        assert turns.take(_Turn(), CONV) == ""
+
+    def test_a_normal_arrival_is_not_repeated(self, tmp_path: Any) -> None:
+        turns, store, _ = _turns(tmp_path)
+        _add(store, "n1", st.NORMAL)
+        first = _Turn()
+        turns.take(first, CONV)
+        turns.entered(first, answered=True)
+        assert turns.take(_Turn(), CONV) == ""
+
+    def test_a_repeat_is_not_marked_read_again(self, tmp_path: Any) -> None:
+        turns, _ = self._read_once(tmp_path)
+        again = _Turn()
+        turns.take(again, CONV)
+        assert turns.entered(again, answered=True) == 0
+
+
 class TestTheCap:
     def test_the_cap_suppresses_the_next_turn_and_counts_it_once(self, tmp_path: Any) -> None:
         turns, store, clock = _turns(tmp_path)
@@ -349,6 +503,37 @@ class TestTheFence:
 
 
 class TestTheWorker:
+    def test_a_fault_in_a_tick_is_recorded_once_and_the_worker_goes_on(self, tmp_path: Any) -> None:
+        """S5."""
+        turns, store, _ = _turns(tmp_path)
+        _add(store, "a1", st.URGENT)
+        host = Host()
+        faults = {"left": 3}
+        done = threading.Event()
+
+        def busy() -> bool:
+            if faults["left"]:
+                faults["left"] -= 1
+                raise RuntimeError("store unreadable")
+            return False
+
+        host.during = done.set
+        base = host.host()
+        flaky = at.ArrivalHost(
+            busy=busy,
+            session_for=base.session_for,
+            complete=base.complete,
+            write=base.write,
+            record=base.record,
+            silent=base.silent,
+        )
+        stop = threading.Event()
+        turns.start(flaky, stop, poll_s=0.01, fault_pause_s=0.01)
+        assert done.wait(5.0)
+        assert turns.stop(stop, 5.0) is True
+        assert host.recorded == [at.ARRIVAL_TURN_FAULT]
+        assert turns.status()["faults"] == 3
+
     def test_a_kick_runs_a_tick_and_stop_ends_the_thread(self, tmp_path: Any) -> None:
         turns, store, _ = _turns(tmp_path)
         _add(store, "a1", st.URGENT)

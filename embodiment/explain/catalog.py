@@ -274,23 +274,45 @@ Both are in 0.26.0 (D5), and both are narrow.
   that the operator has not seen, with no turn running, starts ONE completion: its user
   turn is a fixed note (no operator words), the arrivals enter the prompt only inside
   the recalled-memory fence with their own label (never as instructions), and the only
-  tool offered is `stay_silent` (no remember, forget, to-do, run, mesh or web tool). It
-  ends in a reply, kept in the arrival's conversation (the live one when that cannot be
-  continued) and published as a `reply` event with `started_by: "arrival"` and
-  `arrival_ids`, or in a chosen silence. An empty or failed completion says nothing
-  (no fallback sentence), records only the turn path's own code, and leaves the arrival
-  unread; it is tried at most twice. A quiet arrival never starts a turn. Nothing starts
-  while a turn holds the conversation or the floor is taken; an operator turn that
-  begins meanwhile supersedes it and its late reply is dropped. An arrival that comes
-  during the operator's turn enters that conversation's next completion, once (marked
-  `entered` in `arrivals.json`; `seen` stays the operator's). In such a turn a remember
-  or forget the operator's own words do not ask for is refused
-  (`app-arrival-guarded-write`). At most 6 such turns start per 10 minutes, across all
-  conversations; one the cap holds back stays stored and unread. Several waiting
-  arrivals (after a restart, say) go into one completion together. On by default;
-  `EMBODIMENT_PROACTIVE_TURNS=off` turns these turns off (arrivals are still stored and
-  still enter the operator's next turn). Nothing here speaks through the speaker yet:
-  the reply is text, like a typed one.
+  tool offered is `stay_silent` (no remember, forget, to-do, run, mesh or web tool). One
+  turn carries the arrivals of ONE conversation, the oldest waiting first (at most 8;
+  the rest wait for the next turn), and runs in that conversation: the live one, an
+  earlier one reopened from its log (its reply is written there, not in the live one),
+  or the conversation an event started. Only an arrival whose conversation cannot be
+  found at all is answered in the live conversation, with a line saying it belongs
+  elsewhere; when no live conversation exists yet, the one made for it gets a first row
+  titled from the arrival's source and type (never its text). It ends in a reply,
+  published as a `reply` event with `started_by: "arrival"` and `arrival_ids`, or in a
+  chosen silence. An empty or failed completion says nothing (no fallback sentence),
+  records only the turn path's own code, and leaves the arrival unread; it is tried at
+  most twice. A quiet arrival never starts a turn. Nothing starts while a turn holds the
+  conversation or the floor is taken. Any turn that takes the conversation while such a
+  completion runs (typed, spoken, also one that ends before any completion, such as a
+  gated role) supersedes it: its late reply or silence is dropped and nothing is marked
+  read. The superseded completion is not cancelled (the model seam has no cancel), so
+  for a moment the gateway carries two completions; the operator never waits for it.
+  With no conversation to continue, one degradation is recorded per outage and it is
+  asked again after 30 seconds; a fault in the worker is recorded once per kind and per
+  outage, and the worker goes on after a pause.
+- **An arrival in the operator's own turn.** An arrival that comes during his turn
+  enters that conversation's next completion (oldest first, at most 8 per turn; only
+  what was shown is marked `entered` in `arrivals.json`, and `seen` stays the
+  operator's). An URGENT arrival he has not seen is shown again, marked as still
+  waiting, at the start of each of his next turns in its conversation, at most 3 turns
+  (a number chosen here, the spec gives none), and no longer once it is seen, its run
+  has ended or an answer to its run's question was sent from here. While an arrival is
+  in his turn's prompt, a remember, forget or to-do mark his own words do not ask for is
+  refused, `ask_culture` posts only when his words ask for a mesh question, and
+  `fetch_source` reads a link only when his words carry that link
+  (`app-arrival-guarded-write`). Gwen's replies about arrivals are marked in later
+  prompts as repeating text that is not the operator's, and the end-of-session summary
+  that becomes a memory leaves them out.
+- **The cap and the switch.** At most 6 such turns start per 10 minutes, across all
+  conversations; one the cap holds back stays stored and unread. The cap, the two
+  attempts and the urgent repeats are counted in memory: a restart starts them again.
+  On by default; `EMBODIMENT_PROACTIVE_TURNS=off` turns these turns off (arrivals are
+  still stored and still enter the operator's next turn). Nothing here speaks through
+  the speaker yet: the reply is text, like a typed one.
 
 ## Software presence, not a robot body
 
@@ -708,10 +730,11 @@ two thresholds. It never holds a token, the operator's words or a task.
 `proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch,
 `EMBODIMENT_PROACTIVE_TURNS`, named in `switch`), the counters `started`, `replied`,
 `silent`, `empty`, `superseded`, `failed`, `skipped_off` and `capped` (each arrival
-counted once), `given_up` (arrivals no longer tried after two empty endings) and
-`entered_in_operator_turns` (kept in memory: they start at zero), `waiting` (arrivals
-that may start a turn now), `cap` (`turns` 6, `window_s` 600, `in_window`) and
-`max_age_s` (an arrival older than 12 hours starts no turn).
+counted once), `given_up` (arrivals no longer tried after two empty endings),
+`entered_in_operator_turns` and `faults` (kept in memory: they start at zero),
+`waiting` (arrivals that may start a turn now), `cap` (`turns` 6, `window_s` 600,
+`in_window`), `max_age_s` (an arrival older than 12 hours starts no turn) and
+`urgent_repeats` (3).
 
 ## Usage
 

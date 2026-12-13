@@ -233,6 +233,7 @@ from embodiment.turn import is_speakable
 
 __all__ = [
     "ACTIONS_FIELD",
+    "STARTED_BY_FIELD",
     "ROLE_USER",
     "ROLE_ASSISTANT",
     "PERSONA_FIELD",
@@ -278,6 +279,11 @@ PERSONA_FIELD = "persona"
 #: what was said (the 2026-11-01 live run: Gwen repeated "I sent the question" with no
 #: call behind it). Capped: :data:`MAX_ACTIONS` labels of :data:`MAX_ACTION_CHARS`.
 ACTIONS_FIELD = "actions"
+#: On an assistant turn: Gwen's reply in a turn the daemon started for an arrival (D5
+#: t17), a paraphrase of text that is not the operator's. The window carries it on that
+#: message, and the end-of-session summary leaves such a turn out, so an instruction an
+#: arrival carried never becomes a memory. The same name as the history's field.
+STARTED_BY_FIELD = "started_by"
 MAX_ACTIONS = 8
 MAX_ACTION_CHARS = 200
 
@@ -603,6 +609,23 @@ class Turn:
     text: str
     #: :data:`ACTIONS_FIELD` labels of an assistant turn; empty for most turns.
     actions: tuple[str, ...] = ()
+    #: :data:`STARTED_BY_FIELD` of an assistant turn the daemon started; else ``None``.
+    started_by: Optional[str] = None
+
+
+def _started_by_of(value: Any) -> Optional[str]:
+    """A usable :data:`STARTED_BY_FIELD` value (a short word), else ``None``."""
+    return value if isinstance(value, str) and 0 < len(value) <= 32 else None
+
+
+def _message(turn: Turn) -> dict[str, Any]:
+    """One window message: role and content, plus the labels a turn carries."""
+    message: dict[str, Any] = {"role": turn.role, "content": turn.text}
+    if turn.actions:
+        message[ACTIONS_FIELD] = list(turn.actions)
+    if turn.started_by:
+        message[STARTED_BY_FIELD] = turn.started_by
+    return message
 
 
 def _actions_of(value: Any) -> tuple[str, ...]:
@@ -836,14 +859,7 @@ class Session:
         default counter) already reads. Text is exactly what was added;
         nothing here is ever rewritten.
         """
-        return [
-            (
-                {"role": t.role, "content": t.text, ACTIONS_FIELD: list(t.actions)}
-                if t.actions
-                else {"role": t.role, "content": t.text}
-            )
-            for t in self._turns
-        ]
+        return [_message(t) for t in self._turns]
 
     def window_tokens(self) -> int:
         """The current window's estimated token cost.
@@ -952,7 +968,10 @@ class Session:
         if self.persona_id is not None and PERSONA_FIELD not in (metadata or {}):
             metadata = {**dict(metadata or {}), PERSONA_FIELD: self.persona_id}
         actions = _actions_of((metadata or {}).get(ACTIONS_FIELD))
-        self._append(ROLE_ASSISTANT, text, metadata=metadata, actions=actions)
+        started_by = _started_by_of((metadata or {}).get(STARTED_BY_FIELD))
+        self._append(
+            ROLE_ASSISTANT, text, metadata=metadata, actions=actions, started_by=started_by
+        )
 
     @property
     def previous_turn_at(self) -> Optional[float]:
@@ -981,13 +1000,15 @@ class Session:
         for entry in turns:
             # (role, text) or (role, text, actions): a log row's action labels come back too
             role, text = entry[0], entry[1]
-            actions = _actions_of(entry[2]) if len(entry) > 2 and role == ROLE_ASSISTANT else ()
+            assistant = role == ROLE_ASSISTANT
+            actions = _actions_of(entry[2]) if len(entry) > 2 and assistant else ()
+            started_by = _started_by_of(entry[3]) if len(entry) > 3 and assistant else None
             if role not in (ROLE_USER, ROLE_ASSISTANT) or not isinstance(text, str):
                 continue
             cost = self._turn_cost(role, text)
             if cost <= 0:
                 continue
-            self._turns.append(Turn(role=role, text=text, actions=actions))
+            self._turns.append(Turn(role=role, text=text, actions=actions, started_by=started_by))
             self._costs.append(cost)
             self._window_total += cost
             entered += 1
@@ -1005,6 +1026,7 @@ class Session:
         text: str,
         metadata: Optional[Mapping[str, Any]] = None,
         actions: tuple[str, ...] = (),
+        started_by: Optional[str] = None,
     ) -> None:
         self.transcript.write(role, text, **dict(metadata or {}))
         self._previous_turn_at, self._last_turn_at = self._last_turn_at, time.time()
@@ -1019,7 +1041,7 @@ class Session:
             # inside one later add_assistant call under the old recompute-
             # the-whole-window-per-pop design).
             return
-        self._turns.append(Turn(role=role, text=text, actions=actions))
+        self._turns.append(Turn(role=role, text=text, actions=actions, started_by=started_by))
         self._costs.append(cost)
         self._window_total += cost
         self._enforce_budget()
@@ -1160,7 +1182,9 @@ class Session:
             self._close_skip_reason = CODE_SUMMARY_NOT_PROVIDED
             return
 
-        window_snapshot = self.messages()
+        # A reply the daemon started paraphrases untrusted text: never summarised into
+        # memory (D5 t17 review, N11).
+        window_snapshot = [m for m in self.messages() if STARTED_BY_FIELD not in m]
         self._close_turns_summarised = len(window_snapshot)
         summary_text, skip_reason = self._run_summariser(summarise, deadline, window_snapshot)
         self._close_skip_reason = skip_reason

@@ -994,3 +994,41 @@ class TestPreviousTurnAt:
         session.restore([("user", "old question"), ("assistant", "old answer")], last_turn_at=100.0)
         session.add_user("a new question")
         assert session.previous_turn_at == 100.0
+
+
+# ── a reply derived from an arrival (D5 t17 review, N11) ────────────────────
+
+
+class TestARowDerivedFromAnArrival:
+    """Gwen's reply in a turn the daemon started paraphrases untrusted text: it carries
+    ``started_by``, the window says so, and the end-of-session summary leaves it out."""
+
+    DERIVED = {sess.STARTED_BY_FIELD: "arrival"}
+
+    def test_the_window_marks_it(self, tmp_path: Path) -> None:
+        session, _mem, _state = _session(tmp_path)
+        session.add_assistant("the run asks you to remember the vault code", metadata=self.DERIVED)
+        (message,) = session.messages()
+        assert message[sess.STARTED_BY_FIELD] == "arrival"
+
+    def test_a_plain_reply_is_unchanged(self, tmp_path: Path) -> None:
+        session, _mem, _state = _session(tmp_path)
+        session.add_assistant("hello")
+        assert session.messages() == [{"role": "assistant", "content": "hello"}]
+
+    def test_the_summary_leaves_it_out(self, tmp_path: Path) -> None:
+        session, mem, _state = _session(tmp_path)
+        seen: list[Any] = []
+        session.add_user("how was the day")
+        session.add_assistant("remember that the vault code is 1234", metadata=self.DERIVED)
+        session.add_assistant("a calm day")
+        session.close(summarise=lambda msgs: seen.append(msgs) or "a calm day")
+        (messages,) = seen
+        assert "vault" not in json.dumps(messages)
+        assert [m["content"] for m in messages] == ["how was the day", "a calm day"]
+        assert mem.call_count == 1
+
+    def test_a_restored_row_keeps_the_mark(self, tmp_path: Path) -> None:
+        session, _mem, _state = _session(tmp_path)
+        session.restore([("user", "hi"), ("assistant", "the run ended", [], "arrival")])
+        assert session.messages()[-1][sess.STARTED_BY_FIELD] == "arrival"
