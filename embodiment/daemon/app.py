@@ -11103,7 +11103,9 @@ def _runs_lane_from_env(
         early.append((config.error, "the EMBODIMENT_RUNS_* names; the runs lane is off", "runs"))
     book = RunBook(base_dir / RUNS_NAME)
     arrivals = ArrivalStore(
-        base_dir / ARRIVALS_NAME, run_known=lambda run_id: book.get(run_id) is not None
+        base_dir / ARRIVALS_NAME,
+        run_known=lambda run_id: book.get(run_id) is not None,
+        run_active=book.is_unfinished,
     )
     if not config.enabled:
         return config, None, arrivals

@@ -361,6 +361,13 @@ class RunBook:
             rec = self._find(self._load(), run_id)
             return self._run(rec) if rec else None
 
+    def is_unfinished(self, run_id: str) -> bool:
+        """Whether the run is in the book and has not ended (planned or active). The
+        arrivals store never prunes an unfinished run's arrivals; a run the book no
+        longer holds is finished."""
+        run = self.get(run_id)
+        return run is not None and run.state not in TERMINAL_STATES
+
     def by_key(self, key: str) -> Optional[Run]:
         with self._lock:
             rec = self._load().get(key)

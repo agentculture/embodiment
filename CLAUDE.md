@@ -567,8 +567,11 @@ embodiment/
   http/run_routes.py    /api/runs (list, show, steer, stop, answer) and /api/arrivals, guarded;
                         no response holds a token
   arrivals/store.py     arrivals.json (0600, format 2): deduplicated by id, a relayed event
-                        under `relay:<id>`; relayed events dropped by age or a known run; the run reader's own never dropped for age; `seen`
-                        (the operator's) and `entered` (read by a completion) kept apart
+                        under `relay:<id>`; relayed events dropped by age or a known run;
+                        the run reader's own never dropped for age; past 500, seen and
+                        relayed pruned first, an unfinished run's never; a pruned relayed
+                        id stays a duplicate for 24 h; `seen` (the operator's) and
+                        `entered` (read by a completion) kept apart
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
                         operator words, one conversation's arrivals in the one fence,
                         stay_silent only; gives way to the operator; capped;

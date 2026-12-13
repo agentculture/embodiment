@@ -62,8 +62,15 @@ MAX_EVENT_AGE_S = 24 * 3600.0
 #: Stored arrivals older than this (since they were received) are pruned. A choice, not a
 #: measurement: a month, the same span as the core's retention of run directories.
 MAX_ARRIVAL_AGE_S = 30 * 24 * 3600.0
-#: Cap on arrivals kept; past it the oldest are pruned whatever their age.
+#: Cap on arrivals kept. Past it, arrivals are pruned whatever their age, in this order:
+#: seen before unseen, relayed before a run's, then oldest first; an arrival of a run that
+#: has not finished is never pruned (review of t18, finding 5), so the cap can be passed
+#: while unfinished runs hold more than it.
 MAX_KEPT_ARRIVALS = 500
+#: Cap on the ids of pruned relayed events kept (id and received time only) so that a
+#: pruned id is still a duplicate for :data:`MAX_EVENT_AGE_S`. A choice, not a measurement:
+#: a day of the inlet's whole cap (60 in 10 minutes) is 8640, rounded up.
+MAX_KEPT_RELAY_IDS = 10_000
 #: Cap on a stored text, so the file stays bounded whatever a workflow sends. The event
 #: inlet's longest accepted text is this same number (``http.server.INLET_TEXT_MAX_CHARS``
 #: reads it): a text the route accepts is kept whole, never cut without a word. It was 2000
@@ -123,6 +130,11 @@ def _never_known(_run_id: str) -> bool:
     return False
 
 
+def _always_active(_run_id: str) -> bool:
+    """Without a run book every run counts as unfinished: its arrivals are never pruned."""
+    return True
+
+
 def _text(value: Any, limit: int) -> Optional[str]:
     return value[:limit] if isinstance(value, str) else None
 
@@ -137,6 +149,22 @@ def _rekeyed(stored: dict[Any, Any]) -> dict[Any, Any]:
         ): v
         for k, v in stored.items()
     }
+
+
+def _relay_ids(value: Any) -> dict[str, float]:
+    """The file's remembered relayed ids, the valid ones only."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        k: float(v)
+        for k, v in value.items()
+        if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+
+
+def _prune_order(arrival: dict[str, Any], key: str) -> tuple[bool, bool, float, str]:
+    """Seen first, then relayed before a run's, then the oldest."""
+    return (not arrival["seen"], arrival["origin"] != ORIGIN_RELAY, arrival["received_at"], key)
 
 
 def _key(event_id: str, origin: str) -> Optional[str]:
@@ -157,6 +185,8 @@ class ArrivalStore:
         max_event_age_s: float = MAX_EVENT_AGE_S,
         max_arrival_age_s: float = MAX_ARRIVAL_AGE_S,
         max_kept: int = MAX_KEPT_ARRIVALS,
+        run_active: Callable[[str], bool] = _always_active,
+        max_relay_ids: int = MAX_KEPT_RELAY_IDS,
     ) -> None:
         self._path = Path(path)
         self._clock = clock
@@ -164,6 +194,11 @@ class ArrivalStore:
         self._max_event_age_s = max_event_age_s
         self._max_arrival_age_s = max_arrival_age_s
         self._max_kept = max_kept
+        #: Whether a run Gwen started has not finished: its arrivals are never pruned.
+        self._run_active = run_active
+        self._max_relay_ids = max_relay_ids
+        #: Pruned relayed events' ids -> when they were received (a repeat is a duplicate).
+        self._relay_ids: dict[str, float] = {}
         self._lock = threading.Lock()
         self._arrivals: Optional[dict[str, dict[str, Any]]] = None
         self._counters: dict[str, int] = dict.fromkeys(_COUNTERS, 0)
@@ -217,6 +252,7 @@ class ArrivalStore:
             for k, v in stored.items()
             if self._valid(k, v)
         }
+        self._relay_ids = _relay_ids(data.get("relay_ids"))
         counters = data.get("counters")
         for name in _COUNTERS:
             value = counters.get(name) if isinstance(counters, dict) else None
@@ -227,6 +263,7 @@ class ArrivalStore:
         body = {
             "version": FORMAT_VERSION,
             "counters": dict(self._counters),
+            "relay_ids": dict(self._relay_ids),
             "arrivals": {
                 k: {f: v for f, v in a.items() if f != "arrival_id"} for k, a in arrivals.items()
             },
@@ -251,19 +288,45 @@ class ArrivalStore:
         return True
 
     # -- bounds ------------------------------------------------------------------------
+    def _protected(self, arrival: dict[str, Any]) -> bool:
+        """An arrival of a run Gwen started that has not finished: never pruned."""
+        run_id = arrival.get("run_id")
+        return arrival["origin"] == ORIGIN_RUN and bool(run_id) and self._run_active(run_id)
+
     def _prune(self, arrivals: dict[str, dict[str, Any]], now: float) -> int:
-        """Drop the arrivals past the age bound, then the oldest past the count cap."""
-        old = [k for k, a in arrivals.items() if now - a["received_at"] > self._max_arrival_age_s]
-        for key in old:
-            del arrivals[key]
-        extra = len(arrivals) - self._max_kept
+        """Drop the arrivals past the age bound, then past the count cap in the order
+        :data:`MAX_KEPT_ARRIVALS` states; an unfinished run's are kept. The ids of the
+        relayed ones still inside the event age are remembered."""
+        self._forget_relay_ids(now)
+        prunable = [k for k, a in arrivals.items() if not self._protected(a)]
+        old = [k for k in prunable if now - arrivals[k]["received_at"] > self._max_arrival_age_s]
+        extra = len(arrivals) - len(old) - self._max_kept
         if extra > 0:
-            oldest = sorted(arrivals, key=lambda k: (arrivals[k]["received_at"], k))[:extra]
-            for key in oldest:
-                del arrivals[key]
-            old.extend(oldest)
+            gone = set(old)
+            rest = [k for k in prunable if k not in gone]
+            rest.sort(key=lambda k: _prune_order(arrivals[k], k))
+            old.extend(rest[:extra])
+        for key in old:
+            self._remember_relayed(arrivals.pop(key), now)
         self._counters["pruned"] += len(old)
         return len(old)
+
+    def _remember_relayed(self, arrival: dict[str, Any], now: float) -> None:
+        key, received = arrival["arrival_id"], arrival["received_at"]
+        if arrival["origin"] != ORIGIN_RELAY or now - received > self._max_event_age_s:
+            return
+        self._relay_ids[key[len(RELAY_KEY_PREFIX) :]] = received
+        while len(self._relay_ids) > self._max_relay_ids:
+            del self._relay_ids[min(self._relay_ids, key=self._relay_ids.__getitem__)]
+
+    def _forget_relay_ids(self, now: float) -> None:
+        for event_id, received in list(self._relay_ids.items()):
+            if now - received > self._max_event_age_s:
+                del self._relay_ids[event_id]
+
+    def _relay_remembered(self, event_id: str, now: float) -> bool:
+        received = self._relay_ids.get(event_id)
+        return received is not None and now - received <= self._max_event_age_s
 
     def prune(self) -> int:
         """Apply the bounds now; the number of arrivals removed."""
@@ -324,11 +387,14 @@ class ArrivalStore:
             now = self._clock()
             arrivals = self._load()
             pruned = self._prune(arrivals, now)
-            if key in arrivals:
+            if key in arrivals or (
+                origin == ORIGIN_RELAY and self._relay_remembered(event_id, now)
+            ):
                 self._counters["duplicates"] += 1  # memory only: see the docstring
                 if pruned:
                     self._save(arrivals)  # the prune is a change to the file, so it is kept
-                return AddResult(DUPLICATE, dict(arrivals[key]))
+                known = arrivals.get(key)
+                return AddResult(DUPLICATE, dict(known) if known else None)
             # The age drop is for relayed events (a replayed history); an arrival from
             # Gwen's own run reader is never dropped for age, only pruned later by the
             # arrivals' own bound.
@@ -421,7 +487,10 @@ class ArrivalStore:
     def has_relayed(self, event_id: str) -> bool:
         """Whether the relayed event *event_id* is known: a repeat of it is a duplicate."""
         with self._lock:
-            return relay_key(event_id) in self._load()
+            arrivals = self._load()
+            return relay_key(event_id) in arrivals or self._relay_remembered(
+                event_id, self._clock()
+            )
 
     def list(
         self, since: Optional[float] = None, unseen_only: bool = False

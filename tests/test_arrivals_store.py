@@ -424,3 +424,148 @@ def test_a_drop_whose_prune_removed_something_saves_once(tmp_path, monkeypatch):
     assert add(s, event_id="late", at=clock.t - 2 * DAY).status == st.DROPPED_OLD
     assert writes == [1]
     assert make(tmp_path, clock).status()["dropped_old"] == 1
+
+
+# -- what the count cap prunes first (review of t18, finding 5) -------------------------
+
+
+def _run_arrival(s, event_id, run_id=RUN_ID, at=START):
+    return add(s, event_id=event_id, at=at, run_id=run_id, origin=st.ORIGIN_RUN, kind="question")
+
+
+def _kept(s):
+    return [a["arrival_id"] for a in s.list()]
+
+
+def test_a_seen_relayed_arrival_is_pruned_before_an_unseen_older_one(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=2)
+    add(s, event_id="a")
+    clock.t += 1
+    add(s, event_id="b")
+    s.mark_seen([st.relay_key("b")])
+    clock.t += 1
+    add(s, event_id="c")
+    assert _kept(s) == [st.relay_key("a"), st.relay_key("c")]
+
+
+def test_an_unseen_relayed_arrival_is_pruned_before_an_older_finished_runs(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=2, run_active=lambda run_id: False)
+    _run_arrival(s, "r1")
+    clock.t += 1
+    add(s, event_id="a")
+    clock.t += 1
+    add(s, event_id="b")
+    assert _kept(s) == ["r1", st.relay_key("b")]
+
+
+def test_an_arrival_of_an_unfinished_run_is_never_pruned_by_the_cap(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1, run_active=lambda run_id: run_id == RUN_ID)
+    _run_arrival(s, "r1")
+    clock.t += 1
+    _run_arrival(s, "r2")
+    assert _kept(s) == ["r1", "r2"]
+
+
+def test_an_arrival_of_a_finished_run_is_pruned_by_the_cap(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1, run_active=lambda run_id: False)
+    _run_arrival(s, "r1")
+    clock.t += 1
+    _run_arrival(s, "r2")
+    assert _kept(s) == ["r2"]
+
+
+def test_without_a_run_book_a_runs_arrival_counts_as_unfinished(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    _run_arrival(s, "r1")
+    clock.t += 1
+    add(s, event_id="a")
+    assert _kept(s) == ["r1"]
+
+
+def test_an_arrival_of_an_unfinished_run_is_not_pruned_for_age(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, run_active=lambda run_id: True)
+    _run_arrival(s, "r1")
+    clock.t += st.MAX_ARRIVAL_AGE_S + 1
+    assert _kept(s) == ["r1"]
+
+
+# -- a pruned relayed id is still a duplicate for a day --------------------------------
+
+
+def test_a_pruned_relayed_id_is_still_a_duplicate(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    add(s, event_id="e1")
+    clock.t += 1
+    add(s, event_id="e2")
+    s.prune()
+    assert s.get(E1) is None
+    assert add(s, event_id="e1", at=clock.t).status == st.DUPLICATE
+
+
+def test_the_inlet_knows_a_pruned_relayed_id(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    add(s, event_id="e1")
+    clock.t += 1
+    add(s, event_id="e2")
+    s.prune()
+    assert s.has_relayed("e1") is True
+
+
+def test_a_pruned_relayed_id_is_remembered_across_a_restart(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    add(s, event_id="e1")
+    clock.t += 1
+    add(s, event_id="e2")
+    s.prune()
+    assert make(tmp_path, clock, max_kept=1).has_relayed("e1") is True
+
+
+def test_a_remembered_id_keeps_only_its_time(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    add(s, event_id="e1", text="the words")
+    clock.t += 1
+    add(s, event_id="e2")
+    s.prune()
+    body = json.loads((tmp_path / st.ARRIVALS_NAME).read_text())
+    assert body["relay_ids"] == {"e1": START}
+
+
+def test_a_remembered_id_is_forgotten_after_the_event_age(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1)
+    add(s, event_id="e1")
+    clock.t += 1
+    add(s, event_id="e2")
+    s.prune()
+    clock.t = START + st.MAX_EVENT_AGE_S + 1
+    assert s.has_relayed("e1") is False
+    assert add(s, event_id="e1", at=clock.t).status == st.STORED
+
+
+def test_the_remembered_ids_are_bounded(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock, max_kept=1, max_relay_ids=2)
+    for n in range(5):
+        add(s, event_id=f"e{n}", at=clock.t)
+        s.prune()
+        clock.t += 1
+    assert [s.has_relayed(f"e{n}") for n in range(4)] == [False, False, True, True]
+
+
+def test_a_relayed_arrival_pruned_for_age_is_not_remembered(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    clock.t += st.MAX_ARRIVAL_AGE_S + 1
+    s.prune()
+    assert s.has_relayed("e1") is False

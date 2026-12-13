@@ -310,3 +310,31 @@ def test_a_run_the_core_no_longer_has_is_gone_terminal_and_drops_its_token(tmp_p
     assert book.token(RUN_ID) is None
     assert make(tmp_path).unfinished() == []
     assert make(tmp_path).get(RUN_ID).state == rb.GONE
+
+
+# -- what the arrivals store asks before it prunes (review of t18, finding 5) -----------
+
+
+def test_an_active_run_is_unfinished(tmp_path):
+    book = make(tmp_path)
+    active(book)
+    assert book.is_unfinished(RUN_ID) is True
+
+
+def test_a_run_that_ended_is_finished(tmp_path):
+    book = make(tmp_path)
+    active(book)
+    book.set_state(RUN_ID, rb.SUCCEEDED)
+    assert book.is_unfinished(RUN_ID) is False
+
+
+def test_a_run_the_book_does_not_hold_is_finished(tmp_path):
+    assert make(tmp_path).is_unfinished("nobody") is False
+
+
+def test_the_daemon_gives_the_arrivals_store_the_books_answer(tmp_path):
+    from embodiment.daemon import app as app_module
+
+    _, _, arrivals = app_module._runs_lane_from_env({}, tmp_path, [])
+    assert arrivals._run_active.__self__.__class__ is rb.RunBook
+    assert arrivals._run_active("nobody") is False
