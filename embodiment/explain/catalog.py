@@ -223,6 +223,23 @@ Both are in 0.26.0 (D5), and both are narrow.
   that could act. The decider can be wrong: its accuracy is what the live measurement
   record in `docs/live-test-results/` says. Gwen's one-sentence announcement of what
   she started, and "stop", remain the operator's check.
+- **Naming a run, and what Gwen says after a refusal.** A run's id is shown to the model
+  as one token, `(run_id: <id>)`: in an arrival, a started run, a sent stop, steer or
+  answer, and every list of runs; never the arrival's own id form. A run id or question id
+  the model gives back is matched exactly, else by the one known id it contains; with
+  none or more than one nothing is sent and the refusal (`run-refused-unknown-run`) lists
+  the ids to use (for an answer, the run waiting in this conversation). A choice may be
+  named by its label (Hebrew too), and the same word given as the answer is that choice.
+  Every refused run tool call is counted by code in `status()["runs"]["tool_refusals"]`
+  and leaves one ledger line, with the tool and the code only (`runs-tool-refused`, or
+  the line its own path wrote). After a refused call the reply is a fixed sentence for
+  its class, in the persona's language: not sent because it could not be confirmed that
+  he asked; not sent because it is not clear which run or question; not sent because the
+  control plane did not answer; sent but not confirmed; or not sent because the request
+  did not fit. The model's own words are dropped then. While a run's question waits in
+  the conversation, the tool line names the waiting run and says an answer is sent only
+  by calling `answer_run`. Known limit: a model can still say it sent something without
+  calling any tool; that is not detected.
 - **How long a call can take.** The decision has its own deadline (2.5 s) and the call
   to the core its own (2 s); they add up. Worst cases: `start_run`, `stop_run` and
   `steer_run` about 4.5 s (the decision, then the submit, cancel or steer); `answer_run`
@@ -717,6 +734,7 @@ off. On, it holds `agent`, `harnesses` and `repos` (the configuration), `lane`
 `refusals`, `guarded`, `cancels`, `cancel_refusals`, `arrivals` and `faults` (kept in
 memory: they start at zero), `runs_failing` (runs waiting out a pause after a failed
 read), `stops_pending` (stops said while a submit is not confirmed), `unseen_arrivals`,
+`tool_refusals` (refused run tool calls by code),
 `last_error` (the last refusal or degradation code),
 `last_submit_s` (the time from the tool call to its answer, the last submit),
 `submit_deadline_s` (2) and `gate`: the decision model's `decider`, its last known

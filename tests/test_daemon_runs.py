@@ -28,6 +28,7 @@ from embodiment.realtime import wire
 from embodiment.runs import book as book_module
 from embodiment.runs import gate as gate_module
 from embodiment.runs import lane as lane_module
+from embodiment.runs import replies as replies_module
 from embodiment.runs import tool as tool_module
 from embodiment.runs.config import RunsConfig
 from tests import test_daemon_app as base
@@ -173,7 +174,7 @@ class TestSubmit:
         result = h.app.run_turn(ASK)
         assert time.monotonic() - started < lane_module.SUBMIT_DEADLINE_S + 1.0
         (run_id,) = core.runs
-        assert f"{lane_module.STARTED} {run_id}" in script.tool_results()
+        assert f"{lane_module.STARTED} (run_id: {run_id})" in script.tool_results()
         assert result.spoken
         (sent,) = core.submits
         assert sent["task"] == TASK
@@ -249,7 +250,8 @@ class TestSubmit:
         result = h.app.run_turn(ASK)
         assert time.monotonic() - started < lane_module.SUBMIT_DEADLINE_S + 1.0
         assert lane_module.REFUSE_UNAVAILABLE in script.tool_results()
-        assert result.spoken == REFUSAL
+        # The daemon's honest sentence for the class, never the model's own words (D5 live).
+        assert result.spoken == replies_module.SENTENCES["he"][replies_module.NO_ANSWER]
         assert sentences
         assert _runs_codes(h) == [lane_module.DEGRADED_SUBMIT_UNAVAILABLE]
 
@@ -288,7 +290,7 @@ class TestStop:
         (run_id,) = core.runs
         (sent,) = core.cancels
         assert sent["run_token"] == core.tokens[run_id]
-        assert f"{lane_module.CANCEL_SENT} {run_id}" in script.tool_results()
+        assert f"{lane_module.CANCEL_SENT} (run_id: {run_id})" in script.tool_results()
 
     def test_stop_without_the_operators_words_sends_nothing(
         self, harness: Any, tmp_path: Path
@@ -761,3 +763,110 @@ def _with_gateway(inner: Any, url: str) -> Any:
         return dataclasses.replace(inner(*args, **kwargs), gateway_url=url)
 
     return config
+
+
+# ── the live test of 2026-12-13: an honest reply, and the waiting line ──────────────
+
+ANSWER_TOOL = tool_module.ANSWER_RUN_TOOL_NAME
+CLAIM = "שלחתי את הבחירה שלך לריצה."  # what the model said in the live test, false
+
+
+class TestTheReplyAfterARefusedRunTool:
+    def _reply(self, harness: Any, tmp_path: Path, *steps: Any, **lane_kwargs: Any) -> Any:
+        core = FakeCore()
+        lane = _lane(tmp_path, core, **lane_kwargs)
+        h = _built(harness, Script(*steps, ModelResponse(content=CLAIM)), lane)
+        return h, lane, core
+
+    def test_no_question_waiting_is_the_which_sentence(self, harness: Any, tmp_path: Path) -> None:
+        h, _, _ = self._reply(harness, tmp_path, _call(ANSWER_TOOL, choices=["ירוק"]))
+        reply = h.app.controls().chat("ירוק")["reply"]
+        assert reply == replies_module.SENTENCES["he"][replies_module.WHICH]
+
+    def test_a_gate_refusal_is_the_not_confirmed_sentence(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        h, lane, core = self._reply(harness, tmp_path, _call(START, task=TASK))
+        lane.decider.refuse()
+        reply = h.app.controls().chat("nice weather")["reply"]
+        assert reply == replies_module.SENTENCES["he"][replies_module.NOT_CONFIRMED]
+        assert core.submits == []
+
+    def test_a_steer_not_confirmed_in_time_has_its_own_sentence(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        h, lane, core = self._reply(
+            harness,
+            tmp_path,
+            ModelResponse(content=base.REPLY),
+            _call(STEER_TOOL, message="use the other branch"),
+            submit_deadline=0.2,
+        )
+        h.app.controls().chat("hello")  # the live conversation exists now
+        start_for(lane, h)
+        hold = threading.Event()
+        inner = core.steer
+        core.steer = lambda *a, **k: hold.wait(5) and inner(*a, **k)  # type: ignore[method-assign]
+        reply = h.app.controls().chat("tell it to use the other branch")["reply"]
+        hold.set()
+        assert reply == replies_module.SENTENCES["he"][replies_module.SENT_NOT_CONFIRMED]
+
+    def test_an_english_persona_gets_the_english_sentence(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        h, _, _ = self._reply(harness, tmp_path, _call(ANSWER_TOOL, choices=["green"]))
+        h.app.personas.create(persona_id="ada", name="Ada", language="en")
+        h.app.set_conversation_persona("ada")
+        reply = h.app.controls().chat("green")["reply"]
+        assert reply == replies_module.SENTENCES["en"][replies_module.WHICH]
+
+    def test_an_acting_call_keeps_the_models_words(self, harness: Any, tmp_path: Path) -> None:
+        h, _, core = self._reply(harness, tmp_path, _call(START, task=TASK))
+        assert h.app.controls().chat(TYPED_ASK)["reply"] == CLAIM
+        assert core.submits
+
+
+STEER_TOOL = tool_module.STEER_RUN_TOOL_NAME
+
+
+def start_for(lane: Any, h: Any) -> str:
+    """A run from the live conversation of *h*."""
+    from tests.runs_fakes import start
+
+    return start(lane, h.app._session.session_id if h.app._session else "conv-1")
+
+
+class TestTheWaitingLine:
+    def test_a_waiting_question_names_its_run_and_the_only_way_to_answer(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        lane = _lane(tmp_path, core)
+        script = Script()
+        h = _built(harness, script, lane, arrivals=lane.arrivals)
+        h.app.controls().chat("hello")  # the live conversation exists now
+        conversation = h.app._session.session_id
+        run_id = start_for(lane, h)
+        lane.arrivals.add(
+            f"run:{run_id}:2",
+            "urgent",
+            "run",
+            "which colour?",
+            time.time(),
+            origin="run",
+            conversation_id=conversation,
+            run_id=run_id,
+            kind="question",
+        )
+        h.app.controls().chat("ירוק")
+        prompt = json.dumps(script.calls[-1]["messages"], ensure_ascii=False)
+        assert replies_module.waiting_line([run_id], "he") in prompt
+
+    def test_no_waiting_question_adds_no_line(self, harness: Any, tmp_path: Path) -> None:
+        core = FakeCore()
+        lane = _lane(tmp_path, core)
+        script = Script()
+        h = _built(harness, script, lane, arrivals=lane.arrivals)
+        h.app.controls().chat("hello")
+        prompt = json.dumps(script.calls[-1]["messages"], ensure_ascii=False)
+        assert "answer_run;" not in prompt

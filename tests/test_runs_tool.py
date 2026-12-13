@@ -7,6 +7,7 @@ lane is off with a declared code; ``start_run`` and ``stop_run`` act only when t
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -75,6 +76,9 @@ class FakeLane:
         self.decider = FakeDecider()
         self.gate = gate_for(self.decider)
         self.stoppable = True
+        self.refusals: list[tuple[str, str]] = []
+        run = SimpleNamespace(run_id="thor-gwen.run.0001", conversation_id="conv-1")
+        self.book = SimpleNamespace(unfinished=lambda: [run])
 
     def can_stop(self, run_id: Optional[str], turn: TurnRef) -> bool:
         return self.stoppable
@@ -90,8 +94,14 @@ class FakeLane:
         self.calls.append(("refused", code))
         return code
 
-    def note_tool(self, started: bool, sent: bool) -> None:
+    def note_tool(self, started: bool, sent: bool, refused: Optional[str] = None) -> None:
         self.noted.append((started, sent))
+
+    def begin_tool(self) -> None:
+        self.begun = True
+
+    def note_refusal(self, tool: str, code: str) -> None:
+        self.refusals.append((tool, code))
 
     def submit(
         self, task: str, repo: str, harness: str, turn: TurnRef, budget: Optional[float] = None

@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional, Sequence
 from embodiment import memory
 from embodiment.arrivals.store import ENTERED as _ENTERED
 from embodiment.arrivals.store import URGENT
+from embodiment.runs.naming import run_token
 
 #: The most arrivals one completion carries, oldest first; the rest wait their turn.
 MAX_ARRIVALS_PER_TURN = 8
@@ -51,6 +52,8 @@ OTHER_CONVERSATION_LINE = "It belongs to another conversation ({conversation})."
 #: Before an urgent arrival shown again: it was read once and the operator has not seen it.
 STILL_WAITING_LINE = "Still waiting: the operator has not seen this yet."
 ARRIVAL_WRITER_PREFIX = "arrival-"
+#: The id every fenced arrival is shown with.
+ARRIVAL_ENTRY_ID = "arrival"
 
 #: The arrivals store's field names this module reads.
 ARRIVAL_ID, CONVERSATION_ID = "arrival_id", "conversation_id"
@@ -87,14 +90,17 @@ def _fenced_record(arrival: dict[str, Any], conversation: str, waiting: bool) ->
     run = arrival.get("run_id")
     head = f"{arrival.get('kind') or 'event'} ({arrival.get('level')}) from {arrival.get('source')}"
     parts = [STILL_WAITING_LINE] if waiting else []
-    parts.append(f"{head}, run {run}." if run else f"{head}.")
+    # The run's id as one labelled token the model can copy (live test, 2026-12-13).
+    parts.append(f"{head}, {run_token(run)}." if run else f"{head}.")
     own = arrival.get(CONVERSATION_ID)
     if own and own != conversation:
         parts.append(OTHER_CONVERSATION_LINE.format(conversation=own))
     parts.append(str(arrival.get("text") or ""))
     # One quoted line: the fence's sanitiser drops line breaks inside a record anyway.
     return {
-        "id": _label(arrival.get(ARRIVAL_ID)),
+        # Never the arrival's own id (``run:<run id>:<cursor>``): the model turned it into a
+        # run id once. The entry's number in the fence tells the entries apart.
+        "id": ARRIVAL_ENTRY_ID,
         "added_by": f"{ARRIVAL_WRITER_PREFIX}{_label(arrival.get('source'))}",
         "created": _iso(arrival.get("at")),
         "text": " ".join(parts),

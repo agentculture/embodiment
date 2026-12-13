@@ -45,7 +45,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from embodiment.runs import gate
+from embodiment.runs import gate, naming, replies
 from embodiment.tools import ToolSpec
 
 START_RUN_TOOL_NAME = "start_run"
@@ -103,6 +103,8 @@ ANSWER_QUESTION_DESCRIPTION = "The question id, when one run holds several."
 #: A refusal returned to the model because the turn may not use the tool.
 REFUSE_NOT_OPERATOR = "run-refused-not-operator-turn"
 REFUSE_NOT_ASKED = "run-refused-not-asked"
+#: A run id that names no unfinished run, or more than one.
+REFUSE_UNKNOWN_RUN = "run-refused-unknown-run"
 REFUSE_BAD_TASK = "run-refused-bad-task"
 REFUSE_BAD_CHOICE = "run-refused-not-allowed"
 
@@ -153,8 +155,14 @@ class _RunTools:
         a round the model said nothing after."""
 
         def run(*args: Any, **kwargs: Any) -> str:
+            self._lane.begin_tool()
             result = tool(*args, **kwargs)
-            self._lane.note_tool(result.startswith(STARTED_RESULT), result.startswith(SENT_RESULTS))
+            refused = replies.refusal_code(result)
+            if refused is not None:
+                self._lane.note_refusal(tool.__name__, refused)
+            self._lane.note_tool(
+                result.startswith(STARTED_RESULT), result.startswith(SENT_RESULTS), refused
+            )
             return result
 
         return run
@@ -191,6 +199,19 @@ class _RunTools:
         action = gate.describe(ANSWER_RUN_TOOL_NAME, shown)
         return self._confirm(here, ANSWER_RUN_TOOL_NAME, action, text)
 
+    def _run_named(self, run_id: object, here: TurnRef) -> tuple[Optional[str], str]:
+        """The unfinished run a given id names (:func:`naming.resolve`), ``None`` when none
+        was given; or the refusal listing this conversation's unfinished runs."""
+        given = _named(run_id)
+        if given is None:
+            return None, ""
+        runs = self._lane.book.unfinished()
+        found = naming.resolve(given, [r.run_id for r in runs if r.run_id])
+        if found.value is not None:
+            return found.value, ""
+        mine = [r.run_id for r in runs if r.run_id and r.conversation_id == here.conversation_id]
+        return None, unknown_run(mine)
+
     def start_run(
         self, task: object = "", repo: object = None, harness: object = None, **_ignored: Any
     ) -> str:
@@ -214,7 +235,9 @@ class _RunTools:
         here, refusal = self._operator(STOP_RUN_TOOL_NAME)
         if here is None:
             return refusal
-        wanted = _named(run_id)
+        wanted, unknown = self._run_named(run_id, here)
+        if unknown:
+            return unknown
         if not self._lane.can_stop(wanted, here):
             return self._lane.nothing_to_stop()  # nothing is sent and nothing is asked
         action = gate.describe(STOP_RUN_TOOL_NAME, "", wanted)
@@ -228,13 +251,16 @@ class _RunTools:
         if here is None:
             return refusal
         text = message if isinstance(message, str) else ""
+        wanted, unknown = self._run_named(run_id, here)
+        if unknown:
+            return unknown
 
         def confirm(target: str) -> str:
-            named = target if _named(run_id) else None
+            named = target if wanted else None
             action = gate.describe(STEER_RUN_TOOL_NAME, text, named)
             return self._confirm(here, STEER_RUN_TOOL_NAME, action)
 
-        return self._words.steer(here, _named(run_id), message, confirm=confirm)
+        return self._words.steer(here, wanted, message, confirm=confirm)
 
     def answer_run(
         self,
@@ -255,6 +281,21 @@ class _RunTools:
         named = [_named(v) for v in (run_id, question_id)]
         parts = {"answer": answer, "choices": choices, DECISION_PARAM: decision}
         return self._words.answer(here, *named, confirm=confirm, **parts)
+
+
+def unknown_run(run_ids: list[str], *, waiting: bool = False) -> str:
+    """The refusal for a run id that names no run (or more than one): the ids to use.
+    *waiting*: the ids are the runs whose question waits in this conversation."""
+    listed = " ".join(naming.run_token(r) for r in run_ids) or "none"
+    which = (
+        "The run waiting for an answer in this conversation is"
+        if waiting
+        else "The unfinished runs in this conversation are"
+    )
+    return (
+        f"{REFUSE_UNKNOWN_RUN}: that run id is not known. {which}: {listed}. Nothing was "
+        "sent. Call again with one of these ids exactly, or ask the user which run they mean."
+    )
 
 
 def _named(value: object) -> Optional[str]:

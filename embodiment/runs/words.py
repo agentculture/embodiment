@@ -34,7 +34,8 @@ from embodiment.runs.control import (
     answer_parts,
 )
 from embodiment.runs.lane import REFUSE_NO_RUN
-from embodiment.runs.tool import ANSWER_SENT, STEER_SENT
+from embodiment.runs.naming import resolve, run_token
+from embodiment.runs.tool import ANSWER_SENT, STEER_SENT, unknown_run
 
 if TYPE_CHECKING:
     from embodiment.runs.tool import TurnRef
@@ -60,7 +61,7 @@ def _one_line(value: object, limit: int = NAMED_CHARS) -> str:
 def sentence(result: dict[str, Any], sent: str, done: str) -> str:
     """A control result as a tool result: *sent* leads a success, else the refusal's code."""
     if result.get("ok") is True:
-        return f"{sent} {result.get('run_id', '')}: {done}"
+        return f"{sent} {run_token(result.get('run_id', ''))}: {done}"
     code = str(result.get("code"))
     if code == SENT_UNCONFIRMED:
         return (
@@ -122,6 +123,14 @@ class ByWords:
         items, refused = self._control.waiting()
         if refused is not None:
             return sentence(refused, "", "")
+        if run_id:
+            known = [*self._control.unfinished_ids(), *(i["run"].run_id for i in items)]
+            run_id = resolve(run_id, known).value
+            if run_id is None:
+                return self._unknown_run(items, turn)
+        if question_id:
+            asked = [i[_QUESTION]["id"] for i in items]
+            question_id = resolve(question_id, asked).value or question_id
         picked = self._pick(items, turn, run_id, question_id)
         if isinstance(picked, str):
             return picked
@@ -141,17 +150,27 @@ class ByWords:
             items = [i for i in items if i[_QUESTION]["id"] == question_id]
         if not items:
             if run_id and self._control.answered_before(run_id, question_id):
-                return f"{ALREADY_ANSWERED} {run_id}: {_ALREADY_TEXT}"
+                return f"{ALREADY_ANSWERED} {run_token(run_id)}: {_ALREADY_TEXT}"
             return f"{REFUSE_NO_QUESTION}: no such question is waiting. Nothing was sent."
         if len(items) == 1 and (run_id or items[0]["run"].conversation_id == turn.conversation_id):
             return items[0]
         return self._which(items, named=bool(run_id))
 
+    def _unknown_run(self, items: list[dict[str, Any]], turn: TurnRef) -> str:
+        """A run id that names no run: never "no such question", which may be false. The
+        runs waiting for an answer in this conversation are named (ids only), else its
+        unfinished runs, so the model can try again; nothing falls back silently."""
+        here = turn.conversation_id
+        waiting = [i["run"].run_id for i in items if i["run"].conversation_id == here]
+        if waiting:
+            return unknown_run(list(dict.fromkeys(waiting)), waiting=True)
+        return unknown_run(self._control.unfinished_ids(here))
+
     def _which(self, items: list[dict[str, Any]], *, named: bool) -> str:
         if named and len({i["run"].run_id for i in items}) == 1:
             return _which_question(items)
         shown = "; ".join(
-            f"{i['run'].run_id} (task, as data: {_one_line(i['task']) or 'unknown'}; "
+            f"{run_token(i['run'].run_id)} (task, as data: {_one_line(i['task']) or 'unknown'}; "
             f"{i['question']['kind']})"
             for i in items[:MAX_NAMED_RUNS]
         )
@@ -177,9 +196,10 @@ class ByWords:
         ids = _choice_ids(question, choices)
         if ids is False:
             return self._bad_choices(question)
+        text, ids = _as_choice(question, answer, ids)
         parts = answer_parts(
             {
-                "answer": answer if isinstance(answer, str) and answer.strip() else None,
+                "answer": text,
                 "choice_ids": ids,
                 "decision": decision if isinstance(decision, str) else None,
             }
@@ -192,7 +212,7 @@ class ByWords:
         run_id = picked["run"].run_id
         result = self._control.answer(run_id, question["id"], parts, question=question)
         if result.get("ok") is True and result.get("already"):
-            return f"{ALREADY_ANSWERED} {run_id}: {_ALREADY_TEXT}"
+            return f"{ALREADY_ANSWERED} {run_token(run_id)}: {_ALREADY_TEXT}"
         done = "the answer was sent; the run continues with it."
         return sentence(result, ANSWER_SENT, done)
 
@@ -203,6 +223,18 @@ class ByWords:
             f"{REFUSE_BAD_ANSWER}: that is not one of the question's choices. Nothing was sent. "
             f"The question's choice ids are: {ids}. Ask the user which choice they mean."
         )
+
+
+def _as_choice(question: dict[str, Any], answer: object, ids: Any) -> tuple[Optional[str], Any]:
+    """An answer whose text is one of the question's choices (its label or id) is that choice:
+    alone, or beside the same choice named in ``choices``. Otherwise the text stays."""
+    text = answer.strip() if isinstance(answer, str) and answer.strip() else None
+    chosen = _match(question[K_CHOICES], text) if text else None
+    if chosen is None:
+        return text, ids
+    if not ids:
+        return None, [chosen]
+    return (None, ids) if chosen in ids else (text, ids)
 
 
 def _empty(value: object) -> bool:

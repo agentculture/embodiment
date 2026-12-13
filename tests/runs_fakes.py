@@ -291,4 +291,13 @@ def start(lane: Any, conversation: str = "conv-1", task: str = "fix the tests") 
     """Submit one run from *conversation*; its id."""
     turn = TurnRef(conversation, "typed-1", "start a run")
     answer = lane.submit(task, REPO, HARNESS, turn)
-    return answer.split()[1].rstrip(":")
+    return run_id_of(answer)
+
+
+def run_id_of(result: str) -> str:
+    """The run id a tool result names, from its ``(run_id: <id>)`` token."""
+    import re
+
+    found = re.search(r"\(run_id: ([^)\s]+)\)", result)
+    assert found is not None, result
+    return found.group(1)

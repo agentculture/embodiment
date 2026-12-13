@@ -326,7 +326,7 @@ class TestCheapChecksFirst:
         result = rig.call(
             tool_module.STEER_RUN_TOOL_NAME, message="go", run_id="thor-gwen.run.9999"
         )
-        assert result.startswith(lane_module.REFUSE_NO_RUN)
+        assert result.startswith(tool_module.REFUSE_UNKNOWN_RUN)
         assert rig.requests == []
 
     def test_an_empty_answer_is_refused_before_the_decider(self, rig: Rig) -> None:

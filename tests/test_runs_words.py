@@ -97,7 +97,7 @@ class TestSteerByWords:
         run_id = rig.run()
         rig.words = "tell the run to use the other branch"
         result = rig.steer(message="use the other branch")
-        assert result.startswith(f"{tool_module.STEER_SENT} {run_id}")
+        assert result.startswith(f"{tool_module.STEER_SENT} (run_id: {run_id})")
         (sent,) = rig.core.steers
         assert sent["run_token"] == rig.core.tokens[run_id]
 
@@ -144,7 +144,7 @@ class TestAnswerByWords:
         run_id, question = self._wait(rig)
         rig.words = "teal"
         result = rig.answer(answer="teal")
-        assert result.startswith(f"{tool_module.ANSWER_SENT} {run_id}")
+        assert result.startswith(f"{tool_module.ANSWER_SENT} (run_id: {run_id})")
         (sent,) = rig.core.answers
         assert sent["question_id"] == question
         assert sent["answer"] == "teal"
@@ -166,7 +166,7 @@ class TestAnswerByWords:
         assert second in unnamed
         assert rig.core.answers == []
         named = rig.answer(answer="teal", run_id=second)
-        assert named.startswith(f"{tool_module.ANSWER_SENT} {second}")
+        assert named.startswith(f"{tool_module.ANSWER_SENT} (run_id: {second})")
         assert [a["run_id"] for a in rig.core.answers] == [second]
 
     def test_two_questions_never_show_their_text_when_naming_the_runs(self, rig: Rig) -> None:

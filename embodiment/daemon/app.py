@@ -245,6 +245,7 @@ from embodiment.realtime import wire
 from embodiment.realtime.client import RealtimeConfig, RealtimeEars
 from embodiment.runs import control as runs_control_module
 from embodiment.runs import lane as runs_lane_module
+from embodiment.runs import replies as runs_replies
 from embodiment.runs import tool as runs_tool_module
 from embodiment.runs import words as runs_words_module
 from embodiment.runs.book import RUNS_NAME
@@ -6327,7 +6328,14 @@ class DaemonApp:
             return silent  # a daemon-started turn is offered stay_silent only (c73)
         base = self._turn_tool_prompt_base(collector, persona)
         mesh = self._mesh_prompt_line(persona)
-        return "\n".join(line for line in (base, mesh, silent) if line)
+        runs = runs_replies.prompt_line(
+            self._runs,
+            self._arrivals,
+            self._run_control,
+            self._runs_turn(),
+            tool_prompt_language(persona if persona is not None else builtin_persona()),
+        )
+        return "\n".join(line for line in (base, mesh, runs, silent) if line)
 
     def _turn_tool_prompt_base(
         self, collector: Optional[Any], persona: Optional[Persona] = None
@@ -8268,6 +8276,9 @@ class DaemonApp:
         nothing: a confirmation spoken after it would defeat the choice, so none is.
         """
         after = self._tool_counts()
+        honest = None if silent else runs_replies.honest_after(self._runs, before, after, language)
+        if honest is not None:  # a refused run tool: never the model's own claim (D5 live test)
+            return honest
         if silent or after[0] == before[0] or _says_something(spoken, language):
             return spoken
         confirmations = TOOL_CONFIRMATION_EN if language == "en" else TOOL_CONFIRMATION

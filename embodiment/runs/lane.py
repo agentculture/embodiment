@@ -65,6 +65,7 @@ from embodiment.runs.follow import (  # noqa: F401  # re-exported: the lane's co
     code_of,
 )
 from embodiment.runs.gate import RunGate
+from embodiment.runs.naming import run_token
 from embodiment.runs.tool import TurnRef
 
 #: How long the submit and the stop calls to the core may take (c56, h43, obligation o2).
@@ -109,6 +110,8 @@ DEGRADED_CORE_DOWN = "runs-lane-core-unavailable"
 DEGRADED_RESEND_REFUSED = "runs-resend-refused"
 DEGRADED_LANE_FAULT = "runs-lane-fault"
 DEGRADED_CALL_FAULT = "runs-call-fault"
+#: A run tool call that was refused (the tool and the code only).
+DEGRADED_TOOL_REFUSED = "runs-tool-refused"
 
 #: Bus kinds (``embodiment.bus``, both local only).
 RUN_EVENT, ARRIVAL_EVENT = "run", "arrival"
@@ -211,6 +214,10 @@ class RunsLane:
         self._last_error: Optional[str] = None
         self._last_submit_s: Optional[float] = None
         self._tool_calls = self._tool_started = self._tool_sent = 0
+        #: Refused run tool calls by code (every refusal, wherever it was made).
+        self._tool_refusals: dict[str, int] = {}
+        #: The last run tool outcome on each thread: a refusal's code, or ``None``.
+        self._here = threading.local()
         self.bind()
         #: The run-control gate (a decision model); without one every call fails closed.
         self.gate = gate if gate is not None else RunGate(None)
@@ -256,6 +263,7 @@ class RunsLane:
             return self._counts[name]
 
     def _record(self, code: str, reason: str) -> None:
+        self._here.recorded = True  # a refused tool call already has its line
         self._record_hook(code, reason, once=False)
 
     def refused(self, code: str) -> str:
@@ -415,8 +423,8 @@ class RunsLane:
         if pending.outcome == KEPT:
             self._count("submits")
             return (
-                f"{STARTED} {pending.run_id}: the run is queued on {harness}. Tell the user in "
-                "one short sentence what you started; its result will arrive later."
+                f"{STARTED} {run_token(pending.run_id)}: the run is queued on {harness}. Tell "
+                "the user in one short sentence what you started; its result will arrive later."
             )
         if pending.outcome == UNCONFIRMED:
             self._count(SUBMIT_REFUSALS, REFUSE_UNCONFIRMED)
@@ -491,7 +499,10 @@ class RunsLane:
             return f"{REFUSE_CORE} ({code}): the run was not stopped. Say so briefly."
         self._count(CANCELS)
         self._log("runs-cancel", run_id=run.run_id)
-        return f"{CANCEL_SENT} {run.run_id}: the run is being stopped. Say so in one sentence."
+        return (
+            f"{CANCEL_SENT} {run_token(run.run_id)}: the run is being stopped. Say so in one "
+            "sentence."
+        )
 
     def _cancel_pending(self, run_id: Optional[str], turn: TurnRef) -> str:
         key = self._pending_key(turn) if run_id is None else None
@@ -528,12 +539,32 @@ class RunsLane:
         """Publish a bus event through the daemon's hook (local-only kinds)."""
         self._publish(kind, data)
 
-    def note_tool(self, started: bool, sent: bool) -> None:
-        """A run tool was called in a turn: counted, and whether it started or sent."""
+    def note_tool(self, started: bool, sent: bool, refused: Optional[str] = None) -> None:
+        """A run tool was called in a turn: counted, whether it started or sent, and the
+        code of a refusal: counted by code and recorded as one line with the tool's name
+        and the code only (:meth:`note_refusal`)."""
         with self._lock:
             self._tool_calls += 1
             self._tool_started += int(started)
             self._tool_sent += int(sent)
+        self._here.last = refused
+
+    def begin_tool(self) -> None:
+        """A run tool call starts on this thread: nothing recorded for it yet."""
+        self._here.recorded = False
+
+    def note_refusal(self, tool: str, code: str) -> None:
+        """One refused run tool call: counted by code; and one ledger line with the tool and
+        the code only, unless its own path (the gate, the guard, the submit) already
+        recorded one for this call: one line per refused call, never two."""
+        with self._lock:
+            self._tool_refusals[code] = self._tool_refusals.get(code, 0) + 1
+        if not getattr(self._here, "recorded", False):
+            self._record(DEGRADED_TOOL_REFUSED, f"{tool}: {code}")
+
+    def last_tool_code(self) -> Optional[str]:
+        """The code of this thread's last run tool call when it was refused, else ``None``."""
+        return getattr(self._here, "last", None)
 
     def tool_counts(self) -> tuple[int, int, int]:
         """Run tool calls, the runs they started, the stops, steers and answers they sent."""
@@ -728,6 +759,7 @@ class RunsLane:
                 "last_submit_s": self._last_submit_s,
                 "submit_deadline_s": self._submit_deadline,
                 "unseen_arrivals": self.arrivals.unseen_count(),
+                "tool_refusals": dict(self._tool_refusals),
                 "gate": self.gate.status(),
             }
 

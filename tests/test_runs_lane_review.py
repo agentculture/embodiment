@@ -25,7 +25,7 @@ from embodiment.runs.client import BadAnswer, CoreRefused, CoreUnavailable
 from embodiment.runs.config import RunsConfig
 from embodiment.runs.tool import TurnRef
 from tests import runs_fakes
-from tests.runs_fakes import AGENT, HARNESS, REPO, FakeCore, Hooks
+from tests.runs_fakes import AGENT, HARNESS, REPO, FakeCore, Hooks, run_id_of
 
 CONV = "conv-1"
 TURN = TurnRef(CONV, "voice-1", "start a run to fix the tests")
@@ -58,7 +58,7 @@ def make(tmp_path: Path, core: FakeCore, **kwargs: Any) -> tuple[lane_module.Run
 def start(lane: lane_module.RunsLane) -> str:
     answer = lane.submit(TASK, REPO, HARNESS, TURN)
     assert answer.startswith(lane_module.STARTED)
-    return answer.split()[1].rstrip(":")
+    return run_id_of(answer)
 
 
 def malformed_pages(core: FakeCore) -> None:

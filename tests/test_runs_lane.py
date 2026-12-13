@@ -60,7 +60,7 @@ class TestSubmit:
         lane, hooks = make(tmp_path, core)
         answer = lane.submit(TASK, REPO, HARNESS, TURN)
         (run_id,) = core.runs
-        assert answer.startswith(f"{lane_module.STARTED} {run_id}:")
+        assert answer.startswith(f"{lane_module.STARTED} (run_id: {run_id}):")
         assert answer.count(". ") <= 1  # one sentence to say, beside the id
         assert hooks.codes() == []
         assert lane.book.get(run_id).state == book_module.ACTIVE
@@ -417,7 +417,7 @@ class TestCancel:
         lane, _ = make(tmp_path, core)
         run_id = submitted(lane, core)
         answer = lane.cancel(None, TURN)
-        assert answer.startswith(f"{lane_module.CANCEL_SENT} {run_id}")
+        assert answer.startswith(f"{lane_module.CANCEL_SENT} (run_id: {run_id})")
         (sent,) = core.cancels
         assert sent["run_token"] == core.tokens[run_id]
         assert "without_token" not in sent

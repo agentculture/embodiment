@@ -328,6 +328,14 @@ class RunControl:
             return None, "", refusal(REFUSE_NO_TOKEN, 409)
         return run, token, None
 
+    def unfinished_ids(self, conversation_id: Optional[str] = None) -> list[str]:
+        """The ids of the unfinished runs (of one conversation, when named), oldest first."""
+        return [
+            r.run_id
+            for r in self._book.unfinished()
+            if r.run_id and conversation_id in (None, r.conversation_id)
+        ]
+
     def latest_unfinished(self, conversation_id: str) -> Optional[str]:
         """The id of the latest unfinished run asked from *conversation_id*, if any."""
         mine = [r for r in self._book.unfinished() if r.conversation_id == conversation_id]
