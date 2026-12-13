@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBlocks, parseInline } from "./markdown";
+import { inlineDir, listDir, parseBlocks, parseInline, textDir } from "./markdown";
 
 describe("parseInline", () => {
   it("parses bold, italic, code and plain text", () => {
@@ -75,5 +75,27 @@ describe("parseBlocks", () => {
   });
   it("does not treat **bold** at line start as a list", () => {
     expect(parseBlocks("**Hi** there")[0].type).toBe("p");
+  });
+});
+
+describe("direction of a run of text", () => {
+  it("takes the first strong character, left to right when there is none", () => {
+    expect(textDir("שלום world")).toBe("rtl");
+    expect(textDir("hello שלום")).toBe("ltr");
+    expect(textDir("123 - שלום")).toBe("rtl");
+    expect(textDir("123 ...")).toBe("ltr");
+    expect(textDir("مرحبا")).toBe("rtl");
+  });
+  it("gives a list the direction of its content, nested items included", () => {
+    const [he] = parseBlocks("- 1\n- שלום\n  - אחד");
+    const [en] = parseBlocks("- one\n- שלום");
+    const [num] = parseBlocks("1. שלום\n2. בסדר");
+    expect(he.type === "list" && listDir(he)).toBe("rtl");
+    expect(en.type === "list" && listDir(en)).toBe("ltr");
+    expect(num.type === "list" && listDir(num)).toBe("rtl");
+  });
+  it("reads through bold, italic and code", () => {
+    expect(inlineDir(parseInline("**שלום** now"))).toBe("rtl");
+    expect(inlineDir(parseInline("`x` שלום"))).toBe("ltr");
   });
 });

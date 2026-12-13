@@ -374,7 +374,7 @@ label.icon-btn { cursor: pointer; }
 .suggestion:hover { border-color: var(--cobalt); color: var(--cobalt); }
 
 .thread { list-style: none; margin-block: 0; padding-block: 0.5rem 1rem; flex: 1; }
-.turn { padding-block: 0.25rem; }
+.turn { padding-block: 0.25rem; text-align: start; } /* WebKit gives an li match-parent, which froze left for every reply inside */
 .turn--q { display: flex; justify-content: flex-end; padding-block-start: 1.5rem; }
 .question {
   margin: 0; max-inline-size: 85%;
@@ -393,7 +393,7 @@ label.icon-btn { cursor: pointer; }
 .answer__p { margin-block: 0 0.75em; }
 .answer__list { margin-block: 0 0.75em; padding-inline-start: 1.5em; }
 .answer__list .answer__list { margin-block: 0.25em 0; }
-.answer__list li { margin-block: 0.25em; }
+.answer__list li { margin-block: 0.25em; text-align: start; }
 .answer__h { margin-block: 0.75em 0.4em; font-weight: 700; line-height: 1.35; }
 .answer__h--1 { font-size: var(--step-2); }
 .answer__h--2 { font-size: var(--step-1); }

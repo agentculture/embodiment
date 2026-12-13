@@ -22,7 +22,7 @@ import { addPending, loadPending, removePending, type PendingChat } from "../api
 import { liveReasoning, type LiveMap, type LiveView } from "../api/liveText";
 import type { ConversationSettings } from "../api/models";
 import { stripCitations, splitCitations } from "../api/citations";
-import { parseBlocks, type Inline, type ListBlock } from "./markdown";
+import { inlineDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
 import { kindInfo } from "../api/kinds";
 import { AudioControls, SpeakButton, type ClipReply } from "./AudioControls";
 import { deviceKind } from "./ReadAloud";
@@ -368,9 +368,9 @@ function Inlines({ nodes, ctx }: { nodes: Inline[]; ctx: AnswerCtx }) {
 function MdList({ list, ctx }: { list: ListBlock; ctx: AnswerCtx }) {
   const Tag = list.ordered ? "ol" : "ul";
   return (
-    <Tag className="answer__list">
+    <Tag className="answer__list" dir={listDir(list)}>
       {list.items.map((it, i) => (
-        <li key={i} dir="auto">
+        <li key={i} dir={inlineDir(it.inline)}>
           <Inlines nodes={it.inline} ctx={ctx} />
           {it.children ? <MdList list={it.children} ctx={ctx} /> : null}
         </li>
@@ -405,12 +405,12 @@ function Answer({
             return <pre key={i} className="answer__pre" dir="auto"><code>{b.text}</code></pre>;
           case "h":
             return (
-              <div key={i} role="heading" aria-level={b.level + 2} className={`answer__h answer__h--${b.level}`} dir="auto">
+              <div key={i} role="heading" aria-level={b.level + 2} className={`answer__h answer__h--${b.level}`} dir={inlineDir(b.inline)}>
                 <Inlines nodes={b.inline} ctx={ctx} />
               </div>
             );
           default:
-            return <p key={i} className="answer__p" dir="auto"><Inlines nodes={b.inline} ctx={ctx} /></p>;
+            return <p key={i} className="answer__p" dir={inlineDir(b.inline)}><Inlines nodes={b.inline} ctx={ctx} /></p>;
         }
       })}
     </>
@@ -630,7 +630,7 @@ export function Chat({
           m.role === "user" ? (
             <li key={m.key} className="turn turn--q" data-role="user">
               <span className="sr-only">user: </span>
-              <p className="question" dir="auto">
+              <p className="question" dir={textDir(m.text)}>
                 {m.text}
               </p>
             </li>

@@ -24,7 +24,7 @@ describe("Chat", () => {
     const fetchFn = fetchOk({ reply: "שלום answer", sources: [REC, ISSUE] });
     const { container } = render(<Chat secret="k" clientOptions={{ fetchFn }} />);
     await send("what happened");
-    expect(await screen.findByText(/שלום answer/)).toHaveAttribute("dir", "auto");
+    expect(await screen.findByText(/שלום answer/)).toHaveAttribute("dir", "rtl");
     expect(fetchFn.mock.calls[0][0]).toBe("/api/chat");
     expect(screen.getByText(/Synthetic standup \| 2026-01-02 \| 01:05-01:20/)).toHaveAttribute("dir", "auto");
     expect(screen.getByText(/2026-02-03 \| Decision \| https:\/\/example.test\/issues\/1/)).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("Chat", () => {
     await send("remember x");
     await screen.findByText(/first/);
     rerender(<Chat replyEvents={[reply(1, 3, "old"), reply(2, 7, "I stored that")]} clientOptions={{ fetchFn }} />);
-    expect(await screen.findByText(/I stored that/)).toHaveAttribute("dir", "auto");
+    expect(await screen.findByText(/I stored that/)).toHaveAttribute("dir", "ltr");
     expect(screen.queryByText(/old/)).toBeNull();
   });
 
@@ -216,7 +216,7 @@ describe("Chat (pocketchat port: thread, citations, composer)", () => {
     const fetchFn = fetchOk({ reply: "r", sources: [] });
     const { container } = render(<Chat clientOptions={{ fetchFn }} />);
     await send("שלום <i>x</i>");
-    expect(await screen.findByText(/שלום <i>x<\/i>/)).toHaveAttribute("dir", "auto");
+    expect(await screen.findByText(/שלום <i>x<\/i>/)).toHaveAttribute("dir", "rtl");
     expect(container.querySelector("i")).toBeNull();
   });
 
@@ -373,7 +373,7 @@ describe("Chat: Markdown answers", () => {
     expect(container.querySelectorAll(".answer ul > li")).toHaveLength(2);
     expect(container.querySelectorAll(".answer ol > li")).toHaveLength(2);
     expect(container.querySelector(".answer h2, .answer h3, .answer .answer__h")).not.toBeNull();
-    for (const el of container.querySelectorAll(".answer li, .answer p, .answer .answer__h")) expect(el).toHaveAttribute("dir", "auto");
+    for (const el of container.querySelectorAll(".answer li, .answer p, .answer .answer__h")) expect(el).toHaveAttribute("dir", expect.stringMatching(/^(ltr|rtl)$/));
     // the citation inside a list item is still a working cite button
     expect(screen.getByRole("button", { name: /Open source 1: Standup/ })).toHaveTextContent("1");
   });
