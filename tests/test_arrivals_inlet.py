@@ -32,6 +32,8 @@ NOW = 1_800_000_000.0
 EXISTING = "conv-existing"
 SOURCE = "workflow-nightly"
 TEXT = "the nightly workflow finished"
+#: The store's key of the relayed event "e1", the id every send uses unless told.
+E1 = st.relay_key("e1")
 
 
 class Host:
@@ -119,22 +121,22 @@ class TestAccepted:
 
     def test_it_is_on_disk_when_the_answer_comes(self, rig: Rig) -> None:
         rig.send()
-        record = rig.on_disk().get("e1")
+        record = rig.on_disk().get(E1)
         assert record["text"] == TEXT
         assert record[SRC] == SOURCE
         assert record["origin"] == st.ORIGIN_RELAY
 
     def test_its_type_is_the_arrivals_kind(self, rig: Rig) -> None:
         rig.send(type="workflow.finished")
-        assert rig.store.get("e1")["kind"] == "workflow.finished"
+        assert rig.store.get(E1)["kind"] == "workflow.finished"
 
     def test_its_run_id_is_kept(self, rig: Rig) -> None:
         rig.send(run_id="run_9")
-        assert rig.store.get("e1")["run_id"] == "run_9"
+        assert rig.store.get(E1)["run_id"] == "run_9"
 
     def test_it_is_unseen_and_not_read(self, rig: Rig) -> None:
         rig.send()
-        record = rig.store.get("e1")
+        record = rig.store.get(E1)
         assert record["seen"] is False
         assert record["entered"] is False
 
@@ -142,7 +144,7 @@ class TestAccepted:
         rig.send()
         ((kind, data),) = rig.host.published
         assert kind == il.ARRIVAL_EVENT
-        assert data["id"] == "e1"
+        assert data["id"] == E1
         assert data["seen"] is False
         assert data[SRC] == SOURCE
         assert data[LEVEL] == st.NORMAL
@@ -165,7 +167,7 @@ class TestTheTextLimit:
     def test_a_text_at_the_limit_is_kept_whole(self, rig: Rig) -> None:
         text = "x" * st.MAX_TEXT_CHARS
         rig.send(text=text)
-        assert rig.store.get("e1")["text"] == text
+        assert rig.store.get(E1)["text"] == text
 
     def test_the_limit_is_more_than_the_old_two_thousand(self) -> None:
         assert st.MAX_TEXT_CHARS >= 4000
@@ -182,8 +184,8 @@ class TestDuplicates:
     def test_it_stores_nothing_more_and_keeps_the_first_text(self, rig: Rig) -> None:
         rig.send()
         rig.send(text="other words")
-        assert [a["arrival_id"] for a in rig.store.list()] == ["e1"]
-        assert rig.store.get("e1")["text"] == TEXT
+        assert [a["arrival_id"] for a in rig.store.list()] == [E1]
+        assert rig.store.get(E1)["text"] == TEXT
 
     def test_it_publishes_and_wakes_nothing_more(self, rig: Rig) -> None:
         rig.send()
@@ -220,16 +222,16 @@ class TestTheLevel:
     @pytest.mark.parametrize(LEVEL, [st.QUIET, st.NORMAL, st.URGENT])
     def test_a_known_level_is_kept(self, rig: Rig, level: str) -> None:
         rig.send(level=level)
-        assert rig.store.get("e1")[LEVEL] == level
+        assert rig.store.get(E1)[LEVEL] == level
 
     @pytest.mark.parametrize(LEVEL, ["warning", "loud", "URGENT-ish"])
     def test_an_unknown_level_becomes_normal(self, rig: Rig, level: str) -> None:
         rig.send(level=level)
-        assert rig.store.get("e1")[LEVEL] == st.NORMAL
+        assert rig.store.get(E1)[LEVEL] == st.NORMAL
 
     def test_an_absent_level_is_normal(self, rig: Rig) -> None:
         rig.send()
-        assert rig.store.get("e1")[LEVEL] == st.NORMAL
+        assert rig.store.get(E1)[LEVEL] == st.NORMAL
 
 
 # ── the event's time (c76, h59) ───────────────────────────────────────────────────────
@@ -238,35 +240,35 @@ class TestTheLevel:
 class TestTheTime:
     def test_an_epoch_number_is_the_events_own_time(self, rig: Rig) -> None:
         rig.send(time=NOW - 60)
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW - 60)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW - 60)
 
     def test_an_iso_string_with_zulu_is_read(self, rig: Rig) -> None:
         rig.send(time="2027-01-15T08:00:00Z")  # 1_800_000_000 is 2027-01-15T08:00:00Z
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_an_iso_string_with_an_offset_is_read(self, rig: Rig) -> None:
         rig.send(time="2027-01-15T10:00:00+02:00")
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_an_iso_string_without_a_zone_is_utc(self, rig: Rig) -> None:
         rig.send(time="2027-01-15T08:00:00")
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_a_number_in_a_string_is_epoch_seconds(self, rig: Rig) -> None:
         rig.send(time=str(int(NOW) - 30))
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW - 30)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW - 30)
 
     def test_no_time_means_now(self, rig: Rig) -> None:
         rig.send()
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_an_unparseable_time_means_now(self, rig: Rig) -> None:
         rig.send(time="last tuesday")
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_a_time_in_the_future_is_now(self, rig: Rig) -> None:
         rig.send(time=NOW + 86400)
-        assert rig.store.get("e1")["at"] == pytest.approx(NOW)
+        assert rig.store.get(E1)["at"] == pytest.approx(NOW)
 
     def test_an_absurd_epoch_does_not_raise(self, rig: Rig) -> None:
         assert rig.send(time=1e300)["ok"] is True
@@ -335,7 +337,7 @@ class TestTheCap:
         rig = Rig(tmp_path, total_cap=1, source_cap=1)
         rig.send()
         rig.send(id="e2")
-        assert [a["arrival_id"] for a in rig.store.list()] == ["e1"]
+        assert [a["arrival_id"] for a in rig.store.list()] == [E1]
         assert rig.inlet.status()[K_CAPPED] == 1
 
     def test_a_capped_event_starts_no_conversation_and_publishes_nothing(
@@ -432,7 +434,7 @@ class TestRefusals:
         host = Host(opens=False)
         rig = Rig(tmp_path, host=host)
         assert rig.send()[OUTCOME] == il.ACCEPTED
-        assert rig.store.get("e1") is not None
+        assert rig.store.get(E1) is not None
         assert host.recorded[0][0] == il.INLET_CONVERSATION_FAILED_CODE
 
 
@@ -443,30 +445,30 @@ class TestTheConversation:
     def test_an_event_that_names_none_starts_a_new_one(self, rig: Rig) -> None:
         rig.send()
         ((conversation, source, kind),) = rig.host.opened
-        assert rig.store.get("e1")[CONV_ID] == conversation
+        assert rig.store.get(E1)[CONV_ID] == conversation
         assert source == SOURCE
         assert kind == FINISHED
 
     def test_the_new_conversation_has_an_id_the_history_can_read(self, rig: Rig) -> None:
         rig.send()
-        conversation = rig.store.get("e1")[CONV_ID]
+        conversation = rig.store.get(E1)[CONV_ID]
         assert len(conversation) == 32  # the session id's own shape: 16 random bytes in hex
         assert set(conversation) <= set("0123456789abcdef")
 
     def test_two_events_that_name_none_start_two(self, rig: Rig) -> None:
         rig.send()
         rig.send(id="e2")
-        first, second = (rig.store.get(i)[CONV_ID] for i in ("e1", "e2"))
+        first, second = (rig.store.get(st.relay_key(i))[CONV_ID] for i in ("e1", "e2"))
         assert first != second
 
     def test_an_event_that_names_one_gwen_has_goes_there(self, rig: Rig) -> None:
         rig.send(conversation=EXISTING)
-        assert rig.store.get("e1")[CONV_ID] == EXISTING
+        assert rig.store.get(E1)[CONV_ID] == EXISTING
         assert rig.host.opened == []
 
     def test_an_event_that_names_one_gwen_lacks_starts_a_new_one(self, rig: Rig) -> None:
         rig.send(conversation="conv-nobody-has")
-        assert rig.store.get("e1")[CONV_ID] != "conv-nobody-has"
+        assert rig.store.get(E1)[CONV_ID] != "conv-nobody-has"
         assert len(rig.host.opened) == 1
 
     def test_the_arrival_is_on_disk_before_the_conversation_is_opened(self, tmp_path: Path) -> None:
@@ -476,7 +478,7 @@ class TestTheConversation:
         original = host.open_conversation
 
         def look(conversation_id: str, source: str, kind: str) -> bool:
-            seen.append(rig.on_disk().get("e1"))
+            seen.append(rig.on_disk().get(E1))
             return original(conversation_id, source, kind)
 
         host.open_conversation = look  # type: ignore[method-assign]

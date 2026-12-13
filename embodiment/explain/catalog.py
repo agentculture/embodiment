@@ -159,7 +159,9 @@ Both are in 0.26.0 (D5), and both are narrow.
   run Gwen started, which she reads from the core herself: dropped) and `capped` (more than 60
   events stored in 10 minutes, or 20 from one `source`: dropped; a repeated id or a dropped
   event does not use up the cap). Refusals: 400 `inlet-bad-event` (a body the store cannot
-  keep) and 503 `inlet-store-failed` (the file could not be saved: send it again), and 503
+  keep), 400 `inlet-reserved-source` (the `source` is `run`, the run reader's own, in any case:
+  a relay never speaks as a run Gwen started) and 503 `inlet-store-failed` (the file could not
+  be saved: send it again), and 503
   `inlet-store-unavailable` when no store is bound. `status()["inlet"]` counts `accepted`,
   `duplicate`, `refused`, `stale`, `capped` and `run_known` (in memory: zero at each start) and
   states the cap. `text` is kept whole up to 4000 characters (one number, shared by the route and

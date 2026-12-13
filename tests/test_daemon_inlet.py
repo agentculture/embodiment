@@ -36,6 +36,8 @@ OUTCOME = "outcome"
 CONV_ID = "conversation_id"
 MARK_WORDS = "mark the task done"
 K_REFUSED = "refused"
+#: The store's key of the relayed event "wf-1" that EVENT carries.
+WF_1 = st.relay_key("wf-1")
 EVENT = {
     "id": "wf-1",
     "source": "culture-rules://workflow",
@@ -67,7 +69,7 @@ class TestBound:
         w = base._world(harness, tmp_path)
         assert send(w) == {"ok": True, OUTCOME: il.ACCEPTED}
         fresh = st.ArrivalStore(tmp_path / "book" / st.ARRIVALS_NAME)
-        record = fresh.get("wf-1")
+        record = fresh.get(WF_1)
         assert record["origin"] == st.ORIGIN_RELAY
         assert record["text"] == EVENT["text"]
 
@@ -82,7 +84,7 @@ class TestBound:
         w.h.clear()
         send(w)
         (event,) = w.h.events("arrival")
-        assert event.data["id"] == "wf-1"
+        assert event.data["id"] == WF_1
         assert event.data["seen"] is False
         assert EVENT["text"] not in json.dumps(event.data)
 
@@ -168,7 +170,7 @@ class TestTheConversation:
         w = base._world(harness, tmp_path)
         live = w.live()
         send(w)
-        conversation = w.store.get("wf-1")[CONV_ID]
+        conversation = w.store.get(WF_1)[CONV_ID]
         listed = [c["id"] for c in conversations(w)]
         assert conversation in listed
         assert conversation != live
@@ -178,7 +180,7 @@ class TestTheConversation:
     ) -> None:
         w = base._world(harness, tmp_path)
         send(w, text=IMPERATIVE)
-        conversation = w.store.get("wf-1")[CONV_ID]
+        conversation = w.store.get(WF_1)[CONV_ID]
         (row,) = w.app._history().conversation(conversation)["turns"]
         assert row["role"] == "user"
         assert row["via"] == history.VIA_EVENT
@@ -192,7 +194,7 @@ class TestTheConversation:
         live = w.live()
         before = len(conversations(w))
         send(w, conversation=live)
-        assert w.store.get("wf-1")[CONV_ID] == live
+        assert w.store.get(WF_1)[CONV_ID] == live
         assert len(conversations(w)) == before
 
     def test_an_event_that_names_a_conversation_gwen_lacks_starts_a_new_one(
@@ -200,7 +202,7 @@ class TestTheConversation:
     ) -> None:
         w = base._world(harness, tmp_path)
         send(w, conversation="nobody-has-this")
-        assert w.store.get("wf-1")[CONV_ID] != "nobody-has-this"
+        assert w.store.get(WF_1)[CONV_ID] != "nobody-has-this"
 
     def test_a_dropped_event_starts_no_conversation(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(harness, tmp_path)
@@ -212,7 +214,7 @@ class TestTheConversation:
     ) -> None:
         w = base._world(harness, tmp_path)
         send(w)
-        conversation = w.store.get("wf-1")[CONV_ID]
+        conversation = w.store.get(WF_1)[CONV_ID]
         w.h.clear()
         assert w.tick() == at.REPLIED
         (reply,) = w.replies()
@@ -248,7 +250,7 @@ class TestTheConversation:
     ) -> None:
         w = base._world(harness, tmp_path)
         send(w)
-        conversation = w.store.get("wf-1")[CONV_ID]
+        conversation = w.store.get(WF_1)[CONV_ID]
         fresh = history.ConversationHistory(Path(w.app._state.dir) / "sessions")
         assert conversation in [c["id"] for c in fresh.conversations()["conversations"]]
 
@@ -320,7 +322,7 @@ class TestTheWriteGuardInTheTurnItStarts:
         w = base._world(harness, tmp_path)
         send(w, text=IMPERATIVE)
         assert w.tick() == at.REPLIED
-        assert w.store.get("wf-1")["entered"] is True
+        assert w.store.get(WF_1)["entered"] is True
 
 
 class TestTheOperatorsNextTurnWithAnEventFencedIn:
@@ -426,14 +428,14 @@ class TestObligationO1:
         status, body = wire.post(EVENT)
         assert status == 200
         assert body[OUTCOME] == il.ACCEPTED
-        assert wire.stored() == ["wf-1"]
+        assert wire.stored() == [WF_1]
 
     def test_the_same_id_again_answers_2xx_and_stores_nothing(self, wire: Wire) -> None:
         wire.post(EVENT)
         status, body = wire.post({**EVENT, "text": "a retry"})
         assert status == 200
         assert body[OUTCOME] == il.DUPLICATE
-        assert wire.stored() == ["wf-1"]
+        assert wire.stored() == [WF_1]
 
     def test_no_credential_is_401_and_stores_nothing(self, wire: Wire) -> None:
         status, body = wire.post(EVENT, credential=None)
@@ -482,7 +484,7 @@ class TestObligationO1:
         text = "x" * st.MAX_TEXT_CHARS
         status, _ = wire.post({**EVENT, "text": text})
         assert status == 200
-        assert wire.world.store.get("wf-1")["text"] == text
+        assert wire.world.store.get(WF_1)["text"] == text
 
     def test_the_route_and_the_control_agree_on_the_bad_event_code(self) -> None:
         assert s.INLET_BAD_EVENT_CODE == il.INLET_BAD_EVENT_CODE

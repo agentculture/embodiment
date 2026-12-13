@@ -50,7 +50,8 @@ DEGRADED_ARRIVAL = "runs-arrival-not-stored"
 DEGRADED_RUN_GONE = "runs-run-gone"
 DEGRADED_RUN_UNREADABLE = "runs-run-unreadable"
 
-RUN_SOURCE = "run"
+#: The run reader's source, which the inlet refuses from a relay (the store names it).
+RUN_SOURCE = arrivals_module.RUN_SOURCE
 BUS_FAILED = "failed"
 #: The event id of an end taken from the core's answer rather than from an event.
 TERMINAL_EVENT = "terminal"

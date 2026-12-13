@@ -150,7 +150,10 @@ arrival is on disk before the route answers: `accepted` (stored), `duplicate` (t
 nothing stored), `stale` (older than 24 h: dropped), `run-known` (about a run in Gwen's run book,
 which she reads herself: dropped), `capped` (more than 60 stored in 10 minutes, or 20 from one
 source: dropped); each answers 200 and is counted in `status()["inlet"]` with `refused` (400
-`inlet-bad-event`, 503 `inlet-store-failed` so the relay retries). A stored event wakes the arrival
+`inlet-bad-event`, 400 `inlet-reserved-source` for a `source` that is the run reader's own `run`,
+503 `inlet-store-failed` so the relay retries). A relayed event is kept under its own key,
+`relay:<id>`, so no relayed id can take the arrival of a run Gwen started (`arrivals.json`
+format 2; a format 1 file is migrated when read). A stored event wakes the arrival
 worker. An event that names a conversation Gwen has goes there; any other starts a new
 conversation whose first row is the daemon's own note with `via: "event"` (no operator words);
 the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the operator's next
@@ -563,8 +566,8 @@ embodiment/
                         projection with a last-ditch redact, control API under a deadline
   http/run_routes.py    /api/runs (list, show, steer, stop, answer) and /api/arrivals, guarded;
                         no response holds a token
-  arrivals/store.py     arrivals.json (0600): deduplicated by id; relayed events dropped by age
-                        or a known run; the run reader's own never dropped for age; `seen`
+  arrivals/store.py     arrivals.json (0600, format 2): deduplicated by id, a relayed event
+                        under `relay:<id>`; relayed events dropped by age or a known run; the run reader's own never dropped for age; `seen`
                         (the operator's) and `entered` (read by a completion) kept apart
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
                         operator words, one conversation's arrivals in the one fence,

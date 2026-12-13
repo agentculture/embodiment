@@ -49,6 +49,9 @@ OUTCOMES = (ACCEPTED, DUPLICATE, STALE, CAPPED, RUN_KNOWN)
 INLET_BAD_EVENT_CODE = "inlet-bad-event"
 INLET_STORE_FAILED_CODE = "inlet-store-failed"
 INLET_UNBOUND_CODE = "inlet-store-unavailable"
+#: A relayed event whose source is the run reader's own (:data:`arrivals.RUN_SOURCE`, in
+#: any case and with any space around it): a relay must not speak as a run Gwen started.
+INLET_RESERVED_SOURCE_CODE = "inlet-reserved-source"
 #: A degradation (the ledger), not a refusal: the arrival is stored and shown, but its new
 #: conversation could not be opened, so a turn about it continues the live conversation.
 INLET_CONVERSATION_FAILED_CODE = "inlet-conversation-failed"
@@ -237,6 +240,10 @@ class EventInlet:
         """What became of one validated event; see the module docstring."""
         if self._store is None:
             return _refusal(INLET_UNBOUND_CODE, 503)
+        if str(event[_SOURCE]).strip().casefold() == arrivals.RUN_SOURCE:
+            with self._lock:
+                self._counts[_C_REFUSED] += 1
+            return _refusal(INLET_RESERVED_SOURCE_CODE, 400)
         with self._lock:
             result, stored, fresh = self._decide(self._store, event)
         if stored is not None:
@@ -250,7 +257,7 @@ class EventInlet:
         """(the answer, the arrival when stored, whether its conversation is a new one)."""
         source = str(event[_SOURCE])
         now, tick = self._wall(), self._monotonic()
-        known = store.get(event[_ID]) is not None
+        known = store.has_relayed(event[_ID])
         if not known and not self._window.allows(source, tick):
             self._counts[_C_CAPPED] += 1
             return _answer(CAPPED), None, False

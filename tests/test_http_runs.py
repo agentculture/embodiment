@@ -11,6 +11,7 @@ from typing import Any, Iterator, Optional
 
 import pytest
 
+from embodiment.arrivals.store import ORIGIN_RUN
 from embodiment.http import guard as g
 from embodiment.http import run_routes as rr
 from embodiment.http import server as s
@@ -338,7 +339,13 @@ class TestArrivals:
     def _arrive(self, rig: Rig, *names: str) -> None:
         for name in names:
             rig.lane.arrivals.add(
-                name, "urgent", "run", f"text {name}", 1_799_999_999.0, kind="question"
+                name,
+                "urgent",
+                "run",
+                f"text {name}",
+                1_799_999_999.0,
+                kind="question",
+                origin=ORIGIN_RUN,
             )
 
     def test_the_page_catches_up_after_the_last_arrival_it_saw(self, rig: Rig) -> None:

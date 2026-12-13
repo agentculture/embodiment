@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from embodiment.arrivals.store import ORIGIN_RUN
 from embodiment.runs import control as control_module
 from embodiment.runs import lane as lane_module
 from embodiment.runs.client import CoreRefused
@@ -56,7 +57,7 @@ def world(tmp_path: Path) -> World:
 
 def _arrive(world: World, name: str, run_id: str | None = None) -> str:
     world.lane.arrivals.add(
-        name, "normal", "run", f"text of {name}", 1_799_999_999.0, run_id=run_id
+        name, "normal", "run", f"text of {name}", 1_799_999_999.0, run_id=run_id, origin=ORIGIN_RUN
     )
     return name
 

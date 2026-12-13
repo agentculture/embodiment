@@ -27,7 +27,13 @@ ARRIVALS_NAME = "arrivals.json"
 #: ``entered`` (D5 t17: the arrival entered a completion) was added within version 1: it
 #: is additive, a record without it reads as not entered, and a reader that does not know
 #: it keeps it, so no version change was needed.
-FORMAT_VERSION = 1
+#: Version 2 keys a relayed event apart from the run reader's arrivals (:func:`relay_key`):
+#: in version 1 both shared one key space, so a relay could take a run's arrival id. A
+#: version 1 file is migrated when it is read (its relayed arrivals move to their relay
+#: key) and written as version 2 with the next save; a release before 2 sets a version 2
+#: file aside, as the rule above says.
+FORMAT_VERSION = 2
+_MIGRATED_VERSION = 1
 
 QUIET, NORMAL, URGENT = "quiet", "normal", "urgent"
 LEVELS = (QUIET, NORMAL, URGENT)
@@ -35,6 +41,18 @@ LEVELS = (QUIET, NORMAL, URGENT)
 #: Where an arrival came from: an event a workflow relayed, or a run Gwen started.
 ORIGIN_RELAY, ORIGIN_RUN = "relay", "run"
 ORIGINS = (ORIGIN_RELAY, ORIGIN_RUN)
+#: The source the run reader stores its arrivals under; the inlet refuses it from a relay.
+RUN_SOURCE = "run"
+#: A relayed event's key in the store is its id behind this prefix. The run reader's keys
+#: begin ``run:`` and may never begin with this prefix, so no relayed id, whatever it holds,
+#: can equal an arrival of a run Gwen started.
+RELAY_KEY_PREFIX = "relay:"
+
+
+def relay_key(event_id: str) -> str:
+    """The store's key (and the arrival's id) of the relayed event *event_id*."""
+    return f"{RELAY_KEY_PREFIX}{event_id}"
+
 
 #: An event older than this is dropped and counted (publishing a store with history replays
 #: it from its first event, c-claim on the flood). The number is a choice of this module,
@@ -109,6 +127,25 @@ def _text(value: Any, limit: int) -> Optional[str]:
     return value[:limit] if isinstance(value, str) else None
 
 
+def _rekeyed(stored: dict[Any, Any]) -> dict[Any, Any]:
+    """A version 1 file's arrivals with each relayed one moved to its relay key."""
+    return {
+        (
+            relay_key(k)
+            if isinstance(k, str) and isinstance(v, dict) and v.get("origin") == ORIGIN_RELAY
+            else k
+        ): v
+        for k, v in stored.items()
+    }
+
+
+def _key(event_id: str, origin: str) -> Optional[str]:
+    """The store's key of an event; ``None`` for a run reader's id in the relay key space."""
+    if origin == ORIGIN_RELAY:
+        return relay_key(event_id)
+    return None if event_id.startswith(RELAY_KEY_PREFIX) else event_id
+
+
 class ArrivalStore:
     """Arrivals kept across restarts. Never raises."""
 
@@ -165,13 +202,16 @@ class ArrivalStore:
             self._set_aside()
             data = None
         if data is not None and (
-            not isinstance(data, dict) or data.get("version") != FORMAT_VERSION
+            not isinstance(data, dict)
+            or data.get("version") not in (FORMAT_VERSION, _MIGRATED_VERSION)
         ):
             self._set_aside()
             data = None
         data = data or {}
         stored = data.get("arrivals")
         stored = stored if isinstance(stored, dict) else {}
+        if data.get("version") == _MIGRATED_VERSION:
+            stored = _rekeyed(stored)
         self._arrivals = {
             k: {**v, "arrival_id": k, ENTERED: v.get(ENTERED) is True}
             for k, v in stored.items()
@@ -249,17 +289,20 @@ class ArrivalStore:
     ) -> AddResult:
         """Record an arrival; it is on disk when this returns :data:`STORED`.
 
-        ``at`` is the event's own time. A relayed event older than the age bound, or about
-        a run in the run book, is dropped and counted; an arrival from the run reader
-        itself (``origin`` run) is never dropped for its age or its run id. A repeated ``event_id``
-        is a :data:`DUPLICATE` and changes nothing but the count, which is kept in memory
-        only and reaches disk with the next save made for another reason: a relay that
-        retries must not rewrite the file each time, and the duplicate counter can lose its
-        last increments in a crash. A duplicate whose prune removed arrivals does save, so
-        what a crash can lose is only that count; a duplicate that prunes nothing writes
-        nothing. An ``event_id``, ``run_id`` or ``conversation_id`` longer
-        than :data:`MAX_FIELD_CHARS` is :data:`INVALID` (truncating would let two different
-        ids collide); only free text (``text``, ``source``, ``kind``) is capped."""
+        A relayed event (``origin`` relay) is kept under :func:`relay_key` of its id, the
+        run reader's under its id as given (which may not begin :data:`RELAY_KEY_PREFIX`):
+        the two never meet. ``at`` is the event's own time. A relayed event older than
+        the age bound, or about a run in the run book, is dropped and counted; an arrival
+        from the run reader itself (``origin`` run) is never dropped for its age or its run
+        id. A repeated ``event_id`` is a :data:`DUPLICATE` and changes nothing but the
+        count, which is kept in memory only and reaches disk with the next save made for
+        another reason: a relay that retries must not rewrite the file each time, and the
+        duplicate counter can lose its last increments in a crash. A duplicate whose prune
+        removed arrivals does save, so what a crash can lose is only that count; a
+        duplicate that prunes nothing writes nothing. An ``event_id``, ``run_id`` or
+        ``conversation_id`` longer than :data:`MAX_FIELD_CHARS` is :data:`INVALID`
+        (truncating would let two different ids collide); only free text (``text``,
+        ``source``, ``kind``) is capped."""
         fields = (event_id, source, conversation_id, run_id, kind)
         if (
             level not in LEVELS
@@ -273,11 +316,13 @@ class ArrivalStore:
             or any(len(f) > MAX_FIELD_CHARS for f in (event_id, run_id, conversation_id) if f)
         ):
             return AddResult(INVALID)
+        key = _key(event_id, origin)
+        if key is None:
+            return AddResult(INVALID)
         with self._lock:
             now = self._clock()
             arrivals = self._load()
             pruned = self._prune(arrivals, now)
-            key = event_id
             if key in arrivals:
                 self._counters["duplicates"] += 1  # memory only: see the docstring
                 if pruned:
@@ -365,9 +410,16 @@ class ArrivalStore:
 
     # -- reading -----------------------------------------------------------------------
     def get(self, arrival_id: str) -> Optional[dict[str, Any]]:
+        """The arrival under its id: a run reader's as it gave it, a relayed event's as
+        :func:`relay_key` of the relay's id."""
         with self._lock:
             rec = self._load().get(arrival_id)
             return dict(rec) if rec else None
+
+    def has_relayed(self, event_id: str) -> bool:
+        """Whether the relayed event *event_id* is known: a repeat of it is a duplicate."""
+        with self._lock:
+            return relay_key(event_id) in self._load()
 
     def list(
         self, since: Optional[float] = None, unseen_only: bool = False

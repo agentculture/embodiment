@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from embodiment import memory
 from embodiment.arrivals.store import ENTERED as _ENTERED
-from embodiment.arrivals.store import URGENT
+from embodiment.arrivals.store import ORIGIN_RELAY, ORIGIN_RUN, URGENT
 from embodiment.runs.naming import run_token
 
 #: The most arrivals one completion carries, oldest first; the rest wait their turn.
@@ -52,13 +52,19 @@ OTHER_CONVERSATION_LINE = "It belongs to another conversation ({conversation})."
 #: Before an urgent arrival shown again: it was read once and the operator has not seen it.
 STILL_WAITING_LINE = "Still waiting: the operator has not seen this yet."
 ARRIVAL_WRITER_PREFIX = "arrival-"
+#: Where an entry came from, said from the stored ``origin`` alone, never from a field a
+#: relay supplied (its source or type can claim anything). Any origin but the run reader's
+#: is read as relayed.
+ORIGIN_RUN_LINE = "From a run you started:"
+ORIGIN_RELAY_LINE = "Relayed by a workflow, not from a run you started; it says:"
+#: A relayed event's run id is the relay's claim, not a run of Gwen's.
+RELAYED_RUN_LINE = "It names {token}."
 #: The id every fenced arrival is shown with.
 ARRIVAL_ENTRY_ID = "arrival"
 
 #: The arrivals store's field names this module reads.
 ARRIVAL_ID, CONVERSATION_ID = "arrival_id", "conversation_id"
 _SEEN, _GONE = "seen", "gone"
-_LABEL_CHARS = frozenset(memory.HEADER_LABEL_CHARSET)
 
 
 def fresh(arrival: dict[str, Any], now: float) -> bool:
@@ -81,17 +87,19 @@ def _iso(at: Any) -> str:
         return "unknown"
 
 
-def _label(value: Any) -> str:
-    text = str(value or "")
-    return "".join(c if c in _LABEL_CHARS else "-" for c in text) or "arrival"
-
-
 def _fenced_record(arrival: dict[str, Any], conversation: str, waiting: bool) -> dict[str, Any]:
     run = arrival.get("run_id")
+    own_run = arrival.get("origin") == ORIGIN_RUN
     head = f"{arrival.get('kind') or 'event'} ({arrival.get('level')}) from {arrival.get('source')}"
     parts = [STILL_WAITING_LINE] if waiting else []
-    # The run's id as one labelled token the model can copy (live test, 2026-12-13).
-    parts.append(f"{head}, {run_token(run)}." if run else f"{head}.")
+    parts.append(ORIGIN_RUN_LINE if own_run else ORIGIN_RELAY_LINE)
+    if own_run and run:
+        # The run's id as one labelled token the model can copy (live test, 2026-12-13).
+        parts.append(f"{head}, {run_token(run)}.")
+    else:
+        parts.append(f"{head}.")
+        if run:
+            parts.append(RELAYED_RUN_LINE.format(token=run_token(run)))
     own = arrival.get(CONVERSATION_ID)
     if own and own != conversation:
         parts.append(OTHER_CONVERSATION_LINE.format(conversation=own))
@@ -101,7 +109,7 @@ def _fenced_record(arrival: dict[str, Any], conversation: str, waiting: bool) ->
         # Never the arrival's own id (``run:<run id>:<cursor>``): the model turned it into a
         # run id once. The entry's number in the fence tells the entries apart.
         "id": ARRIVAL_ENTRY_ID,
-        "added_by": f"{ARRIVAL_WRITER_PREFIX}{_label(arrival.get('source'))}",
+        "added_by": f"{ARRIVAL_WRITER_PREFIX}{ORIGIN_RUN if own_run else ORIGIN_RELAY}",
         "created": _iso(arrival.get("at")),
         "text": " ".join(parts),
     }

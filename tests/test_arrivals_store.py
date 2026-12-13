@@ -8,6 +8,8 @@ DAY = 24 * 3600.0
 START = 10_000_000.0
 RELAY_SOURCE = "relay"
 RUN_ID = "run-1"
+#: The store's key of the relayed event "e1" (the helper below relays by default).
+E1 = st.relay_key("e1")
 
 
 class Clock:
@@ -41,13 +43,13 @@ def test_written_to_disk_before_ack_0600_with_version(tmp_path):
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     on_disk = json.loads(path.read_text())
     assert on_disk["version"] == st.FORMAT_VERSION
-    assert "e1" in on_disk["arrivals"]
+    assert E1 in on_disk["arrivals"]
 
 
 def test_keeps_level_source_conversation_seen_and_time_across_restart(tmp_path):
     clock = Clock()
     add(make(tmp_path, clock), level=st.URGENT, conversation_id="c1", at=START - 5)
-    got = make(tmp_path, clock).get("e1")
+    got = make(tmp_path, clock).get(E1)
     assert got["level"] == st.URGENT
     assert got["source"] == RELAY_SOURCE
     assert got["conversation_id"] == "c1"
@@ -59,10 +61,10 @@ def test_keeps_level_source_conversation_seen_and_time_across_restart(tmp_path):
 def test_seen_state_survives_restart(tmp_path):
     s = make(tmp_path)
     add(s)
-    assert s.mark_seen(["e1", "nope"]) == 1
-    assert s.mark_seen(["e1"]) == 0
+    assert s.mark_seen([E1, "nope"]) == 1
+    assert s.mark_seen([E1]) == 0
     again = make(tmp_path)
-    assert again.get("e1")["seen"] is True
+    assert again.get(E1)["seen"] is True
     assert again.unseen_count() == 0
 
 
@@ -73,7 +75,7 @@ def test_duplicate_event_id_is_kept_once_and_counted(tmp_path):
     assert res.status == st.DUPLICATE
     assert res.ok
     assert len(s.list()) == 1
-    assert s.get("e1")["text"] == "hello"
+    assert s.get(E1)["text"] == "hello"
     assert s.status()["duplicates"] == 1
 
 
@@ -113,7 +115,7 @@ def test_arrival_past_its_bound_is_pruned_and_counted(tmp_path):
     add(s)
     clock.t += st.MAX_ARRIVAL_AGE_S + 1
     assert s.list() == []
-    assert make(tmp_path, clock).get("e1") is None
+    assert make(tmp_path, clock).get(E1) is None
     assert s.status()["pruned"] == 1
 
 
@@ -140,7 +142,7 @@ def test_count_cap_prunes_the_oldest(tmp_path):
     for n in range(3):
         add(s, event_id=f"e{n}", at=clock.t)
         clock.t += 1
-    assert [a["arrival_id"] for a in s.list()] == ["e1", "e2"]
+    assert [a["arrival_id"] for a in s.list()] == [st.relay_key("e1"), st.relay_key("e2")]
 
 
 def test_run_past_the_core_retention_is_shown_as_gone_not_failed(tmp_path):
@@ -168,9 +170,9 @@ def test_list_since_and_unseen_only(tmp_path):
     add(s, event_id="a", at=clock.t)
     clock.t += 10
     add(s, event_id="b", at=clock.t)
-    s.mark_seen(["a"])
-    assert [a["arrival_id"] for a in s.list(since=START)] == ["b"]
-    assert [a["arrival_id"] for a in s.list(unseen_only=True)] == ["b"]
+    s.mark_seen([st.relay_key("a")])
+    assert [a["arrival_id"] for a in s.list(since=START)] == [st.relay_key("b")]
+    assert [a["arrival_id"] for a in s.list(unseen_only=True)] == [st.relay_key("b")]
     assert s.status()["unseen"] == 1
 
 
@@ -188,7 +190,7 @@ def test_invalid_input_is_refused(tmp_path):
 def test_text_is_bounded(tmp_path):
     s = make(tmp_path)
     add(s, text="x" * (st.MAX_TEXT_CHARS + 50))
-    assert len(s.get("e1")["text"]) == st.MAX_TEXT_CHARS
+    assert len(s.get(E1)["text"]) == st.MAX_TEXT_CHARS
 
 
 def test_corrupt_file_is_set_aside_and_start_empty(tmp_path):
@@ -265,7 +267,7 @@ def test_a_duplicate_that_prunes_something_saves_once(tmp_path, monkeypatch):
     writes = _write_count(s, monkeypatch)
     assert add(s, event_id="e2", at=clock.t).status == st.DUPLICATE
     assert writes == [1]
-    assert make(tmp_path, clock).get("old") is None
+    assert make(tmp_path, clock).get(st.relay_key("old")) is None
 
 
 def test_the_duplicate_count_reaches_disk_with_the_next_save(tmp_path):
@@ -301,7 +303,7 @@ def test_an_overlong_event_id_is_refused_not_truncated(tmp_path):
     assert add(s, event_id=prefix + "a").status == st.INVALID
     assert add(s, event_id=prefix + "b").status == st.INVALID
     assert add(s, event_id=prefix).status == st.STORED
-    assert [a["arrival_id"] for a in s.list()] == [prefix]
+    assert [a["arrival_id"] for a in s.list()] == [st.relay_key(prefix)]
 
 
 def test_overlong_run_or_conversation_ids_are_refused(tmp_path):
@@ -332,8 +334,8 @@ def test_mark_entered_survives_a_restart_and_leaves_seen_alone(tmp_path):
     clock = Clock()
     s = make(tmp_path, clock)
     add(s)
-    assert s.mark_entered(["e1", "unknown"]) == 1
-    got = make(tmp_path, clock).get("e1")
+    assert s.mark_entered([E1, "unknown"]) == 1
+    got = make(tmp_path, clock).get(E1)
     assert got["entered"] is True
     assert got["seen"] is False
 
@@ -341,10 +343,10 @@ def test_mark_entered_survives_a_restart_and_leaves_seen_alone(tmp_path):
 def test_mark_entered_twice_changes_nothing_the_second_time(tmp_path, monkeypatch):
     s = make(tmp_path)
     add(s)
-    s.mark_entered(["e1"])
+    s.mark_entered([E1])
     writes = []
     monkeypatch.setattr(s, "_save", lambda arrivals: writes.append(1) or True)
-    assert s.mark_entered(["e1"]) == 0
+    assert s.mark_entered([E1]) == 0
     assert writes == []
 
 
@@ -375,6 +377,6 @@ def test_a_note_that_is_not_a_boolean_reads_as_not_entered(tmp_path):
     add(make(tmp_path, clock))
     path = tmp_path / st.ARRIVALS_NAME
     body = json.loads(path.read_text())
-    body["arrivals"]["e1"]["entered"] = "yes"
+    body["arrivals"][E1]["entered"] = "yes"
     path.write_text(json.dumps(body))
-    assert make(tmp_path, clock).get("e1")["entered"] is False
+    assert make(tmp_path, clock).get(E1)["entered"] is False
