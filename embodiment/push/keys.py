@@ -36,6 +36,9 @@ class VapidKeys:
         self.ok = False
         #: True when this object made a new key although a file was there (set aside).
         self.regenerated = False
+        #: True when this object made a key (no usable file): subscriptions made against
+        #: an earlier key cannot be sent to (the push service answers 403).
+        self.made = False
         self.unreadable = 0
         self.save_failures = 0
         self._open()
@@ -72,7 +75,8 @@ class VapidKeys:
         if not write_versioned(self._path, FORMAT_VERSION, _KEY_FIELD, pem.decode("ascii")):
             self.save_failures += 1
             return False
-        return self._adopt(pem)
+        self.made = self._adopt(pem)
+        return self.made
 
     def _open(self) -> None:
         stored, moved = read_versioned(self._path, FORMAT_VERSION, _KEY_FIELD)

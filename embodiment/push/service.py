@@ -26,6 +26,8 @@ QUIET, NORMAL, URGENT = "quiet", "normal", "urgent"
 #: The Urgency header the push service sees, per level that sends at all.
 URGENCY = {NORMAL: "normal", URGENT: "high"}
 GONE = (404, 410)
+#: The push service refuses a subscription bound to another key: it is removed too.
+FORBIDDEN = 403
 MAX_COUNT = 9999
 
 SKIP_QUIET = "push-skipped-quiet"
@@ -80,8 +82,15 @@ class PushService:
         self.failed_total = 0
         self.removed_total = 0
         self.skipped_total = 0
-        if keys.regenerated:  # a new key cannot send to subscriptions made against the old
-            for sub in subscriptions.all():
+        self.removed_forbidden = 0
+        #: Times a new key replaced one that subscriptions were made against.
+        self.regenerations = 0
+        remaining = subscriptions.all()
+        # A new key cannot send to subscriptions made against the old one: a file set
+        # aside, or a key that had to be made while subscriptions remain (a missing file).
+        if remaining and (keys.regenerated or keys.made):
+            self.regenerations += 1
+            for sub in remaining:
                 subscriptions.remove(sub.endpoint)
 
     def __repr__(self) -> str:
@@ -116,6 +125,8 @@ class PushService:
         return NotifyResult(skipped=reason)
 
     def _refusal(self, level: Any, count: Any) -> Optional[str]:
+        if not isinstance(level, str):
+            return SKIP_LEVEL
         if level == QUIET:
             return SKIP_QUIET
         if level not in URGENCY:
@@ -127,7 +138,8 @@ class PushService:
         return SKIP_KEY if not self.keys.ok else None
 
     def notify(self, level: str, count: int) -> NotifyResult:
-        """Send ``{level, count}`` to every subscription; none for a quiet arrival."""
+        """Send ``{level, count}`` to every subscription; none for a quiet arrival. Total:
+        a bad input is a skip and a sender that raises is a counted failure."""
         reason = self._refusal(level, count)
         if reason:
             return self._skip(reason)
@@ -135,16 +147,24 @@ class PushService:
         if not subs:
             return self._skip(SKIP_NONE)
         payload = payload_for(level, min(count, MAX_COUNT))
-        sent = failed = removed = 0
-        for sub in subs:
-            status = self._sender(sub.info(), payload, self._subject, URGENCY[level])
-            if status is not None and 200 <= status < 300:
-                sent += 1
-            elif status in GONE and self.subscriptions.remove(sub.endpoint):
-                removed += 1
-            else:
-                failed += 1
+        outcomes = [self._send_one(sub, payload, URGENCY[level]) for sub in subs]
+        sent, failed, removed = (outcomes.count(word) for word in ("sent", "failed", "removed"))
         self.sent_total += sent
         self.failed_total += failed
         self.removed_total += removed
         return NotifyResult(sent=sent, failed=failed, removed=removed)
+
+    def _send_one(self, sub: Any, payload: str, urgency: str) -> str:
+        """``sent``, ``removed`` (gone, or bound to another key) or ``failed``."""
+        try:
+            status = self._sender(sub.info(), payload, self._subject, urgency)
+        except Exception:  # noqa: BLE001  # an injected sender's fault is a counted failure
+            return "failed"
+        if isinstance(status, int) and 200 <= status < 300:
+            return "sent"
+        if status in GONE or status == FORBIDDEN:
+            if not self.subscriptions.remove(sub.endpoint):
+                return "failed"
+            self.removed_forbidden += int(status == FORBIDDEN)
+            return "removed"
+        return "failed"

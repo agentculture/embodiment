@@ -19,8 +19,8 @@ from embodiment.push.service import PushService
 from embodiment.push.subscriptions import SubscriptionStore
 
 SUBJECT = "https://gwen.example.test"
-HOST = "push.example.test"
-ENDPOINT = f"https://{HOST}/send/"
+HOST = "fcm.googleapis.com"  # on the allow-list of push services (review S8)
+ENDPOINT = f"https://{HOST}/fcm/send/"
 
 
 def b64url(raw: bytes) -> str:

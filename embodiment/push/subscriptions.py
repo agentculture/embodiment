@@ -12,7 +12,6 @@ every view (a view has the host and a short id) and out of every refusal.
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import re
 import threading
 import time
@@ -72,28 +71,47 @@ class AddResult:
     subscription: Optional[Subscription] = None
 
 
-def _is_address(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return True
+#: The browser vendors' push services: an endpoint's host must be one of these, exactly or,
+#: where marked, as a subdomain. Checked on 2026-12-13; re-check when a browser changes.
+#: - Mozilla (Firefox): autopush's production endpoint, "https://updates.push.services.
+#:   mozilla.com/", as autopush.readthedocs.io lists it (read that day).
+#: - Google (Chrome, and Chromium browsers on FCM): fcm.googleapis.com, the host of the
+#:   endpoints Chrome hands out (/fcm/send/..., /wp/...). The FCM and web.dev pages read that
+#:   day do not name the host; it is taken from the endpoints themselves.
+#: - Apple (Safari): web.push.apple.com, the host of Safari's endpoints; Apple's page on web
+#:   push (developer.apple.com, "Sending web push notifications in web apps and browsers")
+#:   says to allow push.apple.com hosts, but it could not be read without a browser that day.
+#: - Microsoft (Edge on Windows): subdomains of notify.windows.com, the Windows Push
+#:   Notification Services hosts (wns2-<region>.notify.windows.com); from the WNS
+#:   documentation, not re-read that day.
+PUSH_HOSTS = (
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "web.push.apple.com",
+)
+#: Hosts whose subdomains (and only those) are push services.
+PUSH_HOST_SUFFIXES = ("notify.windows.com",)
+
+
+def _push_host(host: str) -> bool:
+    """One of the push services' hosts, exactly, or a subdomain of a listed suffix."""
+    return host in PUSH_HOSTS or any(host.endswith("." + suffix) for suffix in PUSH_HOST_SUFFIXES)
 
 
 def endpoint_refusal(endpoint: Any) -> Optional[str]:
-    """Why an endpoint is refused, or None. https only, a named host, no credentials."""
+    """Why an endpoint is refused, or None: https only, a push service's host (no trailing
+    dot), the default port, no credentials and no fragment."""
     if not isinstance(endpoint, str) or not 0 < len(endpoint) <= MAX_ENDPOINT_CHARS:
         return REFUSE_ENDPOINT
     try:
         parts = urlsplit(endpoint)
-        host = parts.hostname
-        _ = parts.port  # reading it validates the port
+        port = parts.port
     except ValueError:
         return REFUSE_ENDPOINT
-    named = bool(host) and "." in host and not _is_address(host)
-    if parts.scheme != "https" or not named or parts.username or parts.password or parts.fragment:
+    host = parts.hostname or ""
+    if parts.scheme != "https" or port is not None or "@" in parts.netloc or parts.fragment:
         return REFUSE_ENDPOINT
-    return None
+    return None if _push_host(host) else REFUSE_ENDPOINT
 
 
 def _key_ok(value: Any) -> bool:
