@@ -141,10 +141,13 @@ class World:
         store_dir = kw.pop("store_dir", tmp_path / "book")
         self.store = st.ArrivalStore(store_dir / st.ARRIVALS_NAME)
         lane = _runs_lane(tmp_path, self.core, self.store)
+        self.lane = lane
         config = AppConfig(poll_interval_s=0.01, proactive_turns=kw.pop("proactive", True))
+        extra = {"summarise": kw.pop("summarise")} if "summarise" in kw else {}
         self.h = harness(
             complete=script,
             config=config,
+            **extra,
             memory=_memory(tmp_path, self.remembered, kw.pop("records", ())),
             lanes=app_module.AppLanes(
                 recall_spawn=base._sync_spawn,
@@ -396,9 +399,11 @@ class TestTheOperatorComesFirst:
     def test_it_enters_that_conversations_next_completion_once(
         self, harness: Any, tmp_path: Path
     ) -> None:
+        """A normal arrival: an urgent one is also shown again until seen (tested in
+        tests/test_daemon_arrival_review.py)."""
         w = _world(harness, tmp_path)
         conversation = w.live()
-        w.script.steps.append(lambda _m: w.arrive(conversation=conversation))
+        w.script.steps.append(lambda _m: w.arrive(conversation=conversation, level=st.NORMAL))
         w.app.controls().chat("and tomorrow?")
         during = len(w.script.calls) - 1
         w.app.controls().chat("anything new?")
@@ -531,23 +536,30 @@ class TestTheCapAndTheSwitch:
 
 
 class TestARestart:
-    def test_unread_arrivals_are_read_again_in_one_completion(
+    def test_unread_arrivals_are_read_again_one_completion_per_conversation(
         self, harness: Any, tmp_path: Path
     ) -> None:
+        """No burst: one tick, one turn, and one turn carries one conversation's arrivals
+        together (review S10)."""
         first = _world(harness, tmp_path)
         first.arrive(event_id="run:r1:5", conversation="conv-a")
         first.arrive(event_id="run:r2:3", level=st.NORMAL, conversation="conv-b", text="failed")
+        first.arrive(
+            event_id="run:r2:4", level=st.NORMAL, conversation="conv-b", text="the retry failed too"
+        )
         first.arrive(event_id="run:r3:2", level=st.QUIET, conversation="conv-b", text="cancel")
         first.app.close(deadline=2.0)
         again = _world(harness, tmp_path / "again", store_dir=tmp_path / "book")
         before = len(again.script.calls)
         assert again.tick() == at.REPLIED
+        assert again.tick() == at.REPLIED
         assert again.tick() == at.NOTHING
-        assert len(again.script.calls) == before + 1
-        system = again.script.system(before)
-        assert RUN_TEXT in system
-        assert "failed" in system
-        assert "cancel" not in system
+        assert len(again.script.calls) == before + 2
+        assert RUN_TEXT in again.script.system(before)
+        second = again.script.system(before + 1)
+        assert "failed" in second
+        assert "the retry failed too" in second
+        assert "cancel" not in second
         assert again.store.get("run:r3:2")["entered"] is False
 
     def test_start_runs_the_worker_and_close_stops_it(self, harness: Any, tmp_path: Path) -> None:

@@ -69,6 +69,9 @@ STORED, DUPLICATE = "stored", "duplicate"
 DROPPED_OLD, DROPPED_RUN_KNOWN = "dropped-old", "dropped-run-known"
 INVALID, SAVE_FAILED = "invalid", "save-failed"
 
+#: The note that an arrival entered a completion (D5 t17), kept apart from ``seen``.
+ENTERED = "entered"
+
 _COUNTERS = ("dropped_old", "dropped_run_known", "duplicates", "pruned")
 
 
@@ -170,7 +173,7 @@ class ArrivalStore:
         stored = data.get("arrivals")
         stored = stored if isinstance(stored, dict) else {}
         self._arrivals = {
-            k: {**v, "arrival_id": k, "entered": v.get("entered") is True}
+            k: {**v, "arrival_id": k, ENTERED: v.get(ENTERED) is True}
             for k, v in stored.items()
             if self._valid(k, v)
         }
@@ -300,7 +303,7 @@ class ArrivalStore:
                 "received_at": now,
                 "seen": False,
                 "gone": False,
-                "entered": False,
+                ENTERED: False,
             }
             arrivals[key] = rec
             if not self._save(arrivals):
@@ -342,8 +345,8 @@ class ArrivalStore:
             changed = 0
             for key in arrival_ids:
                 rec = arrivals.get(key)
-                if rec is not None and not rec["entered"]:
-                    rec["entered"] = True
+                if rec is not None and not rec[ENTERED]:
+                    rec[ENTERED] = True
                     changed += 1
             if changed:
                 self._save(arrivals)

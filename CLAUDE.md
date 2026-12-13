@@ -132,8 +132,13 @@ urgent arrival with no turn running starts one completion with no operator words
 inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked
 `started_by: "arrival"` or a chosen silence, gives way to the operator, is capped at 6 per 10
 minutes, and is on unless `EMBODIMENT_PROACTIVE_TURNS=off` (`status()["proactive"]`); an arrival
-during the operator's turn enters that conversation's next completion once. Its reply is text
-only: nothing speaks it yet.
+during the operator's turn enters that conversation's next completion once. One turn answers one
+conversation's arrivals, in that conversation; any turn that takes the conversation supersedes it
+(the superseded completion is not cancelled). An unseen urgent arrival is shown again in the
+operator's next turns (at most 3, `daemon/arrival_fence.py`); while an arrival is in his turn,
+remember, forget, to-do marks, `ask_culture` and `fetch_source` act only on his own words. Gwen's
+replies about arrivals carry `started_by` in the window and are left out of the session summary.
+Its reply is text only: nothing speaks it yet.
 Also wired (t18): the event inlet. `POST /api/inlet/event` is opened by the inlet's own
 credential (the file `inlet-credential` in the state directory, mode 0600, minted at the first
 start; the guard is given it by `main()`), sent from this machine's loopback as
@@ -559,8 +564,11 @@ embodiment/
                         or a known run; the run reader's own never dropped for age; `seen`
                         (the operator's) and `entered` (read by a completion) kept apart
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
-                        operator words, the arrival in the one fence, stay_silent only; gives
-                        way to the operator; capped; EMBODIMENT_PROACTIVE_TURNS (on by default)
+                        operator words, one conversation's arrivals in the one fence,
+                        stay_silent only; gives way to the operator; capped;
+                        EMBODIMENT_PROACTIVE_TURNS (on by default)
+  daemon/arrival_fence.py  the fence: what an operator turn's completions take (oldest first,
+                        8 at most, only what was shown marked read) and the urgent repeats
   push/                 web push, on disk and unwired: keys.py (VAPID, 0600), subscriptions.py
                         (endpoints on an allow-list of push services), service.py (level and
                         count only; never raises), sender.py (pywebpush, the one outbound POST)
