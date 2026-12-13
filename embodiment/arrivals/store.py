@@ -238,7 +238,7 @@ class ArrivalStore:
 
         ``at`` is the event's own time. A relayed event older than the age bound, or about
         a run in the run book, is dropped and counted; an arrival from the run reader
-        itself (``origin`` run) is never dropped for its run id. A repeated ``event_id``
+        itself (``origin`` run) is never dropped for its age or its run id. A repeated ``event_id``
         is a :data:`DUPLICATE` and changes nothing but the count, which is kept in memory
         only and reaches disk with the next save made for another reason: a relay that
         retries must not rewrite the file each time, and the duplicate counter can lose its
@@ -270,7 +270,10 @@ class ArrivalStore:
                 if pruned:
                     self._save(arrivals)  # the prune is a change to the file, so it is kept
                 return AddResult(DUPLICATE, dict(arrivals[key]))
-            if now - at > self._max_event_age_s:
+            # The age drop is for relayed events (a replayed history); an arrival from
+            # Gwen's own run reader is never dropped for age, only pruned later by the
+            # arrivals' own bound.
+            if origin == ORIGIN_RELAY and now - at > self._max_event_age_s:
                 return self._count(arrivals, "dropped_old", DROPPED_OLD)
             if origin == ORIGIN_RELAY and run_id and self._run_known(run_id):
                 return self._count(arrivals, "dropped_run_known", DROPPED_RUN_KNOWN)

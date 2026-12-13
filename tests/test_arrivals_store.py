@@ -310,3 +310,11 @@ def test_overlong_run_or_conversation_ids_are_refused(tmp_path):
     assert add(s, run_id=too_long).status == st.INVALID
     assert add(s, conversation_id=too_long).status == st.INVALID
     assert s.list() == []
+
+
+def test_the_run_readers_own_arrival_is_never_dropped_for_age(tmp_path):
+    """Gwen down for more than a day: her own run's end still arrives (review M2)."""
+    s = make(tmp_path)
+    res = add(s, at=START - 3 * DAY, run_id=RUN_ID, origin=st.ORIGIN_RUN, kind="done")
+    assert res.status == st.STORED
+    assert s.status()["dropped_old"] == 0

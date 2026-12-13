@@ -46,7 +46,10 @@ FORMAT_VERSION = 1
 
 PLANNED, ACTIVE = "planned", "active"
 SUCCEEDED, FAILED, CANCELLED = "succeeded", "failed", "cancelled"
-TERMINAL_STATES = (SUCCEEDED, FAILED, CANCELLED)
+#: The core no longer has the run (it removes a run's directory after 30 days): shown as
+#: gone, never as failed, and never followed again.
+GONE = "gone"
+TERMINAL_STATES = (SUCCEEDED, FAILED, CANCELLED, GONE)
 STATES = (PLANNED, ACTIVE) + TERMINAL_STATES
 
 #: Cap on finished runs kept on disk (unfinished runs are never dropped).

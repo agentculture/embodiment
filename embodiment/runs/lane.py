@@ -9,45 +9,61 @@ What it does, and in what order:
   client's ``submit`` runs on a thread of its own and the turn waits at most
   :data:`SUBMIT_DEADLINE_S`. In time, the run id is kept with its token
   (``record_submitted``), the token joins the daemon's scrub set before anything else
-  sees it, and the tool returns one sentence. A core that refuses or does not answer is
-  a refusal code returned as a value and one recorded degradation; the turn is never
-  parked and nothing raises into it.
-- **Past the deadline** the turn gets a refusal (``run-refused-timeout``) and one
-  degradation, and the submit is left to finish on its own thread. If the core's answer
-  still comes, the run is kept (it exists on the core: it must be stoppable and its end
-  must arrive); if it fails, the plan is abandoned. The planned run is never resent by
-  this process, because the operator was told it did not start: only a daemon that died
-  while a submit was in flight resends it after its restart, with the same key and body.
+  sees it, and the tool returns one sentence. Otherwise the tool returns a refusal code
+  as a value and one degradation is recorded; the turn is never parked and nothing
+  raises into it.
+- **A submit the core may have taken is never abandoned.** When the answer was lost
+  after the request was sent (``CoreUnavailable`` from the keyed attempts, an answer
+  that is not the contract's shape, the core's own ``unavailable``), the plan is kept
+  with its key and request, the key (not a secret) is in the degradation, and the
+  lane's resend sends the same key again: the core replays the run it took, or takes it
+  now. The turn hears ``run-refused-unconfirmed``: the run is not confirmed and may still
+  start. A plan is abandoned only when nothing was sent (the core never answered the
+  version check) or the core refused it (``denied``, ``invalid`` ...).
+- **Past the deadline** the turn gets ``run-refused-timeout`` and one degradation, and
+  the submit finishes on its own thread: a late answer keeps the run (it exists on the
+  core, so it can be stopped and its end arrives), a lost one keeps the plan as above.
+  "Stop" said meanwhile is remembered for that key and sent when the run arrives (in
+  memory: a restart forgets it).
 - **Follow** (:meth:`RunsLane.start`, a thread of its own, off the turn thread). Each
-  unfinished run of the book is read by cursor with the cited ``follow_events``; an end,
-  a question and a failure each become ONE arrival in the arrivals store (event id
-  ``run:<run id>:<cursor>``, so a replay is a duplicate and adds nothing), a local-only
-  ``run`` and ``arrival`` bus event are published, and the book's state and cursor are
-  kept. After a restart, pending submits are resent with their stored keys and unfinished
-  runs are attached to from their stored cursors. A core that does not answer is one
-  degradation per outage and a pause of :data:`CORE_RETRY_S`, never a crash and never a
-  busy loop.
+  round resends the plans no turn is sending, then :class:`~embodiment.runs.follow.
+  RunReader` reads every unfinished run (one run's failure is that run's alone). A core
+  that does not answer is one degradation per outage and a pause of
+  :data:`CORE_RETRY_S`, never a crash and never a busy loop; any other fault is recorded
+  once per outage and paused the same way.
 
 The run token never reaches a log, an event, a status field, a prompt or the model: it
 is read from the book only to cancel, and every degradation reason here is built from
-codes and run ids alone.
+codes, keys and run ids alone.
 """
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Callable, Optional
 
-from embodiment.arrivals import store as arrivals_module
 from embodiment.runs import book as book_module
-from embodiment.runs.client import ClientError, ControlClient, CoreRefused
-from embodiment.runs.client_events import EventGap, follow_events
+from embodiment.runs import follow as follow_module
+from embodiment.runs.client import (
+    BadAnswer,
+    ClientError,
+    ControlClient,
+    CoreRefused,
+    CoreUnavailable,
+)
 from embodiment.runs.config import RunsConfig
+from embodiment.runs.follow import (  # noqa: F401  # re-exported: the lane's codes
+    DEGRADED_ARRIVAL,
+    DEGRADED_EVENT_GAP,
+    DEGRADED_RUN_GONE,
+    DEGRADED_RUN_UNREADABLE,
+    MAX_RUN_PAUSE_S,
+    RUN_RETRY_S,
+    code_of,
+)
 from embodiment.runs.tool import TurnRef
 
 #: How long the submit and the stop tools may hold the turn (c56, h43, obligation o2).
@@ -62,10 +78,6 @@ READ_TIMEOUT_S = 1.0
 #: deadline on purpose: a request cut short is retried with the same key and the core then
 #: replays it without the token, which only the first answer carries.
 SUBMIT_TIMEOUT_S = 10.0
-#: The cursor is written to the book at least every this many events (and at each arrival).
-CURSOR_EVERY = 50
-#: Events read per page.
-PAGE = 50
 
 #: The caller reference's scheme and value names (docs/d5/callers.md in culture-agents).
 CALLER_REF_SCHEME = "embodiment"
@@ -73,14 +85,17 @@ CALLER_REF_SCHEME = "embodiment"
 #: Tool results. A start is one sentence the model can say; every refusal names its code.
 STARTED = "run-started"
 CANCEL_SENT = "run-cancel-sent"
+CANCEL_PENDING = "run-cancel-pending"
 REFUSE_TIMEOUT = "run-refused-timeout"
 REFUSE_UNAVAILABLE = "run-refused-core-unavailable"
+REFUSE_UNCONFIRMED = "run-refused-unconfirmed"
 REFUSE_CORE = "run-refused-by-core"
 REFUSE_BOOK = "run-refused-book"
 REFUSE_NO_RUN = "run-refused-no-run"
 
 #: Degradation codes (source ``runs``).
 DEGRADED_SUBMIT_UNAVAILABLE = "runs-submit-unavailable"
+DEGRADED_SUBMIT_UNCONFIRMED = "runs-submit-unconfirmed"
 DEGRADED_SUBMIT_REFUSED = "runs-submit-refused"
 DEGRADED_SUBMIT_TIMEOUT = "runs-submit-timeout"
 DEGRADED_BOOK = "runs-book-failed"
@@ -88,15 +103,10 @@ DEGRADED_GUARDED = "runs-guarded"
 DEGRADED_CANCEL = "runs-cancel-failed"
 DEGRADED_CORE_DOWN = "runs-lane-core-unavailable"
 DEGRADED_RESEND_REFUSED = "runs-resend-refused"
-DEGRADED_EVENT_GAP = "runs-event-gap"
-DEGRADED_ARRIVAL = "runs-arrival-not-stored"
-DEGRADED_RUN_GONE = "runs-run-gone"
 DEGRADED_LANE_FAULT = "runs-lane-fault"
 
-#: Bus kinds (``embodiment.bus``, both local only) and the ``run`` states the lane uses.
+#: Bus kinds (``embodiment.bus``, both local only).
 RUN_EVENT, ARRIVAL_EVENT = "run", "arrival"
-RUN_SOURCE = "run"
-BUS_FAILED = "failed"
 
 #: The fields of a submit's request, kept in the run book while the run is planned.
 TASK, REPO, HARNESS, TURN = "task", "repo", "harness", "turn"
@@ -104,37 +114,28 @@ REQUEST_FIELDS = (TASK, REPO, HARNESS)
 #: Counters the tools move.
 SUBMIT_REFUSALS, CANCEL_REFUSALS = "submit_refusals", "cancel_refusals"
 
-#: A terminal run state on the core -> (the book's state, the bus state, the level).
-#: A clean end is normal; a failure is normal (the spec's default level: it names urgent
-#: only for a question that waits on the operator); a cancel the operator ordered is quiet.
-_ENDINGS: dict[str, tuple[str, str, str]] = {
-    "succeeded": (book_module.SUCCEEDED, "done", arrivals_module.NORMAL),
-    "cancelled": (book_module.CANCELLED, "cancelled", arrivals_module.QUIET),
-    "failed": (book_module.FAILED, BUS_FAILED, arrivals_module.NORMAL),
-    "timed_out": (book_module.FAILED, BUS_FAILED, arrivals_module.NORMAL),
-    "unanswered": (book_module.FAILED, BUS_FAILED, arrivals_module.NORMAL),
-    "unknown": (book_module.FAILED, BUS_FAILED, arrivals_module.NORMAL),
-}
-_CORE_CODE = re.compile(r"[a-z_]{1,32}")
-
-
-def _code_of(exc: BaseException) -> str:
-    """The core's refusal code when it is a plain word; never the message."""
-    code = getattr(exc, "code", "")
-    return code if isinstance(code, str) and _CORE_CODE.fullmatch(code) else "other"
-
-
-def _epoch(stamp: object, fallback: float) -> float:
-    if isinstance(stamp, str):
-        try:
-            return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return fallback
-    return fallback
+#: What became of a submit: the run is kept, the plan is kept for a resend, or abandoned.
+KEPT, UNCONFIRMED, ABANDONED = "kept", "unconfirmed", "abandoned"
+#: The core's own word for "try again": the request may or may not have taken effect.
+_CORE_BUSY = "unavailable"
 
 
 def _ignore(*_args: Any, **_kwargs: Any) -> None:
     """The hook a lane uses until the daemon binds its own."""
+
+
+def maybe_taken(exc: BaseException) -> bool:
+    """Could the core have taken a submit that ended in *exc*? Then it is never abandoned.
+
+    A ``CoreUnavailable`` that carries the key was raised after the keyed attempts (the
+    request was sent at least once); one without it came from the version check, before
+    anything was sent. An answer that is not the contract's shape, and the core's own
+    ``unavailable``, say nothing of whether the run was taken."""
+    if isinstance(exc, CoreUnavailable):
+        return exc.idempotency_key is not None
+    if isinstance(exc, CoreRefused):
+        return exc.code == _CORE_BUSY
+    return isinstance(exc, BadAnswer)
 
 
 @dataclass(frozen=True)
@@ -149,12 +150,17 @@ class CoreCall:
 
 @dataclass
 class _Pending:
-    """One submit on its own thread: its result, and whether the turn stopped waiting."""
+    """One submit on its own thread: its result, whether the caller stopped waiting, and
+    what became of it once settled."""
 
     key: str
     result: Any = None
     done: bool = False
     gave_up: bool = False
+    outcome: str = ""
+    run_id: Optional[str] = None
+    #: True for the lane's resend of a plan, False for a turn's own submit.
+    resend: bool = False
 
 
 class RunsLane:
@@ -188,13 +194,29 @@ class RunsLane:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._inflight: set[str] = set()
-        self._gone: set[str] = set()
+        self._stop_wanted: set[str] = set()
+        self._resend_after: dict[str, float] = {}
+        self._faults: set[str] = set()
         self._core = "unknown"
         self._counts = dict.fromkeys(_COUNTERS, 0)
         self._last_error: Optional[str] = None
         self._last_submit_s: Optional[float] = None
         self._tool_calls = self._tool_started = self._tool_sent = 0
         self.bind()
+        self._reading = follow_module.RunReader(
+            book,
+            arrivals,
+            self._reader,
+            follow_module.ReaderHooks(
+                record=lambda code, reason: self._record(code, reason),
+                run_event=self._run_event,
+                publish=lambda kind, data: self._publish(kind, data),
+                count=self._count,
+                clock=clock,
+                monotonic=monotonic,
+                stopping=self._stop.is_set,
+            ),
+        )
 
     def _client(self, timeout: float) -> ControlClient:
         caller = {"kind": "agent", "id": self.config.agent_id}
@@ -221,8 +243,8 @@ class RunsLane:
                 self._last_error = error
             return self._counts[name]
 
-    def _record(self, code: str, reason: str, *, once: bool = False) -> None:
-        self._record_hook(code, reason, once=once)
+    def _record(self, code: str, reason: str) -> None:
+        self._record_hook(code, reason, once=False)
 
     def refused(self, code: str) -> str:
         """A refusal the tool returns before anything is sent (bad task, not allowed)."""
@@ -263,46 +285,39 @@ class RunsLane:
         run = self.book.by_key(key)
         self._run_event(run_id, "started", run.conversation_id if run else "")
         self._log("runs-submitted", run_id=run_id)
+        with self._lock:
+            wanted = key in self._stop_wanted
+            self._stop_wanted.discard(key)
+        if wanted and run is not None:
+            self._stop_now(run)
         return run_id
 
-    # -- submit (the turn thread) --------------------------------------------------------
-    def submit(self, task: str, repo: str, harness: str, turn: TurnRef) -> str:
-        """Submit a run within :data:`SUBMIT_DEADLINE_S`; a sentence or a refusal code."""
-        started = self._monotonic()
-        key = f"gwen-{uuid.uuid4().hex}"
-        with self._lock:
-            self._inflight.add(key)
-        request = {TASK: task, REPO: repo, HARNESS: harness, TURN: turn.turn_id}
-        planned = self.book.plan(turn.conversation_id, key, request)
-        if not planned.ok:
-            self._forget(key)
-            self._count(SUBMIT_REFUSALS, REFUSE_BOOK)
-            self._record(DEGRADED_BOOK, f"plan: {planned.refusal}")
-            return f"{REFUSE_BOOK}: the run book could not be written; nothing was sent."
-        pending = _Pending(key)
+    def _stop_now(self, run: Any) -> None:
+        """A stop the operator said while this run's submit was pending (S4)."""
+        box: list[Any] = []
+        self._send_cancel(run, box)
+        if box and not isinstance(box[0], BaseException):
+            self._count("cancels")
+            self._log("runs-cancel", run_id=run.run_id)
+            return
+        code = code_of(box[0]) if box and isinstance(box[0], CoreRefused) else _CORE_BUSY
+        self._count(CANCEL_REFUSALS, REFUSE_CORE)
+        self._record(DEGRADED_CANCEL, f"cancel {run.run_id} (said while pending): {code}")
+
+    # -- submit: one path for the turn's send and the lane's resend ----------------------
+    def _dispatch(self, pending: _Pending, request: dict[str, str], turn: TurnRef) -> None:
+        """Send the submit on its own thread; wait at most the deadline."""
         worker = threading.Thread(
             target=self._send, args=(pending, request, turn), name="embodiment-runs-submit"
         )
         worker.daemon = True
         worker.start()
-        worker.join(timeout=max(0.0, self._submit_deadline - (self._monotonic() - started)))
+        worker.join(timeout=self._submit_deadline)
         with self._lock:
             pending.gave_up = not pending.done
-        elapsed = round(self._monotonic() - started, 3)
-        with self._lock:
-            self._last_submit_s = elapsed
-        self._log("runs-submit", elapsed_s=elapsed, done=not pending.gave_up)
-        if pending.gave_up:
-            self._count("submit_timeouts", REFUSE_TIMEOUT)
-            self._record(DEGRADED_SUBMIT_TIMEOUT, f"no answer within {self._submit_deadline} s")
-            return (
-                f"{REFUSE_TIMEOUT}: the control plane did not answer in time, so the run is "
-                "not confirmed. Say so in one short sentence."
-            )
-        return self._settled(key, pending.result, harness)
 
     def _send(self, pending: _Pending, request: dict[str, str], turn: TurnRef) -> None:
-        """The submit itself, on its own thread; settles late when the turn gave up."""
+        """The submit itself; settles here when the caller stopped waiting."""
         try:
             result: Any = self._submit_request(pending.key, request, turn)
         except (ClientError, ValueError, OSError) as exc:
@@ -312,27 +327,90 @@ class RunsLane:
             pending.done = True
             late = pending.gave_up
         if late:
-            self._settle_late(pending.key, result)
+            self._settle(pending)
+            self._after_late(pending)
 
-    def _settled(self, key: str, result: Any, harness: str) -> str:
-        """The turn's answer for a submit that came back in time."""
-        if isinstance(result, BaseException):
-            self.book.abandon(key)
-            self._forget(key)
-            return self._submit_failed(result)
-        run_id = self._kept(key, result)
-        self._forget(key)
-        if run_id is None:
-            return self._submit_failed(ValueError("no run id"))
-        self._count("submits")
-        return (
-            f"{STARTED} {run_id}: the run is queued on {harness}. Tell the user in one short "
-            "sentence what you started; its result will arrive later."
+    def _settle(self, pending: _Pending) -> None:
+        """Keep the run, keep the plan for a resend, or abandon it; the key leaves the
+        set in flight either way."""
+        result = pending.result
+        if not isinstance(result, BaseException):
+            pending.run_id = self._kept(pending.key, result)
+            pending.outcome = KEPT if pending.run_id else ABANDONED
+        elif maybe_taken(result) or (pending.resend and isinstance(result, CoreUnavailable)):
+            pending.outcome = UNCONFIRMED  # a resend's core that is down keeps it too
+        else:
+            self.book.abandon(pending.key)
+            pending.outcome = ABANDONED
+        with self._lock:
+            self._inflight.discard(pending.key)
+
+    def _after_late(self, pending: _Pending) -> None:
+        if pending.resend:
+            self._resent(pending)
+        elif pending.outcome == KEPT:
+            self._count("late_submits")
+        elif pending.outcome == UNCONFIRMED:
+            self._unconfirmed(pending)
+
+    def _unconfirmed(self, pending: _Pending) -> None:
+        self._record(
+            DEGRADED_SUBMIT_UNCONFIRMED,
+            f"key {pending.key}: {type(pending.result).__name__}; kept for a resend",
         )
+
+    def submit(self, task: str, repo: str, harness: str, turn: TurnRef) -> str:
+        """Submit a run within :data:`SUBMIT_DEADLINE_S`; a sentence or a refusal code."""
+        started = self._monotonic()
+        key = f"gwen-{uuid.uuid4().hex}"
+        with self._lock:
+            self._inflight.add(key)
+        request = {TASK: task, REPO: repo, HARNESS: harness, TURN: turn.turn_id}
+        planned = self.book.plan(turn.conversation_id, key, request)
+        if not planned.ok:
+            with self._lock:
+                self._inflight.discard(key)
+            self._count(SUBMIT_REFUSALS, REFUSE_BOOK)
+            self._record(DEGRADED_BOOK, f"plan: {planned.refusal}")
+            return f"{REFUSE_BOOK}: the run book could not be written; nothing was sent."
+        pending = _Pending(key)
+        self._dispatch(pending, request, turn)
+        elapsed = round(self._monotonic() - started, 3)
+        with self._lock:
+            self._last_submit_s = elapsed
+        self._log("runs-submit", elapsed_s=elapsed, done=not pending.gave_up)
+        if pending.gave_up:
+            self._count("submit_timeouts", REFUSE_TIMEOUT)
+            self._record(DEGRADED_SUBMIT_TIMEOUT, f"no answer within {self._submit_deadline} s")
+            return (
+                f"{REFUSE_TIMEOUT}: the control plane did not answer in time, so the run is "
+                "not confirmed and may still start. Say so in one short sentence."
+            )
+        self._settle(pending)
+        return self._answer(pending, harness)
+
+    def _answer(self, pending: _Pending, harness: str) -> str:
+        """The turn's answer for a submit that came back in time."""
+        if pending.outcome == KEPT:
+            self._count("submits")
+            return (
+                f"{STARTED} {pending.run_id}: the run is queued on {harness}. Tell the user in "
+                "one short sentence what you started; its result will arrive later."
+            )
+        if pending.outcome == UNCONFIRMED:
+            self._count(SUBMIT_REFUSALS, REFUSE_UNCONFIRMED)
+            self._unconfirmed(pending)
+            return (
+                f"{REFUSE_UNCONFIRMED}: the control plane's answer was lost, so the run is not "
+                "confirmed; it is sent again with the same key and may still start. Say so in "
+                "one short sentence."
+            )
+        result = pending.result
+        return self._submit_failed(result if isinstance(result, BaseException) else BadAnswer())
 
     def _submit_failed(self, exc: BaseException) -> str:
         if isinstance(exc, CoreRefused):
-            code = _code_of(exc)
+            code = code_of(exc)
             self._count(SUBMIT_REFUSALS, REFUSE_CORE)
             self._record(DEGRADED_SUBMIT_REFUSED, f"the core refused the submit: {code}")
             return f"{REFUSE_CORE} ({code}): the run was not started. Say so in one short sentence."
@@ -343,18 +421,6 @@ class RunsLane:
             "started. Say so in one short sentence."
         )
 
-    def _settle_late(self, key: str, result: Any) -> None:
-        """The core answered after the turn gave up: keep the run, or close the plan."""
-        if isinstance(result, BaseException) or self._kept(key, result) is None:
-            self.book.abandon(key)
-        else:
-            self._count("late_submits")
-        self._forget(key)
-
-    def _forget(self, key: str) -> None:
-        with self._lock:
-            self._inflight.discard(key)
-
     # -- stop (the turn thread) ----------------------------------------------------------
     def _target(self, run_id: Optional[str], turn: TurnRef) -> Optional[Any]:
         runs = self.book.unfinished()
@@ -363,12 +429,19 @@ class RunsLane:
         mine = [r for r in runs if r.conversation_id == turn.conversation_id]
         return mine[-1] if mine else None
 
+    def _pending_key(self, turn: TurnRef) -> Optional[str]:
+        """This conversation's latest submit that has no answer yet."""
+        mine = [
+            r.key for r in self.book.pending_submits() if r.conversation_id == turn.conversation_id
+        ]
+        return mine[-1] if mine else None
+
     def cancel(self, run_id: Optional[str], turn: TurnRef) -> str:
-        """Cancel a run with its token, within :data:`SUBMIT_DEADLINE_S`."""
+        """Cancel a run with its token, within :data:`SUBMIT_DEADLINE_S`; a stop said while
+        the submit is pending is sent when the run arrives."""
         run = self._target(run_id, turn)
         if run is None or not run.run_id:
-            self._count(CANCEL_REFUSALS, REFUSE_NO_RUN)
-            return f"{REFUSE_NO_RUN}: there is no unfinished run to stop. Say so briefly."
+            return self._cancel_pending(run_id, turn)
         box: list[Any] = []
         worker = threading.Thread(
             target=self._send_cancel, args=(run, box), name="embodiment-runs-cancel"
@@ -381,13 +454,26 @@ class RunsLane:
             self._record(DEGRADED_CANCEL, f"no answer within {self._submit_deadline} s")
             return f"{REFUSE_TIMEOUT}: the stop was sent but not confirmed. Say so briefly."
         if isinstance(box[0], BaseException):
-            code = _code_of(box[0]) if isinstance(box[0], CoreRefused) else "unavailable"
+            code = code_of(box[0]) if isinstance(box[0], CoreRefused) else _CORE_BUSY
             self._count(CANCEL_REFUSALS, REFUSE_CORE)
             self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {code}")
             return f"{REFUSE_CORE} ({code}): the run was not stopped. Say so briefly."
         self._count("cancels")
         self._log("runs-cancel", run_id=run.run_id)
         return f"{CANCEL_SENT} {run.run_id}: the run is being stopped. Say so in one sentence."
+
+    def _cancel_pending(self, run_id: Optional[str], turn: TurnRef) -> str:
+        key = self._pending_key(turn) if run_id is None else None
+        if key is None:
+            self._count(CANCEL_REFUSALS, REFUSE_NO_RUN)
+            return f"{REFUSE_NO_RUN}: there is no unfinished run to stop. Say so briefly."
+        with self._lock:
+            self._stop_wanted.add(key)
+        self._log("runs-cancel-pending", key=key)
+        return (
+            f"{CANCEL_PENDING}: the run is not confirmed yet; it is stopped as soon as it "
+            "is. Say so in one sentence."
+        )
 
     def _send_cancel(self, run: Any, box: list[Any]) -> None:
         """Cancel with the run's token; a run whose token never came back (a resend that
@@ -472,16 +558,29 @@ class RunsLane:
 
     def _work(self) -> None:
         while not self._stop.is_set():
-            wait = self._poll_s
-            try:
-                self.round()
-            except ClientError as exc:  # not answering, a wrong version or a bad answer
-                wait = self._core_down(exc)
-            except Exception as exc:  # noqa: BLE001  # a fault pauses the lane; never a dead thread
-                self._count("faults", DEGRADED_LANE_FAULT)
-                self._record(DEGRADED_LANE_FAULT, type(exc).__name__, once=True)
-                wait = self._retry_s
-            self._stop.wait(wait)
+            self._stop.wait(self._tick())
+
+    def _tick(self) -> float:
+        """One round; the seconds to wait before the next."""
+        try:
+            self.round()
+        except ClientError as exc:  # the core does not answer (or a wrong version)
+            return self._core_down(exc)
+        except Exception as exc:  # noqa: BLE001  # a fault pauses the lane; never a dead thread
+            return self._fault(type(exc).__name__)
+        with self._lock:
+            self._faults.clear()  # the outage is over: the next fault is recorded again
+        return self._poll_s
+
+    def _fault(self, name: str) -> float:
+        """Each distinct fault once per outage (not once per process), then a pause."""
+        self._count("faults", DEGRADED_LANE_FAULT)
+        with self._lock:
+            new = name not in self._faults
+            self._faults.add(name)
+        if new:
+            self._record(DEGRADED_LANE_FAULT, name)
+        return self._retry_s
 
     def _core_down(self, exc: BaseException) -> float:
         with self._lock:
@@ -492,39 +591,61 @@ class RunsLane:
         return self._retry_s
 
     def round(self) -> None:
-        """One pass: resend what a crash left planned, then read every unfinished run."""
+        """One pass: resend the plans no turn is sending, then read every unfinished run.
+        Raises only when the core does not answer."""
         self._resend()
-        for run in self.book.unfinished():
-            if self._stop.is_set():
-                return
-            if run.run_id not in self._gone:
-                self._follow(run)
+        self._reading.read_all()
         with self._lock:
             self._core = "up"
 
     def _resend(self) -> None:
-        """Send again, with the same key and body, each submit a crash left planned."""
-        with self._lock:
-            inflight = set(self._inflight)
+        """Send again, with the same key and body, each plan no turn is sending. The book is
+        read first and the set in flight checked per key under the lock, so a turn that
+        plans meanwhile is never sent twice."""
         for run in self.book.pending_submits():
-            if run.key not in inflight and not self._stop.is_set():
-                self._resend_one(run)
+            if self._stop.is_set():
+                return
+            with self._lock:
+                if run.key in self._inflight or self._monotonic() < self._resend_after.get(
+                    run.key, 0.0
+                ):
+                    continue
+                self._inflight.add(run.key)
+            self._resend_one(run)
 
     def _resend_one(self, run: Any) -> None:
         request = run.request or {}
         if not all(request.get(k) for k in REQUEST_FIELDS):
+            with self._lock:
+                self._inflight.discard(run.key)
             self.book.abandon(run.key)
-            self._record(DEGRADED_RESEND_REFUSED, "a planned submit has no request to resend")
+            self._record(DEGRADED_RESEND_REFUSED, f"key {run.key}: no request to resend")
             return
         turn = TurnRef(run.conversation_id, request.get(TURN) or run.key, "")
-        try:
-            result = self._submit_request(run.key, request, turn)
-        except CoreRefused as exc:
-            self.book.abandon(run.key)
-            self._record(DEGRADED_RESEND_REFUSED, f"the core refused a resend: {_code_of(exc)}")
-            return
-        if self._kept(run.key, result) is not None:
+        pending = _Pending(run.key, resend=True)
+        self._dispatch(pending, request, turn)  # bounded: the lane stops within its slice
+        if pending.gave_up:
+            return  # it settles on its own thread; the key stays in flight until then
+        self._settle(pending)
+        self._resent(pending)
+        if isinstance(pending.result, CoreUnavailable):
+            raise pending.result  # the core is down: the round ends and pauses
+
+    def _resent(self, pending: _Pending) -> None:
+        """Count a resend, pause a plan whose answer was lost again, record a refusal."""
+        if pending.outcome == KEPT:
             self._count("resends")
+            with self._lock:
+                self._resend_after.pop(pending.key, None)
+        elif pending.outcome == UNCONFIRMED:
+            with self._lock:
+                first = pending.key not in self._resend_after
+                self._resend_after[pending.key] = self._monotonic() + RUN_RETRY_S
+            if first and not isinstance(pending.result, CoreUnavailable):
+                self._unconfirmed(pending)
+        else:
+            code = code_of(pending.result) if isinstance(pending.result, CoreRefused) else "other"
+            self._record(DEGRADED_RESEND_REFUSED, f"key {pending.key}: the core refused it: {code}")
 
     def _submit_request(self, key: str, request: dict[str, str], turn: TurnRef) -> Any:
         """The one submit body, first send and resend alike (same key, same body)."""
@@ -537,107 +658,6 @@ class RunsLane:
             caller_ref={
                 "scheme": CALLER_REF_SCHEME,
                 "values": {"conversation": turn.conversation_id, "turn": turn.turn_id},
-            },
-        )
-
-    def _follow(self, run: Any) -> None:
-        """Read *run*'s new events from its stored cursor until the core has no more."""
-        after = int(run.cursor) if run.cursor and run.cursor.isdigit() else 0
-        last, saved, seen = after, after, 0
-        events = follow_events(
-            self._reader, run.run_id, after, limit=PAGE, poll=0, max_idle=1, sleep=_ignore
-        )
-        try:
-            for event in events:
-                last, seen = int(event["cursor"]), seen + 1
-                if self._on_event(run, event) or seen % CURSOR_EVERY == 0:
-                    self.book.record_cursor(run.run_id, str(last))
-                    saved = last
-                if self._stop.is_set():
-                    break
-        except EventGap as gap:
-            self._record(DEGRADED_EVENT_GAP, f"{run.run_id}: missing events before {gap.got}")
-            last = gap.got - 1
-        except CoreRefused as exc:
-            self._refused_run(run, exc)
-        finally:
-            events.close()
-            if last != saved:
-                self.book.record_cursor(run.run_id, str(last))
-
-    def _refused_run(self, run: Any, exc: CoreRefused) -> None:
-        """The core will not read this run: removed (``not_found``) is gone, never failed."""
-        if exc.code != "not_found":
-            self._record(DEGRADED_CORE_DOWN, f"{run.run_id}: {_code_of(exc)}", once=True)
-            return
-        self._gone.add(run.run_id)
-        self.arrivals.mark_run_gone(run.run_id)
-        self._run_event(run.run_id, "gone", run.conversation_id)
-        self._record(DEGRADED_RUN_GONE, f"{run.run_id}: the core no longer has this run")
-
-    # -- one event ------------------------------------------------------------------------
-    def _on_event(self, run: Any, event: dict[str, Any]) -> bool:
-        """Turn an end, a question or a failure into one arrival. True when it was one."""
-        kind, data = event.get("kind"), event.get("data")
-        data = data if isinstance(data, dict) else {}
-        ending = _ENDINGS.get(data.get("to")) if kind == "run.state" else None
-        if kind == "run.question":
-            text = _question_text(data.get("question"))
-            self._arrive(run, event, arrivals_module.URGENT, "question", text)
-            return True
-        if ending is None:
-            return False
-        state, bus_state, level = ending
-        text = self._ending_text(run, data, bus_state)
-        self._arrive(run, event, level, bus_state, text)
-        self.book.set_state(run.run_id, state)
-        return True
-
-    def _ending_text(self, run: Any, data: dict[str, Any], bus_state: str) -> str:
-        """What the run said at its end (untrusted text, fenced by whoever reads it)."""
-        reason = data.get("reason")
-        reason = reason if isinstance(reason, str) else ""
-        if bus_state != "done":
-            return reason or f"The run ended: {data.get('to')}."
-        try:
-            result = self._reader.result(run.run_id)
-        except ClientError:
-            return reason or "The run succeeded."
-        final = result.get("final_message") or result.get("summary")
-        return final if isinstance(final, str) and final else "The run succeeded."
-
-    def _arrive(self, run: Any, event: dict[str, Any], level: str, kind: str, text: str) -> None:
-        event_id = f"run:{run.run_id}:{event.get('cursor')}"
-        if self.arrivals.get(event_id) is not None:
-            return  # a replayed event: already an arrival, nothing again
-        added = self.arrivals.add(
-            event_id,
-            level,
-            RUN_SOURCE,
-            text,
-            _epoch(event.get("time"), self._clock()),
-            origin=arrivals_module.ORIGIN_RUN,
-            conversation_id=run.conversation_id,
-            run_id=run.run_id,
-            kind=kind,
-        )
-        if added.status != arrivals_module.STORED:
-            if not added.ok:
-                self._record(DEGRADED_ARRIVAL, f"{run.run_id}: {added.status}")
-            return
-        self._count("arrivals")
-        arrival = added.arrival or {}
-        self._run_event(run.run_id, kind, run.conversation_id)
-        self._publish(
-            ARRIVAL_EVENT,
-            {
-                "id": event_id,
-                "level": level,
-                "source": RUN_SOURCE,
-                "conversation_id": run.conversation_id,
-                "seen": False,
-                "at": arrival.get("received_at", self._clock()),
-                "run_id": run.run_id,
             },
         )
 
@@ -658,6 +678,8 @@ class RunsLane:
                 "core": self._core,
                 "runs": by_state,
                 **self._counts,
+                "runs_failing": self._reading.failing(),
+                "stops_pending": len(self._stop_wanted),
                 "last_error": self._last_error,
                 "last_submit_s": self._last_submit_s,
                 "submit_deadline_s": self._submit_deadline,
@@ -678,21 +700,6 @@ _COUNTERS = (
     "arrivals",
     "faults",
 )
-
-
-def _question_text(question: object) -> str:
-    """A question's text and its choices' labels, as one plain line (untrusted)."""
-    if not isinstance(question, dict):
-        return "The run asks a question."
-    text = question.get("text") if isinstance(question.get("text"), str) else ""
-    labels = [
-        c["label"]
-        for c in question.get("choices") or []
-        if isinstance(c, dict) and isinstance(c.get("label"), str)
-    ]
-    if labels:
-        text = f"{text} (choices: {', '.join(labels)})"
-    return text or "The run asks a question."
 
 
 def off_status(config: RunsConfig) -> dict[str, Any]:

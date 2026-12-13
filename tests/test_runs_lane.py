@@ -144,8 +144,8 @@ class TestSubmit:
         lane.submit(TASK, REPO, HARNESS, TURN)
         core.hold.set()
         deadline = time.monotonic() + 5
-        while not lane.book.unfinished() and time.monotonic() < deadline:
-            time.sleep(0.01)
+        while lane.status()["late_submits"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)  # the count comes last, after the run is kept
         (run,) = lane.book.unfinished()
         assert lane.book.token(run.run_id) == core.tokens[run.run_id]
         assert lane.status()["late_submits"] == 1
@@ -350,7 +350,7 @@ class TestFollow:
         lane.round()
         lane.round()
         assert [r["state"] for r in hooks.kinds("run")] == ["started", "gone"]
-        assert lane.book.get(run_id).state == book_module.ACTIVE
+        assert lane.book.get(run_id).state == book_module.GONE
         assert hooks.codes() == [lane_module.DEGRADED_RUN_GONE]
 
     def test_a_gap_is_recorded_and_read_past(self, tmp_path: Path) -> None:
@@ -404,8 +404,7 @@ class TestThread:
         lane.start()
         time.sleep(0.3)
         assert lane.stop(2.0)
-        assert set(hooks.codes()) == {lane_module.DEGRADED_LANE_FAULT}
-        assert all(hooks.once)  # the daemon keeps the first and counts the rest
+        assert hooks.codes() == [lane_module.DEGRADED_LANE_FAULT]  # once per outage
         assert lane.status()["faults"] >= 1
 
 

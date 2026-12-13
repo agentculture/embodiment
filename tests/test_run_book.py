@@ -300,3 +300,13 @@ def test_a_record_with_a_bad_request_on_disk_is_not_read(tmp_path):
     data["runs"][key]["request"] = {"task": 7}
     path.write_text(json.dumps(data))
     assert make(tmp_path).all() == []
+
+
+def test_a_run_the_core_no_longer_has_is_gone_terminal_and_drops_its_token(tmp_path):
+    book = make(tmp_path)
+    active(book)
+    assert book.set_state(RUN_ID, rb.GONE).ok
+    assert rb.GONE in rb.TERMINAL_STATES
+    assert book.token(RUN_ID) is None
+    assert make(tmp_path).unfinished() == []
+    assert make(tmp_path).get(RUN_ID).state == rb.GONE

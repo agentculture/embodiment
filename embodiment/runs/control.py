@@ -45,7 +45,7 @@ from embodiment.runs.lane import (
     REFUSE_TIMEOUT,
     REFUSE_UNAVAILABLE,
     CoreCall,
-    _code_of,
+    code_of,
 )
 
 #: Declared refusal codes the controls add to the lane's (``run-refused-*``).
@@ -218,7 +218,7 @@ def _failed(call: CoreCall) -> Optional[dict[str, Any]]:
     if exc is None:
         return None
     if isinstance(exc, CoreRefused):
-        code = _code_of(exc)
+        code = code_of(exc)
         return refusal(REFUSE_CORE, _CORE_STATUS.get(code, 502), core_code=code)
     return refusal(REFUSE_UNAVAILABLE, 503)
 
@@ -275,7 +275,7 @@ class RunControl:
             return refusal(REFUSE_NO_RUN, 404)
         call = self._lane.call_core(lambda c: c.show(run.run_id), reader=True)
         core_run = call.value if isinstance(call.value, dict) else None
-        gone = isinstance(call.error, CoreRefused) and _code_of(call.error) == "not_found"
+        gone = isinstance(call.error, CoreRefused) and code_of(call.error) == "not_found"
         core = "gone" if gone else "ok" if core_run is not None else "unavailable"
         return {"ok": True, "core": core, "run": self._row(run, core_run)}
 
@@ -442,7 +442,7 @@ class RunControl:
                 run_id, question_id, run_token=token, idempotency_key=key, **_present(parts)
             )
         )
-        if isinstance(call.error, CoreRefused) and _code_of(call.error) == "conflict":
+        if isinstance(call.error, CoreRefused) and code_of(call.error) == "conflict":
             return self._after_conflict(run_id, question_id)
         failed = _failed(call)
         if failed is not None:
