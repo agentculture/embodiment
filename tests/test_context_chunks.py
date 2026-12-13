@@ -4,6 +4,8 @@ import hashlib
 import inspect
 import math
 
+import pytest
+
 from embodiment import context_chunks
 from embodiment.context_chunks import (
     DEFAULT_THRESHOLD,
@@ -58,6 +60,14 @@ def test_split_sentences():
 
 def test_split_drops_blank_pieces():
     assert split_sentences(" ...\n\n ") == []
+
+
+def test_cosine_of_a_nan_norm_is_zero():
+    assert cosine([float("nan"), 1.0], [1.0, 1.0]) == pytest.approx(0.0)
+
+
+def test_cosine_of_an_infinite_norm_is_zero():
+    assert cosine([float("inf"), 1.0], [1.0, 1.0]) == pytest.approx(0.0)
 
 
 def test_cosine_basics():

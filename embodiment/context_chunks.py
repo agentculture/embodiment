@@ -81,13 +81,14 @@ def split_sentences(text: str) -> list[str]:
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
-    """Cosine similarity; 0.0 for a zero vector or unequal lengths."""
+    """Cosine similarity; 0.0 for a zero vector, unequal lengths, or a norm that is not a
+    positive finite number."""
     if len(a) != len(b):
         return 0.0
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    if norm <= 0.0 or math.isnan(norm):
-        return 0.0
-    return sum(x * y for x, y in zip(a, b)) / norm
+    if math.isfinite(norm) and norm > 0.0:
+        return sum(x * y for x, y in zip(a, b)) / norm
+    return 0.0
 
 
 @dataclass(frozen=True)

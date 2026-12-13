@@ -28,6 +28,12 @@ describe("a reply's direction comes from its own content", () => {
     expect(c.querySelector("ol.answer__list")).not.toBeNull();
   });
 
+  it("an item with no letter of its own takes its list's direction", async () => {
+    const c = await answer("הנה:\n\n- 2024\n  - שלום\n  - עולם");
+    expect(dirs(c, ".answer__list")).toEqual(["rtl", "rtl"]);
+    expect(dirs(c, ".answer__list li")).toEqual(["rtl", "rtl", "rtl"]);
+  });
+
   it("an English list stays left to right, nested included", async () => {
     const c = await answer(ENGLISH_LIST);
     expect(dirs(c, ".answer__list")).toEqual(["ltr", "ltr"]);

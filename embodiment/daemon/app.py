@@ -1032,7 +1032,18 @@ def _valid_request_id(value: Any) -> bool:
 
 
 #: The fields of a typed result the store keeps and serves (http_status stays internal).
-CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "code", "fallback", "silent")
+CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "code", "fallback")
+
+
+def _late_result(result: dict[str, Any]) -> dict[str, Any]:
+    """The stored late-answer result: the fields above, and ``silent`` only for a chosen
+    silence (exactly ``True``), so the key is absent on every other answer."""
+    kept = {k: result.get(k) for k in CHAT_RESULT_FIELDS}
+    if result.get("silent") is True:
+        kept["silent"] = True
+    return kept
+
+
 #: A spoken turn on a role whose voice latency is not measured (or still probing):
 #: no completion was asked of it, and the fixed notice was spoken instead.
 APP_VOICE_ROLE_GATED = "app-voice-role-gated"
@@ -4980,7 +4991,7 @@ class DaemonApp:
         finally:
             self._tls.chat_request_id = None
         if rid is not None:
-            self._keep_chat_result(rid, {k: result.get(k) for k in CHAT_RESULT_FIELDS})
+            self._keep_chat_result(rid, _late_result(result))
         return result
 
     def _keep_chat_result(self, rid: str, result: Optional[dict[str, Any]]) -> None:

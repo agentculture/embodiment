@@ -43,6 +43,17 @@ def test_file_is_0600_atomic_and_versioned(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == [rb.RUNS_NAME]
 
 
+def test_save_fsyncs_the_file_before_the_replace_and_the_directory_after(tmp_path, monkeypatch):
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(rb.os, "fsync", lambda fd: calls.append("fsync") or real_fsync(fd))
+    monkeypatch.setattr(
+        rb.os, "replace", lambda a, b: calls.append("replace") or real_replace(a, b)
+    )
+    assert make(tmp_path).plan(CONV).ok
+    assert calls == ["fsync", "replace", "fsync"]
+
+
 def test_key_is_on_disk_before_the_submit(tmp_path):
     result = make(tmp_path).plan(CONV)
     assert result.ok

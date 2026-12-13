@@ -86,6 +86,16 @@ describe("direction of a run of text", () => {
     expect(textDir("123 ...")).toBe("ltr");
     expect(textDir("مرحبا")).toBe("rtl");
   });
+  it("does not count Arabic-Indic digits or combining marks alone as right to left", () => {
+    expect(textDir("\u0661\u0662\u0663 abc")).toBe("ltr");
+    expect(textDir("\u06F1\u06F2 abc")).toBe("ltr");
+    expect(textDir("\u05B0\u064E abc")).toBe("ltr");
+    expect(textDir("\u0661\u0662 \u05E9\u05DC\u05D5\u05DD")).toBe("rtl");
+  });
+  it("takes the left and right marks as strong", () => {
+    expect(textDir("\u200E\u05E9\u05DC\u05D5\u05DD")).toBe("ltr");
+    expect(textDir("\u200Fabc")).toBe("rtl");
+  });
   it("gives a list the direction of its content, nested items included", () => {
     const [he] = parseBlocks("- 1\n- שלום\n  - אחד");
     const [en] = parseBlocks("- one\n- שלום");

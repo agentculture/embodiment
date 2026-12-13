@@ -121,7 +121,7 @@ Both are in 0.26.0 (D5), and both are narrow.
   saying so, and nothing else is read as a choice. A typed caller (`POST
   /api/chat`) gets `"silent": true` and `"reply": ""`; the key is absent on every
   other answer, and the reason is not in the answer. The page shows a quiet mark,
-  a dot and the word Silent, where the reply would be; it is not kept, so a reload
+  a ring and the word Silent, where the reply would be; it is not kept, so a reload
   of the conversation does not show it. Each chosen silence publishes one `silence`
   event, local only (never sent to the mesh), carrying `reason` (capped at 300
   characters) and `path` (`typed` for a typed turn), and adds one to
@@ -141,8 +141,11 @@ Both are in 0.26.0 (D5), and both are narrow.
   is untrusted data). Optional: `level` (one lowercase word of up to 32 characters
   from letters, digits, `_`, `-`), `time` (epoch seconds as a number, or a string of
   up to 64 characters), `run_id` and `conversation` (tokens like `id`). Any other
-  key is dropped. A bad body is 400 (`http-inlet-bad-event`, or `http-bad-request`
-  when it is not a JSON object); other than POST is 405. The answer is
+  key is dropped. A bad body is 400 (`inlet-bad-event`, or `http-bad-request`
+  when it is not a JSON object); a request that passed the guard and is not a POST is
+  405 (an unauthenticated one is refused by the guard first). `time` as a number must
+  be finite and not negative. The inlet accepts text up to 4000 characters, but the
+  arrivals store, which is not wired yet, keeps only the first 2000 of them. The answer is
   `{"ok": true, "code": "", "id": <the event id>, "outcome": <word>}`, where
   `outcome` is what the daemon's event store says (`accepted`, or `duplicate` for a
   repeated `id`); a refusal from the store keeps its own code and status.

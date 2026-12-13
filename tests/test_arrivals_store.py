@@ -227,7 +227,7 @@ def test_save_failure_is_a_value_and_nothing_is_kept(tmp_path):
     assert s.save_failures >= 1
 
 
-def test_save_flushes_and_fsyncs_before_the_replace(tmp_path, monkeypatch):
+def test_save_fsyncs_the_file_before_the_replace_and_the_directory_after(tmp_path, monkeypatch):
     calls = []
     real_fsync, real_replace = os.fsync, os.replace
     monkeypatch.setattr(st.os, "fsync", lambda fd: calls.append("fsync") or real_fsync(fd))
@@ -235,7 +235,7 @@ def test_save_flushes_and_fsyncs_before_the_replace(tmp_path, monkeypatch):
         st.os, "replace", lambda a, b: calls.append("replace") or real_replace(a, b)
     )
     assert add(make(tmp_path)).status == st.STORED
-    assert calls == ["fsync", "replace"]
+    assert calls == ["fsync", "replace", "fsync"]
 
 
 def _write_count(s, monkeypatch):
@@ -253,6 +253,19 @@ def test_a_duplicate_does_not_rewrite_the_file(tmp_path, monkeypatch):
         assert add(s).status == st.DUPLICATE
     assert writes == []
     assert s.status()["duplicates"] == 3
+
+
+def test_a_duplicate_that_prunes_something_saves_once(tmp_path, monkeypatch):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s, event_id="old", at=clock.t)
+    clock.t += 20 * DAY
+    add(s, event_id="e2", at=clock.t)
+    clock.t += 11 * DAY
+    writes = _write_count(s, monkeypatch)
+    assert add(s, event_id="e2", at=clock.t).status == st.DUPLICATE
+    assert writes == [1]
+    assert make(tmp_path, clock).get("old") is None
 
 
 def test_the_duplicate_count_reaches_disk_with_the_next_save(tmp_path):

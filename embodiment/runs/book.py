@@ -58,6 +58,21 @@ REFUSE_VALUE = "run-refused-bad-value"
 REFUSE_DUPLICATE = "run-refused-duplicate-key"
 
 
+def _sync_dir(directory: Path) -> None:
+    """Make the rename itself durable: fsync the directory. A platform that refuses to
+    open or sync a directory is ignored (the file was still synced before the rename)."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # the platform refuses fsync on a directory; the rename stands without it
+    finally:
+        os.close(fd)
+
+
 @dataclass(frozen=True)
 class Run:
     """One run as the book holds it. The token is not in ``repr`` (and not in the view)."""
@@ -152,6 +167,7 @@ class RunBook:
                     os.fsync(fh.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, self._path)
+                _sync_dir(self._path.parent)
             except OSError:
                 Path(tmp).unlink(missing_ok=True)
                 raise

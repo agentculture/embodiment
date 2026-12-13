@@ -17,6 +17,7 @@ renderings of one boundary and must not disagree about what is missing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -341,3 +342,22 @@ def test_the_personas_section_says_released_not_a_branch() -> None:
     for text in (readme, root):
         assert "Released in 0.24.0 (#117" in text
         assert "Unreleased (0.24.0" not in text
+
+
+_INLET_CODE_RE = re.compile(r"`((?:http|inlet)-[a-z-]+)`")
+
+
+def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
+    from embodiment.http import guard, server
+
+    wire = {
+        value
+        for module in (server, guard)
+        for name, value in vars(module).items()
+        if name.endswith("_CODE") and isinstance(value, str)
+    }
+    text = next(t for t in ENTRIES.values() if "POST /api/inlet/event" in str(t))
+    # `inlet-credential` is the name of the state file, not a code.
+    named = set(_INLET_CODE_RE.findall(str(text))) - {"inlet-credential"}
+    assert named
+    assert sorted(named - wire) == []

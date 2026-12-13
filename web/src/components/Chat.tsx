@@ -22,7 +22,7 @@ import { addPending, loadPending, removePending, type PendingChat } from "../api
 import { liveReasoning, type LiveMap, type LiveView } from "../api/liveText";
 import type { ConversationSettings } from "../api/models";
 import { stripCitations, splitCitations } from "../api/citations";
-import { inlineDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
+import { inlineDir, inlineStrongDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
 import { kindInfo } from "../api/kinds";
 import { AudioControls, SpeakButton, type ClipReply } from "./AudioControls";
 import { deviceKind } from "./ReadAloud";
@@ -367,10 +367,11 @@ function Inlines({ nodes, ctx }: { nodes: Inline[]; ctx: AnswerCtx }) {
 
 function MdList({ list, ctx }: { list: ListBlock; ctx: AnswerCtx }) {
   const Tag = list.ordered ? "ol" : "ul";
+  const dir = listDir(list);
   return (
-    <Tag className="answer__list" dir={listDir(list)}>
+    <Tag className="answer__list" dir={dir}>
       {list.items.map((it, i) => (
-        <li key={i} dir={inlineDir(it.inline)}>
+        <li key={i} dir={inlineStrongDir(it.inline) ?? dir}>
           <Inlines nodes={it.inline} ctx={ctx} />
           {it.children ? <MdList list={it.children} ctx={ctx} /> : null}
         </li>

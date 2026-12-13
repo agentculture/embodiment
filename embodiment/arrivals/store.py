@@ -77,6 +77,21 @@ class AddResult:
         return self.status in (STORED, DUPLICATE)
 
 
+def _sync_dir(directory: Path) -> None:
+    """Make the rename itself durable: fsync the directory. A platform that refuses to
+    open or sync a directory is ignored (the file was still synced before the rename)."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # the platform refuses fsync on a directory; the rename stands without it
+    finally:
+        os.close(fd)
+
+
 def _never_known(_run_id: str) -> bool:
     return False
 
@@ -173,6 +188,7 @@ class ArrivalStore:
                     os.fsync(fh.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, self._path)
+                _sync_dir(self._path.parent)
             except OSError:
                 Path(tmp).unlink(missing_ok=True)
                 raise
@@ -226,7 +242,9 @@ class ArrivalStore:
         is a :data:`DUPLICATE` and changes nothing but the count, which is kept in memory
         only and reaches disk with the next save made for another reason: a relay that
         retries must not rewrite the file each time, and the duplicate counter can lose its
-        last increments in a crash. An ``event_id``, ``run_id`` or ``conversation_id`` longer
+        last increments in a crash. A duplicate whose prune removed arrivals does save, so
+        what a crash can lose is only that count; a duplicate that prunes nothing writes
+        nothing. An ``event_id``, ``run_id`` or ``conversation_id`` longer
         than :data:`MAX_FIELD_CHARS` is :data:`INVALID` (truncating would let two different
         ids collide); only free text (``text``, ``source``, ``kind``) is capped."""
         fields = (event_id, source, conversation_id, run_id, kind)
@@ -245,10 +263,12 @@ class ArrivalStore:
         with self._lock:
             now = self._clock()
             arrivals = self._load()
-            self._prune(arrivals, now)
+            pruned = self._prune(arrivals, now)
             key = event_id
             if key in arrivals:
                 self._counters["duplicates"] += 1  # memory only: see the docstring
+                if pruned:
+                    self._save(arrivals)  # the prune is a change to the file, so it is kept
                 return AddResult(DUPLICATE, dict(arrivals[key]))
             if now - at > self._max_event_age_s:
                 return self._count(arrivals, "dropped_old", DROPPED_OLD)
