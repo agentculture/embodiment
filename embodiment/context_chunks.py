@@ -85,7 +85,7 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     if len(a) != len(b):
         return 0.0
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    if not norm > 0.0:
+    if norm <= 0.0 or math.isnan(norm):
         return 0.0
     return sum(x * y for x, y in zip(a, b)) / norm
 
