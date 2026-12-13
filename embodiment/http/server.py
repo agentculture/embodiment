@@ -2766,6 +2766,15 @@ class DashboardServer:
         with self._lock:
             self._counters.streams_timed_out += 1
 
+    def add_redaction(self, *secrets: str) -> None:
+        """Add secrets learned after start (a run token, D5 c75) to
+        :attr:`redaction_forms`: an event carrying one is dropped from the stream."""
+        forms = redaction_forms(secrets)
+        if not forms:
+            return
+        with self._lock:
+            self.redaction_forms = tuple(dict.fromkeys((*self.redaction_forms, *forms)))
+
     def _count_secret_drop(self) -> None:
         with self._lock:
             self._counters.events_dropped_for_secret += 1
