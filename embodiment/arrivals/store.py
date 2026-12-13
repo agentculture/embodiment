@@ -169,6 +169,8 @@ class ArrivalStore:
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump(body, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, self._path)
             except OSError:
@@ -221,7 +223,12 @@ class ArrivalStore:
         ``at`` is the event's own time. A relayed event older than the age bound, or about
         a run in the run book, is dropped and counted; an arrival from the run reader
         itself (``origin`` run) is never dropped for its run id. A repeated ``event_id``
-        is a :data:`DUPLICATE` and changes nothing but the count."""
+        is a :data:`DUPLICATE` and changes nothing but the count, which is kept in memory
+        only and reaches disk with the next save made for another reason: a relay that
+        retries must not rewrite the file each time, and the duplicate counter can lose its
+        last increments in a crash. An ``event_id``, ``run_id`` or ``conversation_id`` longer
+        than :data:`MAX_FIELD_CHARS` is :data:`INVALID` (truncating would let two different
+        ids collide); only free text (``text``, ``source``, ``kind``) is capped."""
         fields = (event_id, source, conversation_id, run_id, kind)
         if (
             level not in LEVELS
@@ -232,15 +239,17 @@ class ArrivalStore:
             or not event_id
             or not source
             or any(f is not None and not isinstance(f, str) for f in fields)
+            or any(len(f) > MAX_FIELD_CHARS for f in (event_id, run_id, conversation_id) if f)
         ):
             return AddResult(INVALID)
         with self._lock:
             now = self._clock()
             arrivals = self._load()
             self._prune(arrivals, now)
-            key = event_id[:MAX_FIELD_CHARS]
+            key = event_id
             if key in arrivals:
-                return self._count(arrivals, "duplicates", DUPLICATE, arrivals[key])
+                self._counters["duplicates"] += 1  # memory only: see the docstring
+                return AddResult(DUPLICATE, dict(arrivals[key]))
             if now - at > self._max_event_age_s:
                 return self._count(arrivals, "dropped_old", DROPPED_OLD)
             if origin == ORIGIN_RELAY and run_id and self._run_known(run_id):
@@ -250,8 +259,8 @@ class ArrivalStore:
                 "level": level,
                 "origin": origin,
                 "source": source[:MAX_FIELD_CHARS],
-                "conversation_id": _text(conversation_id, MAX_FIELD_CHARS),
-                "run_id": _text(run_id, MAX_FIELD_CHARS),
+                "conversation_id": conversation_id,
+                "run_id": run_id,
                 "kind": _text(kind, MAX_FIELD_CHARS),
                 "text": text[:MAX_TEXT_CHARS],
                 "at": float(at),

@@ -119,6 +119,21 @@ class TestASpokenTurnMayChooseSilence:
         assert _assistant_rows(control)  # the control turn did write Gwen's reply
         assert _codes(h) == _codes(control)  # the silence added none of its own
 
+    def test_a_superseded_turn_that_chose_silence_counts_once(self, harness: Any) -> None:
+        script = Script(_silent())
+        h, _ = _voiced(harness, script)
+        inner = h.app._complete_turn
+
+        def superseding(*args: Any, **kwargs: Any) -> Any:
+            h.app._superseded_serial = h.app._turn_serial  # the room moved on mid-turn
+            return inner(*args, **kwargs)
+
+        h.app._complete_turn = superseding
+        h.app.run_turn(SPOKEN_TO_SOMEONE_ELSE)
+
+        assert _chosen(h) == 1
+        assert len(_silence_events(h)) == 1
+
     def test_it_counts_once_and_publishes_its_reason(self, harness: Any) -> None:
         h, _ = _voiced(harness, Script(_silent()))
         h.app.run_turn(SPOKEN_TO_SOMEONE_ELSE)

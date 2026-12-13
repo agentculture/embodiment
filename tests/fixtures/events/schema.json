@@ -77,7 +77,7 @@
     },
     "silence": {
       "required": ["reason"],
-      "note": "SPEECH-CARRYING (issue 90): Gwen chose silence by calling stay_silent(reason); nothing was spoken or written for the turn. reason: her own short sentence saying why (capped at 300 characters). path: the turn's path, 'voice' or 'typed'. Never a degradation: a chosen silence has its own counter (status turns.chosen_silence)."
+      "note": "SPEECH-CARRYING and LOCAL ONLY (issue 90): never sent to the broker. Gwen chose silence by calling stay_silent(reason); nothing was spoken or written for the turn. reason: her own short sentence saying why (capped at 300 characters). path: the turn's path, 'voice' or 'typed'. Never a degradation: a chosen silence has its own counter (status turns.chosen_silence)."
     }
   }
 }

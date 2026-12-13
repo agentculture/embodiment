@@ -324,7 +324,8 @@ EVENT_KINDS: frozenset[str] = frozenset(
 #: subscription by default (round 2, defect 6b) — pass
 #: ``Bus.subscribe(include_speech=True)`` or an explicit ``kinds=`` to get them.
 #: ``stream`` (deviation d5) too: a typed turn's reasoning and answer as they arrive.
-#: ``silence`` (issue 90) too: its reason is Gwen's own words about what she heard.
+#: ``silence`` (issue 90) too: its reason is Gwen's own words about what she heard (it is
+#: also in :data:`LOCAL_ONLY_KINDS`: kept off the default subscription, never sent out).
 SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream", "silence"})
 
 #: Kinds that never leave this process for the broker. Only ``conversation``:
@@ -336,7 +337,9 @@ SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream
 #: D5 adds ``run`` and ``arrival``: a run's text and an arrival's text must never reach
 #: the broker (culture-agents withholds the same content from it on purpose), so both
 #: kinds carry ids, states and times only, and stay in this process.
-LOCAL_ONLY_KINDS: frozenset[str] = frozenset({"conversation", "run", "arrival"})
+#: ``silence`` (issue 90) too: its ``reason`` is Gwen's own sentence about what she heard,
+#: so it stays in this process although it is a speech kind for subscriptions.
+LOCAL_ONLY_KINDS: frozenset[str] = frozenset({"conversation", "run", "arrival", "silence"})
 
 #: Fixed heartbeat interval, in seconds. A **judgement call**, not a measured
 #: value: 15s is short enough that a dashboard viewer sees the daemon is alive

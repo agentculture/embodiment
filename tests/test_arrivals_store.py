@@ -225,3 +225,75 @@ def test_save_failure_is_a_value_and_nothing_is_kept(tmp_path):
     assert not res.ok
     assert s.list() == []
     assert s.save_failures >= 1
+
+
+def test_save_flushes_and_fsyncs_before_the_replace(tmp_path, monkeypatch):
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(st.os, "fsync", lambda fd: calls.append("fsync") or real_fsync(fd))
+    monkeypatch.setattr(
+        st.os, "replace", lambda a, b: calls.append("replace") or real_replace(a, b)
+    )
+    assert add(make(tmp_path)).status == st.STORED
+    assert calls == ["fsync", "replace"]
+
+
+def _write_count(s, monkeypatch):
+    writes = []
+    real = s._save
+    monkeypatch.setattr(s, "_save", lambda arrivals: writes.append(1) or real(arrivals))
+    return writes
+
+
+def test_a_duplicate_does_not_rewrite_the_file(tmp_path, monkeypatch):
+    s = make(tmp_path)
+    add(s)
+    writes = _write_count(s, monkeypatch)
+    for _ in range(3):
+        assert add(s).status == st.DUPLICATE
+    assert writes == []
+    assert s.status()["duplicates"] == 3
+
+
+def test_the_duplicate_count_reaches_disk_with_the_next_save(tmp_path):
+    s = make(tmp_path)
+    add(s)
+    add(s)
+    add(s, event_id="e2")
+    assert make(tmp_path).status()["duplicates"] == 1
+
+
+def test_a_read_that_prunes_nothing_does_not_write(tmp_path, monkeypatch):
+    s = make(tmp_path)
+    add(s)
+    writes = _write_count(s, monkeypatch)
+    s.list()
+    s.unseen_count()
+    assert writes == []
+
+
+def test_a_read_that_prunes_something_writes_once(tmp_path, monkeypatch):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    clock.t += 31 * DAY
+    writes = _write_count(s, monkeypatch)
+    assert s.list() == []
+    assert writes == [1]
+
+
+def test_an_overlong_event_id_is_refused_not_truncated(tmp_path):
+    s = make(tmp_path)
+    prefix = "x" * st.MAX_FIELD_CHARS
+    assert add(s, event_id=prefix + "a").status == st.INVALID
+    assert add(s, event_id=prefix + "b").status == st.INVALID
+    assert add(s, event_id=prefix).status == st.STORED
+    assert [a["arrival_id"] for a in s.list()] == [prefix]
+
+
+def test_overlong_run_or_conversation_ids_are_refused(tmp_path):
+    s = make(tmp_path)
+    too_long = "y" * (st.MAX_FIELD_CHARS + 1)
+    assert add(s, run_id=too_long).status == st.INVALID
+    assert add(s, conversation_id=too_long).status == st.INVALID
+    assert s.list() == []

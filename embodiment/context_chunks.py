@@ -41,7 +41,7 @@ import math
 import re
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol, Sequence
 
@@ -54,6 +54,12 @@ DEFAULT_MAX_CHUNK_CHARS = 1200
 #: The cap on embedding calls for the strip, per rolling minute.
 MAX_EMBEDS_PER_MINUTE = 30
 RATE_WINDOW_SECONDS = 60.0
+#: The in-memory memo keeps at most this many sentence vectors; past it the least recently
+#: used goes. The number is a choice, not a measurement: a vector is a few KB, so this holds
+#: the memo to a few tens of MB on a daemon that runs for weeks, and far more than one
+#: context has sentences. An evicted sentence comes back from the persistent cache or is
+#: embedded again.
+MAX_MEMO_SENTENCES = 4096
 
 # Linear: one character class, no nesting.
 _SENTENCE_END = re.compile(r"[^.!?\n]+[.!?]*")
@@ -165,7 +171,7 @@ class ContextChunker:
         self._store = cache
         self._recall_busy = recall_busy
         self._clock = clock
-        self._memo: dict[str, list[float]] = {}
+        self._memo: OrderedDict[str, list[float]] = OrderedDict()
         self._calls: deque[float] = deque()
         self._lock = threading.Lock()
         self.embed_calls = 0
@@ -186,7 +192,7 @@ class ContextChunker:
 
     def _vector(self, sentence: str, dims: list[int]) -> Optional[list[float]]:
         key = _hash(sentence)
-        vec = self._memo.get(key)
+        vec = self._memo_get(key)
         if vec is None and self._store is not None:
             vec = _clean(self._store.get(sentence))
         if vec is None:
@@ -201,8 +207,22 @@ class ContextChunker:
             return None
         if not dims:
             dims.append(len(vec))
-        self._memo[key] = vec
+        self._memo_put(key, vec)
         return vec
+
+    def _memo_get(self, key: str) -> Optional[list[float]]:
+        with self._lock:
+            vec = self._memo.get(key)
+            if vec is not None:
+                self._memo.move_to_end(key)
+            return vec
+
+    def _memo_put(self, key: str, vec: list[float]) -> None:
+        with self._lock:
+            self._memo[key] = vec
+            self._memo.move_to_end(key)
+            while len(self._memo) > MAX_MEMO_SENTENCES:
+                self._memo.popitem(last=False)
 
     def chunk(self, context: str) -> ChunkResult:
         """Cut *context* into points. Never sleeps; unembedded sentences are pending."""

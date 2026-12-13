@@ -225,3 +225,39 @@ def test_module_has_no_network_import():
     source = inspect.getsource(context_chunks)
     assert "urllib" not in source
     assert "socket" not in source
+
+
+def _distinct(n):
+    return " ".join(f"Word{i} stands alone." for i in range(n))
+
+
+def test_the_memo_never_exceeds_its_bound(monkeypatch):
+    monkeypatch.setattr(context_chunks, "MAX_MEMO_SENTENCES", 5)
+    chunker = ContextChunker(fake_embed, max_embeds_per_minute=1000)
+    chunker.chunk(_distinct(20))
+    assert len(chunker._memo) == 5
+
+
+def test_a_recent_sentence_survives_and_an_old_one_is_evicted(monkeypatch):
+    monkeypatch.setattr(context_chunks, "MAX_MEMO_SENTENCES", 3)
+    embedder = CountingEmbedder()
+    chunker = ContextChunker(embedder, max_embeds_per_minute=1000)
+    chunker.chunk("Alpha one. Bravo two. Charlie three.")
+    chunker.chunk("Alpha one.")  # alpha is now the most recently used
+    chunker.chunk("Delta four.")  # evicts bravo, the least recently used
+    embedder.texts.clear()
+    chunker.chunk("Alpha one.")
+    assert embedder.texts == []
+    chunker.chunk("Bravo two.")
+    assert embedder.texts == ["Bravo two."]
+
+
+def test_an_evicted_sentence_comes_from_the_persistent_cache_when_given(monkeypatch, tmp_path):
+    monkeypatch.setattr(context_chunks, "MAX_MEMO_SENTENCES", 1)
+    embedder = CountingEmbedder()
+    chunker = ContextChunker(embedder, max_embeds_per_minute=1000, cache=VectorCache(tmp_path))
+    chunker.chunk("Alpha one. Bravo two.")
+    embedder.texts.clear()
+    result = chunker.chunk("Alpha one.")
+    assert embedder.texts == []
+    assert result.complete

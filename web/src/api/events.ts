@@ -222,7 +222,8 @@ export interface ArrivalData extends EventEnvelopeData {
 
 /**
  * Gwen chose silence (issue 90): she called stay_silent(reason), and nothing was
- * spoken or written for the turn. SPEECH-CARRYING: `reason` is her own sentence.
+ * spoken or written for the turn. SPEECH-CARRYING and LOCAL ONLY (never sent to the
+ * broker): `reason` is her own sentence.
  */
 export interface SilenceData extends EventEnvelopeData {
   reason: string;

@@ -1425,9 +1425,14 @@ def test_local_only_kinds_reach_subscribers_but_never_the_broker(kind):
 
 
 def test_gwens_own_events_are_local_only():
-    """d8 keeps ``conversation`` in-process, D5 adds ``run`` and ``arrival``; speech and
-    features still reach the broker."""
-    assert LOCAL_ONLY_KINDS == {"conversation", "run", "arrival"}
+    """d8 keeps ``conversation`` in-process, D5 adds ``run`` and ``arrival``, issue 90
+    ``silence``; the other speech and features still reach the broker."""
+    assert LOCAL_ONLY_KINDS == {"conversation", "run", "arrival", "silence"}
+
+
+def test_silence_is_a_speech_kind_and_local_only():
+    assert "silence" in SPEECH_KINDS
+    assert "silence" in LOCAL_ONLY_KINDS
 
 
 @pytest.mark.parametrize("kind", ["run", "arrival"])
