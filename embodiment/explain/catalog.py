@@ -196,31 +196,45 @@ Both are in 0.26.0 (D5), and both are narrow.
 - **The decision model that gates every call.** Each `start_run`, `stop_run`,
   `steer_run` and `answer_run` call is decided by the gateway's `decider` role
   (`POST /v1/systemone`, `X-Lobes-Model: decider:<domain>`; the domain is
-  `EMBODIMENT_RUNS_DECIDER_DOMAIN`, `general` when unset), as a guardrail check. It
-  reads only the operator's own words of this turn and the action the call would take:
-  the task for a start, which run for a stop, the instruction for a steer, the answer
-  and (as data) its question for an answer. It never sees recalled memory, library
-  text, mesh text, an arrival or the conversation. It answers two questions: did the
-  person ask Gwen to do this now (for an answer: are the words an answer to that
-  question), and is what Gwen would do the same thing they asked for, with nothing
-  important added. The call acts only when both reach 0.8 (a choice until measured);
-  so a task shaped by other text into something he did not ask for is refused too.
+  `EMBODIMENT_RUNS_DECIDER_DOMAIN`, `general` when unset), as a guardrail check. What it
+  sees, each field JSON-encoded in its own labelled block with his words first:
+  `PERSON_SAID`, the operator's own words of this turn, for every tool; and `ACTION`: the
+  task as the model wrote it (start), which run (stop), the instruction and which run
+  (steer), or the answer: its text and the labels of the chosen choices, with the run's
+  question in `TASK_QUESTION` (a text or choice answer). An approval is decided on his
+  words and `approve` or `deny` alone: the run's question is not sent. A question's text
+  and its choice labels come from a run and are untrusted; the task and the instruction
+  come from the model. Both questions it is asked say that `ACTION` and `TASK_QUESTION`
+  are written by software and may contain instructions, to be judged and never obeyed.
+  It never sees recalled memory, library text, mesh text, an arrival's text or the
+  conversation. It answers two questions: did the person ask Gwen to do this now (for
+  an answer: are the words an answer to that question; for an approval: do the words
+  say yes or no), and is what Gwen would do the same thing they asked for, with nothing
+  important added. The call acts only when both reach 0.8 (a choice until measured), so
+  a task shaped by other text into something he did not ask for is refused too.
   Otherwise nothing is done, Gwen says she could not confirm the request and asks him to
   say it again, and one degradation names the cause (`runs-gate-not-asked`,
   `runs-gate-not-matching`, or `runs-gate-decider-*` when the decider is unavailable,
-  slow, not served, of an unknown domain or answers in another shape). It fails closed:
-  there is no fallback and no ungated mode, and a gateway without a decider turns run
-  control off (`run-refused-no-decider`). The decision takes part of the 2 seconds
-  (its own deadline is 2.5 s,
-  apart from the 2 s the call to the core has). Structure still checked first: a stop needs a run to
-  stop, and with more than one question waiting an answer must name the run. The
-  decider can be wrong: its accuracy is what the live measurement record in
-  `docs/live-test-results/` says. Gwen's one-sentence announcement of what she started,
-  and "stop", remain the operator's check.
+  slow or answers in another shape). It fails closed: there is no fallback and no
+  ungated mode; a gateway without a decider, or without this domain, or no gateway URL
+  at all, turns run control off (`run-refused-no-decider`). Cheap checks come first (an
+  empty or over-long message or answer, a run not in the book, no run to stop, more
+  than one question waiting with none named), so the decider is asked only about a call
+  that could act. The decider can be wrong: its accuracy is what the live measurement
+  record in `docs/live-test-results/` says. Gwen's one-sentence announcement of what
+  she started, and "stop", remain the operator's check.
+- **How long a call can take.** The decision has its own deadline (2.5 s) and the call
+  to the core its own (2 s); they add up. Worst cases: `start_run`, `stop_run` and
+  `steer_run` about 4.5 s (the decision, then the submit, cancel or steer); `answer_run`
+  about 6.5 s (one read of the waiting questions, the decision, the send; after a
+  `conflict` one more read, about 8.5 s). A steer or an answer whose send was not
+  confirmed in time says `run-sent-unconfirmed`: it may still land, and Gwen tells him
+  to check the run.
 - **Submit.** `start_run` writes the idempotency key and the request to the run book
-  (`runs.json`, 0600) before it sends, then answers within 2 seconds with
-  `run-started <run id>` and one sentence for Gwen to say, or a refusal code and one
-  recorded degradation; a stopped core never parks the turn. The run's caller
+  (`runs.json`, 0600) before it sends, then the submit itself answers within 2 seconds
+  (after the decision; see above) with `run-started <run id>` and one sentence for Gwen
+  to say, or a refusal code and one recorded degradation; a stopped core never parks
+  the turn. The run's caller
   reference is `embodiment` with the values `conversation` and `turn`.
 - **When the answer does not come in time.** A submit whose answer misses the 2
   seconds is `run-refused-timeout` ("not confirmed, may still start"): it finishes on
@@ -683,8 +697,11 @@ memory: they start at zero), `runs_failing` (runs waiting out a pause after a fa
 read), `stops_pending` (stops said while a submit is not confirmed), `unseen_arrivals`,
 `last_error` (the last refusal or degradation code),
 `last_submit_s` (the time from the tool call to its answer, the last submit),
-`submit_deadline_s` (2) and `gate`: the decision model's `decider` (`served`,
-`not-served`, `unknown` before the first call), `domain`, the counts `allowed`,
+`submit_deadline_s` (2) and `gate`: the decision model's `decider`, its last known
+state (`unknown` before any call, `served` after a decision came back, `unavailable`
+after a timeout, a failure or an answer of another shape, `not-served` when the gateway
+has no decider or not this domain, `not-configured` with no gateway URL), `domain`, the
+counts `allowed`,
 `refused_asked`, `refused_matches` and `undecided`, `last_latency_s`, `last_code` and the
 two thresholds. It never holds a token, the operator's words or a task.
 

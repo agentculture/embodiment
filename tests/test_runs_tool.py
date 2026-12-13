@@ -79,6 +79,9 @@ class FakeLane:
     def can_stop(self, run_id: Optional[str], turn: TurnRef) -> bool:
         return self.stoppable
 
+    def nothing_to_stop(self) -> str:
+        return "run-refused-no-run"
+
     def guarded(self, tool: str, code: str) -> str:
         self.calls.append(("guarded", tool, code))
         return code
@@ -197,6 +200,6 @@ class TestTheTools:
     def test_with_no_run_to_stop_the_decider_is_not_asked(self) -> None:
         lane, specs = _tools("stop")
         lane.stoppable = False
-        specs[STOP_RUN_TOOL_NAME].fn()
+        assert specs[STOP_RUN_TOOL_NAME].fn() == "run-refused-no-run"
         assert lane.decider.requests == []
-        assert lane.calls == [("cancel", None, "typed-3")]  # the lane's own no-run answer
+        assert lane.calls == []  # nothing is sent

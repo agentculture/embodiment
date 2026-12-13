@@ -734,3 +734,30 @@ class TestTheDeciderInTheDaemon:
             if p.is_file() and key in p.read_text("utf-8", "replace")
         ]
         assert written == []
+
+
+def test_main_with_no_gateway_url_builds_no_decider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review S7: an empty gateway URL is a gate that is not configured, not a client."""
+    monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("EMBODIMENT_RUNS_AGENT", AGENT)
+    monkeypatch.setenv("EMBODIMENT_RUNS_HARNESS", HARNESS)
+    monkeypatch.setenv("EMBODIMENT_RUNS_REPOS", REPO)
+    monkeypatch.setattr(
+        app_module, "_config_from_env", _with_gateway(app_module._config_from_env, "")
+    )
+    application = app_module.main()
+    try:
+        assert application.status()["runs"]["gate"]["decider"] == "not-configured"
+    finally:
+        application.close(deadline=2.0)
+
+
+def _with_gateway(inner: Any, url: str) -> Any:
+    import dataclasses
+
+    def config(*args: Any, **kwargs: Any) -> Any:
+        return dataclasses.replace(inner(*args, **kwargs), gateway_url=url)
+
+    return config

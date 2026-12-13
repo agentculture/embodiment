@@ -36,6 +36,8 @@ BODY_MODEL = "clef"
 #: The whole decision's deadline. A choice: a decision took 0.7 s in the measurement of
 #: 2026-12-13 and 1.1 s for the first call after a pause, and with 1.2 s the first live
 #: decision inside the daemon timed out, so the deadline leaves room for a cold call.
+#: It comes before the call to the core (2 s), so a run tool takes up to about 4.5 s, an
+#: answer up to about 6.5 s (``embodiment explain``).
 DECIDER_DEADLINE_S = 2.5
 #: The largest answer read; a decision is a few hundred bytes.
 MAX_RESPONSE_BYTES = 64 * 1024
@@ -96,7 +98,7 @@ def _error_word(raw: bytes) -> str:
     """The error's own word from an error body (``role_infeasible`` ...), or ``""``."""
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # a deeply nested body is no error word either
         return ""
     error = data.get("error") if isinstance(data, dict) else None
     if isinstance(error, dict):
@@ -118,7 +120,7 @@ def _probabilities(raw: bytes, names: list[str]) -> Optional[dict[str, float]]:
     try:
         answers = json.loads(raw)["answers"]
         found = {name: answers[name]["noul"] for name in names}
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):  # deep nesting is a bad answer
         return None
     if not all(
         isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 <= v <= 1.0
@@ -147,6 +149,8 @@ class DeciderClient:
         self.deadline = float(deadline)
         self._transport = transport or urllib_transport
         self._clock = clock
+        #: Answers of another shape (a deeply nested one included), counted.
+        self.bad_answers = 0
 
     def __repr__(self) -> str:
         return f"DeciderClient(domain={self.domain!r}, deadline={self.deadline})"
@@ -184,8 +188,7 @@ class DeciderClient:
             return DeciderAnswer(code=DECIDER_TIMEOUT, latency_s=latency)
         return self._read(box[0], list(questions), latency)
 
-    @staticmethod
-    def _read(got: Any, names: list[str], latency: float) -> DeciderAnswer:
+    def _read(self, got: Any, names: list[str], latency: float) -> DeciderAnswer:
         if not isinstance(got, tuple):
             return DeciderAnswer(code=DECIDER_UNAVAILABLE, latency_s=latency)
         status, raw = got
@@ -193,5 +196,6 @@ class DeciderClient:
             return DeciderAnswer(code=_code_for(status, raw), latency_s=latency, status=status)
         found = _probabilities(raw, names)
         if found is None:
+            self.bad_answers += 1
             return DeciderAnswer(code=DECIDER_BAD_ANSWER, latency_s=latency, status=status)
         return DeciderAnswer(probabilities=found, latency_s=latency, status=status)

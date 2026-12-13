@@ -122,9 +122,11 @@ spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integratio
 chosen silence, its `silence` event local only; the runs lane (`runs/`): the cited control client,
 the run book, the lane that submits and follows runs, the tools `start_run`, `stop_run`,
 `steer_run` and `answer_run` on spoken, typed and page-recorded turns, each call gated by a
-decision model (`runs/gate.py` over `decider.py`: the gateway's `decider` role reads only the
-operator's own words and the proposed action, both of its questions must reach 0.8, and it fails
-closed; accuracy is what the live record in `docs/live-test-results/` says), and the arrivals
+decision model (`runs/gate.py` over `decider.py`: the gateway's `decider` role reads the operator's
+own words and the proposed action, each JSON-encoded in its own block, and for a text or choice
+answer the run's question, which is untrusted; an approval is decided on his words alone; both of
+its questions must reach 0.8, and it fails closed; accuracy is what the live record in
+`docs/live-test-results/` says), and the arrivals
 store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
 guard); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
 Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, t17): a normal or
@@ -495,7 +497,8 @@ embodiment/
                         (paused, never dropped); an arrival on disk before the cursor passes
     tool.py             start_run / stop_run / steer_run / answer_run specs
     gate.py             the run-control gate: the decider reads the operator's own words and
-                        the proposed action; asked and matches must reach 0.8; fails closed;
+                        the proposed action (and a text answer's question, untrusted), each
+                        JSON-encoded; asked and matches must reach 0.8; fails closed;
                         a guardrail check, not authentication
     control.py          RunControl: list, show, steer, stop, answer for routes and tools
     words.py            ByWords: steer and answer from the operator's words; never guesses

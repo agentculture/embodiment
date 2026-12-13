@@ -407,3 +407,28 @@ class TestNoTokenInAnyResponse:
         assert len(rig.bodies) == 11
         assert [b for b in rig.bodies if token in b] == []
         assert [b for b in rig.bodies if "run_token" in b] == []
+
+
+class TestTheBodyLimitFitsTheMessageLimit:
+    """Review N9: a 4000-character Hebrew steer is about 24 KB as escaped JSON."""
+
+    def test_a_full_length_hebrew_steer_is_taken(self, rig: Rig) -> None:
+        run_id = rig.run()
+        message = "א" * control_module.MAX_MESSAGE_CHARS
+        assert len(json.dumps({"message": message}).encode()) > 8192
+        status, _ = rig.call("POST", steer_route(run_id), {"message": message})
+        assert status == 200
+        assert rig.core.steers[0]["message"] == message
+
+    def test_the_limit_is_sized_from_the_message_limit(self) -> None:
+        from embodiment.http import run_routes
+
+        assert run_routes.RUN_BODY_MAX_BYTES >= (
+            control_module.MAX_MESSAGE_CHARS * run_routes.MAX_JSON_BYTES_PER_CHAR
+        )
+
+    def test_the_routes_text_limit_is_the_controls(self) -> None:
+        from embodiment.http import run_routes
+
+        assert run_routes.MAX_TEXT_CHARS == control_module.MAX_MESSAGE_CHARS
+        assert run_routes.MAX_TEXT_CHARS == control_module.MAX_ANSWER_CHARS

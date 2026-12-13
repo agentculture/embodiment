@@ -114,7 +114,7 @@ class TestSteerByWords:
         rig.steer(message="use the other branch")
         state = rig.lane.decider.requests[-1]["state"]
         assert '"tell it to use the other branch"' in state
-        assert "use the other branch" in state.split("What Gwen would do now:")[1]
+        assert "use the other branch" in state.split(gate_module.ACTION_LABEL)[1]
         assert run_id not in state  # the latest run is named as such, not by its id
 
     def test_a_turn_that_is_not_the_operators_sends_nothing(self, rig: Rig) -> None:
@@ -206,14 +206,14 @@ class TestAnswerByWords:
         assert rig.answer(choices=["blue"]).startswith(tool_module.ANSWER_SENT)
         assert rig.core.answers[0]["choice_ids"] == ["c2"]
 
-    def test_a_label_that_matches_nothing_sends_nothing_and_lists_the_choices(
+    def test_a_label_that_matches_nothing_sends_nothing_and_lists_the_choice_ids(
         self, rig: Rig
     ) -> None:
         self._wait(rig, CONVERSATION, "Red", "Blue")
         rig.words = "green"
         result = rig.answer(choices=["green"])
         assert result.startswith("run-refused-bad-answer")
-        assert '"Red"' in result
+        assert "c1, c2" in result  # the ids, never the run's labels
         assert rig.core.answers == []
 
     def test_a_second_answer_is_reported_as_answered(self, rig: Rig) -> None:
@@ -238,7 +238,8 @@ class TestAnswerByWords:
         rig.answer(answer="teal")
         body = rig.lane.decider.requests[-1]
         assert SECRET_QUESTION_TEXT in body["state"]
-        assert body["questions"]["asked"]["instructions"] == gate_module.QUESTION_ANSWERS
+        asked = body["questions"]["asked"]["instructions"]
+        assert asked.startswith(gate_module.QUESTION_ANSWERS)
 
     def test_with_more_than_one_waiting_the_decider_is_not_asked(self, rig: Rig) -> None:
         self._wait(rig)
