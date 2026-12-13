@@ -30,6 +30,7 @@
   --tape: #e3d9bf;
   --warn: #8a5a00;
   --warn-soft: #fff1d6;
+  --st-waiting: #b56a00;
   --ok: #0c8a0c;
   --danger: #b3261e;
   --good: #0ca30c;
@@ -99,6 +100,7 @@
     --tape: #2c4872;
     --warn: #ffc16b;
     --warn-soft: #3a3320;
+    --st-waiting: #e09c00;
     --ok: #6fd3a0;
     --k-newspaper: #3987e5;
     --k-document: #d95926;
@@ -131,6 +133,7 @@
   --tape: #2c4872;
   --warn: #ffc16b;
   --warn-soft: #3a3320;
+  --st-waiting: #e09c00;
   --ok: #6fd3a0;
   --k-newspaper: #3987e5;
   --k-document: #d95926;
@@ -871,3 +874,38 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
   white-space: pre-wrap; overflow-wrap: anywhere;
   border-inline-start: 3px solid var(--rule); background: var(--well); border-radius: var(--radius-s);
 }
+
+/* ---------- states and arrivals (D5 t21; docs/d5/design/Arrivals.dc.html) ----------
+   One state is one word with a dot. The dot alone carries the colour: no card, band or
+   button is filled with a state colour. The unread mark on an entry is the ink border. */
+.state { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; }
+.state__dot { flex: none; fill: currentColor; stroke: none; }
+.state__word { font-weight: 700; font-size: var(--step--1); color: var(--ink); }
+.state[data-state="waiting"] { color: var(--st-waiting); }
+.state[data-state="running"] { color: var(--cobalt); }
+.state[data-state="failed"] { color: var(--danger); }
+.state[data-state="unread"] { color: var(--ink); }
+.state[data-state="done"] { color: var(--cobalt); }
+.state[data-state="done"] .state__dot, .state[data-state="quiet"] .state__dot { fill: none; stroke: currentColor; }
+.state[data-state="quiet"] { color: var(--muted); }
+.state[data-state="queued"] .state__dot { color: var(--cobalt); opacity: 0.45; }
+
+.turn--arrival { padding-block: 0.4rem; }
+.arrival {
+  display: grid; gap: 0.45rem; text-align: start;
+  border: 1px solid var(--rule); border-radius: var(--radius-m); background: var(--sheet);
+  padding-block: 0.65rem; padding-inline: 0.8rem;
+}
+.arrival[data-unread="true"] { border-color: var(--ink); }
+.arrival__head { display: flex; align-items: center; gap: 0.5rem; font-size: var(--step--1); color: var(--quiet); min-inline-size: 0; }
+.arrival__head b { color: var(--ink); font-weight: 750; }
+.arrival__id { font-family: var(--mono); font-size: 0.78rem; color: var(--quiet); }
+.arrival__source { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrival__time { margin-inline-start: auto; flex: none; }
+.arrival blockquote {
+  margin: 0; padding-block: 0.4rem; padding-inline: 0.7rem; text-align: start; overflow-wrap: anywhere; white-space: pre-wrap;
+  background: var(--well); border-radius: var(--radius-s); font-size: 0.92rem;
+}
+.arrival__queued { display: inline-flex; color: var(--quiet); }
+.row-side--dot { display: inline-flex; align-items: center; gap: 0.4rem; }
+.ws-bar .state { margin-inline-start: 0.25rem; }

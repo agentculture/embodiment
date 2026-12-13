@@ -30,6 +30,10 @@ import { HistoryPane } from "./components/HistoryPane";
 import { MeshCards } from "./components/MeshCards";
 import { openAskCount } from "./api/mesh";
 import { PastConversation } from "./components/PastConversation";
+import { ArrivalEntries } from "./components/ArrivalEntry";
+import { StateDot } from "./components/StateDot";
+import { arrivalsFor, unreadByConversation } from "./api/arrivals";
+import { useArrivals } from "./hooks/useArrivals";
 import type { ConversationSummary } from "./api/history";
 import { StatsView } from "./components/StatsView";
 import { Shelf } from "./components/Shelf";
@@ -278,6 +282,26 @@ export default function App({
   // An earlier conversation shown read-only in the middle; null is the live one.
   const [past, setPast] = useState<ConversationSummary | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
+  // Arrivals (D5 t21): what reached Gwen without the operator speaking. Read from the daemon on
+  // every connect and when the stream says one came; shown as entries in their conversation.
+  const { arrivals, unseen: unseenArrivals, markSeen: markArrivalSeen } = useArrivals({
+    events: stream.arrivals,
+    connected: stream.status === "connected",
+    secret: appliedSecret,
+  });
+  const [liveId, setLiveId] = useState<string | null>(null);
+  const unread = useMemo(() => unreadByConversation(arrivals), [arrivals]);
+  const entriesFor = (conversationId: string | null) => {
+    const list = arrivalsFor(arrivals, conversationId, liveId);
+    return {
+      count: list.length,
+      list: <ArrivalEntries arrivals={list} onSeen={(id) => void markArrivalSeen([id])} />,
+    };
+  };
+  // An arrival may open a conversation: the list is read again when the count changes.
+  useEffect(() => {
+    if (arrivals.length > 0) setHistoryKey((k) => k + 1);
+  }, [arrivals.length]);
   // "New conversation" (operator, 2026-10-24): a fresh thread, and the voice
   // transcript from this point on; the ended one is in the history pane.
   const [liveKey, setLiveKey] = useState(0);
@@ -609,6 +633,7 @@ export default function App({
               onClick={() => setLeftOpen(true)}
             >
               <Icon d={ICON_HISTORY} size={18} />
+              {unseenArrivals > 0 && <StateDot state="unread" />}
               <span className="rail-label">Conversations</span>
             </button>
           )}
@@ -617,6 +642,8 @@ export default function App({
               secret={appliedSecret}
               openId={past ? past.id : null}
               refreshKey={historyKey}
+              unread={unread}
+              onItems={(items) => setLiveId(items.find((c) => c.current)?.id ?? null)}
               onOpen={(c) => {
                 setPast(c && !c.current ? c : null);
                 if (!wide(861)) setLeftOpen(false);
@@ -659,6 +686,7 @@ export default function App({
               >
                 <Icon d={ICON_HISTORY} size={16} />
                 <span className="lbl">Conversations</span>
+                {unseenArrivals > 0 && <StateDot state="unread" />}
               </button>
               <span className="ws-sp" />
               <button
@@ -685,6 +713,7 @@ export default function App({
                   onAnswer,
                   liveText: stream.liveText,
                   placeholder: narrow ? "Ask Gwen" : "Continue this conversation",
+                  entries: entriesFor(past.id),
                 }}
               />
               </>
@@ -706,6 +735,7 @@ export default function App({
               secret={appliedSecret}
               replyEvents={transcriptNow}
               liveText={stream.liveText}
+              entries={entriesFor(null)}
               s2sRole={stream.s2sRole ?? undefined}
               onOpenCitation={openCitation}
               onAnswer={onAnswer}

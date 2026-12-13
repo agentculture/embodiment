@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { fetchConversations, type ConversationSummary, type HistoryClientOptions } from "../api/history";
 import { dayLabel } from "../api/kinds";
+import { StateDot } from "./StateDot";
 
 export interface HistoryPaneProps {
   secret?: string;
@@ -22,6 +23,11 @@ export interface HistoryPaneProps {
   onNew?: () => void;
   /** Why the last New conversation was refused, shown under the button. */
   newError?: string | null;
+  /** Unseen arrivals per conversation id (`unreadByConversation`; null: none named). A
+   *  conversation with one has the Unread dot; "Now" counts the live one's and the unnamed. */
+  unread?: ReadonlyMap<string | null, number>;
+  /** Called with each list the pane loads, so the page knows which conversation is live. */
+  onItems?: (items: ConversationSummary[]) => void;
 }
 
 function timeOf(ts: number | null): string {
@@ -33,7 +39,7 @@ function dayOf(ts: number | null): string {
   return ts === null ? "" : new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0, onOpen, onClose, onNew, newError }: HistoryPaneProps) {
+export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0, onOpen, onClose, onNew, newError, unread, onItems }: HistoryPaneProps) {
   const [items, setItems] = useState<ConversationSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,6 +49,7 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
       if (!live) return;
       if (r.ok) {
         setItems(r.value);
+        onItems?.(r.value);
         setError(null);
       } else setError(r.code);
     });
@@ -53,6 +60,8 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
   }, [secret, refreshKey]);
 
   const past = items.filter((c) => !c.current);
+  const liveId = items.find((c) => c.current)?.id ?? null;
+  const nowUnread = (unread?.get(null) ?? 0) + (liveId === null ? 0 : (unread?.get(liveId) ?? 0));
   const days = new Map<string, ConversationSummary[]>();
   for (const c of past) days.set(dayOf(c.last), [...(days.get(dayOf(c.last)) ?? []), c]);
 
@@ -90,7 +99,10 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
         >
           <span className="conv-dot" aria-hidden="true" />
           <span className="row-title">Now</span>
-          <span className="row-side">current</span>
+          <span className="row-side row-side--dot">
+            {nowUnread > 0 && <StateDot state="unread" />}
+            current
+          </span>
         </button>
         {error && (
           <p className="library-error" role="alert">
@@ -113,7 +125,10 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
                 <span className="row-title" dir="auto">
                   {c.title || "Untitled"}
                 </span>
-                <span className="row-side">{timeOf(c.last)}</span>
+                <span className="row-side row-side--dot">
+                  {(unread?.get(c.id) ?? 0) > 0 && <StateDot state="unread" />}
+                  {timeOf(c.last)}
+                </span>
               </button>
             ))}
           </section>
