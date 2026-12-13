@@ -348,11 +348,12 @@ _INLET_CODE_RE = re.compile(r"`((?:http|inlet)-[a-z-]+)`")
 
 
 def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
+    from embodiment.arrivals import inlet
     from embodiment.http import guard, server
 
     wire = {
         value
-        for module in (server, guard)
+        for module in (server, guard, inlet)
         for name, value in vars(module).items()
         if name.endswith("_CODE") and isinstance(value, str)
     }
@@ -361,3 +362,15 @@ def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
     named = set(_INLET_CODE_RE.findall(str(text))) - {"inlet-credential"}
     assert named
     assert sorted(named - wire) == []
+
+
+def test_the_inlet_explain_text_states_the_numbers_the_code_uses() -> None:
+    from embodiment.arrivals import inlet, store
+
+    text = str(next(t for t in ENTRIES.values() if "POST /api/inlet/event" in str(t)))
+    assert f"more than {inlet.MAX_EVENTS_PER_WINDOW} events" in " ".join(text.split())
+    assert f"or {inlet.MAX_EVENTS_PER_SOURCE_PER_WINDOW} from one" in " ".join(text.split())
+    assert f"up to {store.MAX_TEXT_CHARS} characters" in " ".join(text.split())
+    assert f"more than {int(store.MAX_EVENT_AGE_S // 3600)} hours old" in " ".join(text.split())
+    for outcome in inlet.OUTCOMES:
+        assert f"`{outcome}`" in text

@@ -46,8 +46,11 @@ MAX_EVENT_AGE_S = 24 * 3600.0
 MAX_ARRIVAL_AGE_S = 30 * 24 * 3600.0
 #: Cap on arrivals kept; past it the oldest are pruned whatever their age.
 MAX_KEPT_ARRIVALS = 500
-#: Cap on a stored text, so the file stays bounded whatever a workflow sends.
-MAX_TEXT_CHARS = 2000
+#: Cap on a stored text, so the file stays bounded whatever a workflow sends. The event
+#: inlet's longest accepted text is this same number (``http.server.INLET_TEXT_MAX_CHARS``
+#: reads it): a text the route accepts is kept whole, never cut without a word. It was 2000
+#: while the inlet accepted 4000 (D5 t18); the number is the agent's, the spec gives none.
+MAX_TEXT_CHARS = 4000
 #: Cap on the length of an id, a source or a conversation id.
 MAX_FIELD_CHARS = 200
 #: The core removes a run's directory after this long; the run book uses it (c81) and a

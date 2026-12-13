@@ -151,17 +151,33 @@ Both are in 0.26.0 (D5), and both are narrow.
   key is dropped. A bad body is 400 (`inlet-bad-event`, or `http-bad-request`
   when it is not a JSON object); a request that passed the guard and is not a POST is
   405 (an unauthenticated one is refused by the guard first). `time` as a number must
-  be finite and not negative. The inlet accepts text up to 4000 characters, but the
-  arrivals store, which is not wired yet, keeps only the first 2000 of them. The answer is
-  `{"ok": true, "code": "", "id": <the event id>, "outcome": <word>}`, where
-  `outcome` is what the daemon's event store says (`accepted`, or `duplicate` for a
-  repeated `id`); a refusal from the store keeps its own code and status.
-  **The daemon creates the credential at start and nothing is bound to the route:**
-  the file is written (mode 0600) and the credential is in every scrub set (a reply,
-  a bus event, the page's stream), but the guard is not given it yet, so every
-  request is refused 401, and a request that did carry a configured credential would
-  pass the guard and be answered 503 (`http-control-unbound`). The route's rules are
-  on disk and tested; the relay and the store behind it are not here yet.
+  be finite and not negative. The answer is
+  `{"ok": true, "code": "", "id": <the event id>, "outcome": <word>}` and the arrival is on disk
+  before it comes. Outcomes, each a 200 a relay must not retry: `accepted` (stored),
+  `duplicate` (the id was seen: nothing more is stored, the first text stands), `stale`
+  (the event's own `time` is more than 24 hours old: dropped), `run-known` (its `run_id` is a
+  run Gwen started, which she reads from the core herself: dropped) and `capped` (more than 60
+  events stored in 10 minutes, or 20 from one `source`: dropped; a repeated id or a dropped
+  event does not use up the cap). Refusals: 400 `inlet-bad-event` (a body the store cannot
+  keep) and 503 `inlet-store-failed` (the file could not be saved: send it again), and 503
+  `inlet-store-unavailable` when no store is bound. `status()["inlet"]` counts `accepted`,
+  `duplicate`, `refused`, `stale`, `capped` and `run_known` (in memory: zero at each start) and
+  states the cap. `text` is kept whole up to 4000 characters (one number, shared by the route and
+  the store). `level` is `quiet`, `normal` or `urgent`; anything else, or none, is `normal`.
+  `time` is epoch seconds (a number, or a number in a string) or an ISO 8601 string (no zone is
+  UTC); a missing, unparseable or future time is taken as now. `conversation` continues a
+  conversation Gwen has; an event naming none, or one she lacks, starts a new conversation,
+  whose first row is her own note that an event arrived (`via: "event"`, no words of the event
+  and none of the operator). `type` is kept as the arrival's kind, `run_id` is kept. A stored
+  event shows as an `arrival` bus event (no text) and wakes the worker that starts a turn with no
+  operator words, the event inside the one fence; in that turn, and in the operator's next turn
+  when the operator's own words did not ask, `remember`, `forget` and `set_todo_done` are
+  refused. **What a relay author sends:** from this machine only (loopback; a public hostname is
+  403), a JSON `POST` with `Content-Length`, the header `Authorization: Bearer <the contents of
+  the file inlet-credential in the daemon's state directory>`, and an `id` that is the same on
+  every delivery of the same event. The daemon creates the credential file (mode 0600) at start
+  and scrubs it from replies, bus events and the stream. The relay's own rules and workflows live
+  in culture-rules and are not here.
 - **The runs lane: `start_run`, `stop_run`, `steer_run` and `answer_run`.** Off
   unless configured: with the default configuration no run tool is offered on any turn
   and nothing is sent to the culture-agents core. Three names turn it on, set together

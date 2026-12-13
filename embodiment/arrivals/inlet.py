@@ -1,0 +1,333 @@
+"""The event inlet's control: a relayed event becomes one arrival (D5 t18).
+
+Spec claims c31 and h20 (one inlet, a repeated id creates no second entry), c76 and h59
+(an event older than a stated age is dropped and counted), c77 and h60 (a relayed event
+about a run in Gwen's run book is dropped and counted), c40 (an event continues the
+conversation it names or starts a new one) and c82 (every outcome is counted and every
+refusal has a declared code); obligation o1's store half (culture-agents
+``docs/specs/2026-12-12-d5-embodiment-integration.md``).
+
+The route (:mod:`embodiment.http.server`) has already checked the credential and the shape
+of the event. :meth:`EventInlet.accept` decides what became of it and returns what the
+route needs: ``{"ok": True, "outcome": ...}`` or ``{"ok": False, "code", "http_status"}``.
+The arrival is on disk (:class:`~embodiment.arrivals.store.ArrivalStore`, which saves
+before it answers) before this returns. What belongs to the daemon (whether a conversation
+exists, writing the first row of a new one, the bus and the wake-up of the worker that
+starts a turn) is lent as an :class:`InletHost`, so this module has no daemon in it.
+
+Nothing here raises. Every number is a named constant; none comes from the spec, which
+states no cap, and each says so.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Deque, Optional
+
+from embodiment.arrivals import store as arrivals
+from embodiment.session import generate_session_id
+
+#: What an accepted request answers (the route puts it in ``outcome``): each is a 2xx. A
+#: relay must not retry any of these: the event was stored, or was deliberately not.
+ACCEPTED, DUPLICATE, STALE, CAPPED, RUN_KNOWN = (
+    "accepted",
+    "duplicate",
+    "stale",
+    "capped",
+    "run-known",
+)
+OUTCOMES = (ACCEPTED, DUPLICATE, STALE, CAPPED, RUN_KNOWN)
+
+#: The declared codes of a refusal. The first is the route's own code for a bad event (the
+#: route and this module agree: a test pins it); the store cannot save is a 503 so a relay
+#: that retries gets it in once the disk is back.
+INLET_BAD_EVENT_CODE = "inlet-bad-event"
+INLET_STORE_FAILED_CODE = "inlet-store-failed"
+INLET_UNBOUND_CODE = "inlet-store-unavailable"
+#: A degradation (the ledger), not a refusal: the arrival is stored and shown, but its new
+#: conversation could not be opened, so a turn about it continues the live conversation.
+INLET_CONVERSATION_FAILED_CODE = "inlet-conversation-failed"
+
+#: The cap on relayed events accepted per window. **Chosen here, not taken from the spec**
+#: (which says only that a relay that floods must not fill the store or make Gwen talk
+#: without end, and that the capped count is read from status). A sliding window of ten
+#: minutes, the span of the mesh's and the turns' own caps. Sixty in all is one event per
+#: ten seconds on average, far above what the four kinds the spec proves produce, and at
+#: most 60 x 6 = 360 arrivals an hour, inside the store's 500. One source gets a third of
+#: it, so a loop in one workflow cannot starve the others. Only an event that is stored
+#: uses a place: a repeated id, an old event and an event about a known run use none.
+MAX_EVENTS_PER_WINDOW = 60
+MAX_EVENTS_PER_SOURCE_PER_WINDOW = 20
+CAP_WINDOW_S = 600.0
+
+#: The longest text of a conversation's first row (an event's source and type, cleaned).
+ROW_LABEL_CHARS = 60
+_ROW_LABEL_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-")
+ROW_TEXT = "An event arrived from {source} ({kind}). Its words are quoted below, as data."
+
+#: The bus kind for a new arrival (the runs lane's own).
+ARRIVAL_EVENT = "arrival"
+#: Names of the event's fields the route validated.
+_ID, _SOURCE, _TYPE, _TEXT = "id", "source", "type", "text"
+_LEVEL, _RUN_ID, _CONVERSATION = "level", "run_id", "conversation_id"
+_OK = "ok"
+#: The counters' names (``status()["inlet"]``), one per outcome, and ``refused``.
+_C_ACCEPTED, _C_DUPLICATE, _C_REFUSED = "accepted", "duplicate", "refused"
+_C_STALE, _C_CAPPED, _C_RUN_KNOWN = "stale", "capped", "run_known"
+
+
+@dataclass(frozen=True)
+class InletHost:
+    """What the daemon lends the inlet.
+
+    *conversation_exists*: does Gwen have this conversation. *open_conversation*: write the
+    first row of a new conversation (its id, the event's source and type); ``False`` when
+    it could not. *publish*: a bus event, which also wakes the worker that starts a turn.
+    *record*: a degradation for the ledger.
+    """
+
+    conversation_exists: Callable[[str], bool]
+    open_conversation: Callable[[str, str, str], bool]
+    publish: Callable[[str, dict[str, Any]], None]
+    record: Callable[[str, str], None]
+
+
+def level_of(value: Any) -> str:
+    """The store's level for an event's: quiet, normal or urgent as named; any other word,
+    or none, is **normal**, the spec's default (owner decision, 2026-12-12)."""
+    return value if isinstance(value, str) and value in arrivals.LEVELS else arrivals.NORMAL
+
+
+def _epoch(value: Any) -> Optional[float]:
+    """An epoch number, an epoch in a string, or an ISO 8601 string, as epoch seconds."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    try:
+        return float(text) if text.replace(".", "", 1).isdigit() else _iso(text)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _iso(text: str) -> Optional[float]:
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)  # a stamp with no zone is UTC
+    return parsed.timestamp()
+
+
+def event_time(value: Any, now: float) -> float:
+    """The event's own time, for the age rule.
+
+    An epoch number, a number in a string, or an ISO 8601 string. **An absent or
+    unparseable time is *now***: an event that has just arrived and says nothing of its
+    age is taken as new (the relay's rules, not Gwen, condition on time, c76). A time in
+    the future is also *now*: a clock that runs ahead must not make an event immune to the
+    age rule.
+    """
+    stamp = _epoch(value)
+    if stamp is None or stamp > now:
+        return now
+    return stamp
+
+
+def _clean(value: Any) -> str:
+    text = "".join(ch if ch in _ROW_LABEL_OK else "-" for ch in str(value or ""))
+    return text[:ROW_LABEL_CHARS] or "unknown"
+
+
+def conversation_row_text(source: Any, kind: Any) -> str:
+    """The first row of a conversation an event starts: the daemon's fixed words and the
+    event's source and type, cleaned to a plain label. It holds none of the event's text
+    and no operator words."""
+    return ROW_TEXT.format(source=_clean(source), kind=_clean(kind))
+
+
+def new_conversation_id() -> str:
+    """A conversation id: the daemon's own, never derived from the event."""
+    return generate_session_id()
+
+
+class _Window:
+    """Stores in the last window, by a monotonic clock, in total and per source."""
+
+    def __init__(self, total: int, per_source: int, window_s: float) -> None:
+        self._total, self._per_source, self._window_s = total, per_source, window_s
+        self._all: Deque[float] = deque()
+        self._by_source: dict[str, Deque[float]] = {}
+
+    def _slide(self, now: float) -> None:
+        while self._all and now - self._all[0] >= self._window_s:
+            self._all.popleft()
+        for source in list(self._by_source):
+            stamps = self._by_source[source]
+            while stamps and now - stamps[0] >= self._window_s:
+                stamps.popleft()
+            if not stamps:
+                del self._by_source[source]
+
+    def allows(self, source: str, now: float) -> bool:
+        self._slide(now)
+        return len(self._all) < self._total and len(self._by_source.get(source, ())) < (
+            self._per_source
+        )
+
+    def note(self, source: str, now: float) -> None:
+        self._all.append(now)
+        self._by_source.setdefault(source, deque()).append(now)
+
+    def sources(self, now: float) -> int:
+        self._slide(now)
+        return len(self._by_source)
+
+    def used(self, now: float) -> int:
+        self._slide(now)
+        return len(self._all)
+
+
+_COUNTERS = (_C_ACCEPTED, _C_DUPLICATE, _C_REFUSED, _C_STALE, _C_CAPPED, _C_RUN_KNOWN)
+_BY_STATUS = {
+    arrivals.DUPLICATE: (_C_DUPLICATE, DUPLICATE),
+    arrivals.DROPPED_OLD: (_C_STALE, STALE),
+    arrivals.DROPPED_RUN_KNOWN: (_C_RUN_KNOWN, RUN_KNOWN),
+}
+
+
+def _answer(outcome: str) -> dict[str, Any]:
+    return {_OK: True, "outcome": outcome}
+
+
+def _refusal(code: str, status: int) -> dict[str, Any]:
+    return {_OK: False, "code": code, "http_status": status}
+
+
+class EventInlet:
+    """The control the route calls for a relayed event. Never raises."""
+
+    def __init__(
+        self,
+        store: Optional[arrivals.ArrivalStore],
+        host: InletHost,
+        *,
+        wall: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+        total_cap: int = MAX_EVENTS_PER_WINDOW,
+        source_cap: int = MAX_EVENTS_PER_SOURCE_PER_WINDOW,
+        window_s: float = CAP_WINDOW_S,
+    ) -> None:
+        self._store = store
+        self._host = host
+        self._wall = wall
+        self._monotonic = monotonic
+        self._caps = (total_cap, source_cap, window_s)
+        self._window = _Window(total_cap, source_cap, window_s)
+        self._lock = threading.Lock()
+        self._counts = dict.fromkeys(_COUNTERS, 0)
+
+    def accept(self, event: dict[str, Any]) -> dict[str, Any]:
+        """What became of one validated event; see the module docstring."""
+        if self._store is None:
+            return _refusal(INLET_UNBOUND_CODE, 503)
+        with self._lock:
+            result, stored, fresh = self._decide(self._store, event)
+        if stored is not None:
+            self._announce(stored, fresh)
+        return result
+
+    # -- the decision, under the lock: one id is decided once ---------------------------
+    def _decide(
+        self, store: arrivals.ArrivalStore, event: dict[str, Any]
+    ) -> tuple[dict[str, Any], Optional[dict[str, Any]], bool]:
+        """(the answer, the arrival when stored, whether its conversation is a new one)."""
+        source = str(event[_SOURCE])
+        now, tick = self._wall(), self._monotonic()
+        known = store.get(event[_ID]) is not None
+        if not known and not self._window.allows(source, tick):
+            self._counts[_C_CAPPED] += 1
+            return _answer(CAPPED), None, False
+        conversation, fresh = None, False
+        if not known:
+            conversation, fresh = self._conversation(event.get("conversation"))
+        added = store.add(
+            event[_ID],
+            level_of(event.get(_LEVEL)),
+            source,
+            event[_TEXT],
+            event_time(event.get("time"), now),
+            conversation_id=conversation,
+            run_id=event.get(_RUN_ID),
+            kind=event[_TYPE],
+        )
+        if added.status in _BY_STATUS:
+            counter, outcome = _BY_STATUS[added.status]
+            self._counts[counter] += 1
+            return _answer(outcome), None, False
+        if added.status != arrivals.STORED:
+            return self._refuse(added.status), None, False
+        self._window.note(source, tick)
+        self._counts[_C_ACCEPTED] += 1
+        return _answer(ACCEPTED), added.arrival, fresh
+
+    def _refuse(self, status: str) -> dict[str, Any]:
+        self._counts[_C_REFUSED] += 1
+        if status == arrivals.SAVE_FAILED:
+            self._host.record(INLET_STORE_FAILED_CODE, "the arrival could not be saved")
+            return _refusal(INLET_STORE_FAILED_CODE, 503)
+        return _refusal(INLET_BAD_EVENT_CODE, 400)
+
+    def _conversation(self, named: Any) -> tuple[str, bool]:
+        """The conversation the event names when Gwen has it; else a new id (c40), and
+        True. A new id is only a name here: its first row is written once the arrival is
+        stored."""
+        if isinstance(named, str) and named and self._host.conversation_exists(named):
+            return named, False
+        return new_conversation_id(), True
+
+    # -- after the arrival is on disk ---------------------------------------------------
+    def _announce(self, arrival: dict[str, Any], fresh: bool) -> None:
+        conversation = arrival[_CONVERSATION]
+        if fresh:
+            opened = self._host.open_conversation(
+                conversation, arrival[_SOURCE], arrival.get("kind") or ""
+            )
+            if not opened:
+                self._host.record(
+                    INLET_CONVERSATION_FAILED_CODE,
+                    "an event's new conversation could not be opened",
+                )
+        self._host.publish(
+            ARRIVAL_EVENT,
+            {
+                "id": arrival["arrival_id"],
+                _LEVEL: arrival[_LEVEL],
+                _SOURCE: arrival[_SOURCE],
+                _CONVERSATION: conversation,
+                "seen": False,
+                "at": arrival["received_at"],
+                **({_RUN_ID: arrival[_RUN_ID]} if arrival.get(_RUN_ID) else {}),
+            },
+        )
+
+    # -- status -------------------------------------------------------------------------
+    def status(self) -> dict[str, Any]:
+        """``status()["inlet"]``: the counters (kept in memory: zero at each start), the
+        cap and its use, and the age after which an event is stale."""
+        total, per_source, window_s = self._caps
+        with self._lock:
+            tick = self._monotonic()
+            return {
+                **self._counts,
+                "cap": {"total": total, "per_source": per_source, "window_s": window_s},
+                "in_window": self._window.used(tick),
+                "sources_tracked": self._window.sources(tick),
+                "max_event_age_s": arrivals.MAX_EVENT_AGE_S,
+            }

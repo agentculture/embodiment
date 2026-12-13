@@ -49,6 +49,9 @@ VIA_UNKNOWN = "unknown"
 #: Another agent's message over the Culture mesh (q6 = c): the speaker in an agent
 #: conversation is that agent, not the operator.
 VIA_MESH = "mesh"
+#: An event a workflow relayed through the inlet (D5 t18): the first row of a conversation
+#: it starts, and nobody's words but the daemon's own note about it. Never the operator's.
+VIA_EVENT = "event"
 #: One line per tag, carried in every export so a reader (culture-rules, the
 #: library's later quality/coherence scoring) never has to guess what a tag means.
 EVIDENCE = {
@@ -76,8 +79,14 @@ EVIDENCE = {
         "relayed: another agent's message over the Culture mesh, as its nick reported it;"
         " a record that it was sent, not evidence of who sent it or that it is true"
     ),
+    VIA_EVENT: (
+        "relayed: an event a workflow relayed to Gwen; the row is the daemon's note that it"
+        " arrived, not words of the operator and not the event's text, which is an arrival"
+    ),
 }
-_USER_VIAS = frozenset({VIA_TYPED, VIA_SPOKEN, VIA_RECORDED, VIA_UPLOADED, VIA_CLIP, VIA_MESH})
+_USER_VIAS = frozenset(
+    {VIA_TYPED, VIA_SPOKEN, VIA_RECORDED, VIA_UPLOADED, VIA_CLIP, VIA_MESH, VIA_EVENT}
+)
 #: The words the page may send for a clip (``X-Clip-Origin``).
 _CLIP_ORIGINS = frozenset({VIA_RECORDED, VIA_UPLOADED})
 

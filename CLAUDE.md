@@ -134,13 +134,26 @@ inside the recalled-memory fence, `stay_silent` the only tool; it ends in a repl
 minutes, and is on unless `EMBODIMENT_PROACTIVE_TURNS=off` (`status()["proactive"]`); an arrival
 during the operator's turn enters that conversation's next completion once. Its reply is text
 only: nothing speaks it yet.
+Also wired (t18): the event inlet. `POST /api/inlet/event` is opened by the inlet's own
+credential (the file `inlet-credential` in the state directory, mode 0600, minted at the first
+start; the guard is given it by `main()`), sent from this machine's loopback as
+`Authorization: Bearer <credential>`; the install secret does not open it and it opens nothing
+else. `arrivals/inlet.py` (`EventInlet`) decides what became of a validated event, and the
+arrival is on disk before the route answers: `accepted` (stored), `duplicate` (the id was seen:
+nothing stored), `stale` (older than 24 h: dropped), `run-known` (about a run in Gwen's run book,
+which she reads herself: dropped), `capped` (more than 60 stored in 10 minutes, or 20 from one
+source: dropped); each answers 200 and is counted in `status()["inlet"]` with `refused` (400
+`inlet-bad-event`, 503 `inlet-store-failed` so the relay retries). A stored event wakes the arrival
+worker. An event that names a conversation Gwen has goes there; any other starts a new
+conversation whose first row is the daemon's own note with `via: "event"` (no operator words);
+the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the operator's next
+turn when the operator's own words did not ask. The text limit is one number, `MAX_TEXT_CHARS`
+(4000), in `arrivals/store.py`. The relay's own rules in culture-rules are not here.
 Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`). On disk and unwired: web push
-(`push/`, with pywebpush and cryptography), the context chunker (`context_chunks.py`) and the
-event inlet's control (`POST /api/inlet/event` answers 503; the daemon now creates and scrubs
-its credential). Not built (planned): the inlet's wiring to the store, arrivals in the chat and
-the audio, the page's runs view, the still strip. Web push to the operator's phone was probed once
-with a throwaway page (`docs/live-test-results/2026-12-13-web-push-probe.md`).
+(`push/`, with pywebpush and cryptography) and the context chunker (`context_chunks.py`). Not
+built (planned): arrivals in the audio, the page's runs view, the still strip. Web push to the
+operator's phone was probed once with a throwaway page (`docs/live-test-results/2026-12-13-web-push-probe.md`).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):

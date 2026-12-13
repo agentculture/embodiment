@@ -128,6 +128,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import unquote
 
+from embodiment.arrivals import store as arrivals_store
 from embodiment.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
 from embodiment.daemon.text_turns import (
     MAX_CLIP_BYTES,
@@ -524,9 +525,10 @@ INLET_ROUTE = guard_module.INLET_ROUTE
 #: the other fields and the JSON around them, rounded up. Over it: 413 on
 #: :data:`BODY_TOO_LARGE_CODE`, refused before the body is read.
 INLET_BODY_MAX_BYTES = 24576
-#: The longest event text the inlet accepts, in characters. **Chosen here**, not in
-#: the spec: a notice of what happened, not a document.
-INLET_TEXT_MAX_CHARS = 4000
+#: The longest event text the inlet accepts, in characters. **Chosen by the arrivals
+#: store**, not in the spec: a notice of what happened, not a document. One number, read
+#: here from the store that keeps the text, so what the route accepts is kept whole.
+INLET_TEXT_MAX_CHARS = arrivals_store.MAX_TEXT_CHARS
 #: The longest event source or type. **Chosen here.**
 INLET_NAME_MAX_CHARS = 200
 #: An event's id (and its optional run and conversation ids): a token, never free text.

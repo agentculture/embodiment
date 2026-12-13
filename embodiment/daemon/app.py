@@ -148,6 +148,7 @@ from embodiment import mesh_judge, mesh_tools, safe_reason
 from embodiment import silence as silence_module
 from embodiment import vectors
 from embodiment import voice_latency as voice_latency_module
+from embodiment.arrivals import inlet as inlet_module
 from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ
 from embodiment.audio.endpoint import NullEndpoint
@@ -157,6 +158,7 @@ from embodiment.capabilities import CapabilitiesPoller
 from embodiment.contract import ModelResponse
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import drain as drain_module
+from embodiment.daemon import inlet_host
 from embodiment.daemon import reading as daemon_reading
 from embodiment.daemon import todos as todos_module
 from embodiment.daemon.history import (
@@ -3292,6 +3294,22 @@ class DaemonApp:
             enabled=self._config.proactive_turns,
             clock=self._clock,
         )
+        # The event inlet (D5 t18): a relayed event becomes an arrival and wakes the worker.
+        self._inlet = inlet_module.EventInlet(
+            lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None),
+            inlet_module.InletHost(
+                conversation_exists=lambda c: inlet_host.conversation_exists(
+                    self._history(), self._session, c
+                ),
+                open_conversation=lambda c, source, kind: inlet_host.open_row(
+                    self._state, c, source, kind
+                ),
+                publish=self._publish_and_kick,
+                record=lambda code, reason: self._record(
+                    code, reason, source=inlet_host.INLET_SOURCE
+                ),
+            ),
+        )
         self._arrival_stop = threading.Event()
         self._arrival_host = arrival_turns_module.ArrivalHost(
             busy=self._arrival_busy,
@@ -3515,6 +3533,8 @@ class DaemonApp:
     def _arrival_guard(self, tool: str, *spans: str) -> bool:
         """True (refuse) when an arrival's text is in this turn and the operator's own
         words do not ask for this write: an arrival never becomes the operator's words."""
+        if self._arrival_turn_here() is not None:
+            return self._refuse_in_arrival_turn(tool)  # no operator words at all (c31, h20)
         turn = self._turn_here()
         if turn is None or not self._arrival_turns.taken(turn):
             return False
@@ -3525,6 +3545,11 @@ class DaemonApp:
             APP_ARRIVAL_GUARDED_WRITE,
             f"{tool}: an arrival's text was in context and the operator did not ask",
         )
+        return True
+
+    def _refuse_in_arrival_turn(self, tool: str) -> bool:
+        """A turn the daemon started has no operator words: every write is refused (True)."""
+        self._record(APP_ARRIVAL_GUARDED_WRITE, f"{tool}: a turn the daemon started may not write")
         return True
 
     def _init_mesh(self, lane: Optional[MeshLane]) -> None:
@@ -6486,7 +6511,16 @@ class DaemonApp:
         turn = self._text_turn_here()
         if turn is not None and turn.mesh_inbound is not None:
             return False  # an agent's words are never the operator's (c14)
-        return turn is not None and todos_module.user_asks_to_mark(turn.query)
+        if self._arrival_turn_here() is not None:
+            self._refuse_in_arrival_turn("set_todo_done")
+            return False
+        asked = turn is not None and todos_module.user_asks_to_mark(turn.query)
+        if not asked and turn is not None and self._arrival_turns.taken(turn):
+            self._record(
+                APP_ARRIVAL_GUARDED_WRITE,
+                "set_todo_done: an arrival's text was in context and the operator did not ask",
+            )
+        return asked
 
     def _conversations_in_play(self) -> set[str]:
         """The live conversation and the one this turn continues: never searched (d8)."""
@@ -9255,6 +9289,7 @@ class DaemonApp:
             conversation=self._history().conversation,
             # The run routes and the arrivals read (D5 t16); none without the runs lane.
             **runs_control_module.runs_controls(self._run_control),
+            event_inlet=self._inlet.accept,
         )
 
     def _history(self) -> ConversationHistory:
@@ -9624,6 +9659,7 @@ class DaemonApp:
             "mesh": self._mesh_status(),
             "runs": self._runs_status(),
             "proactive": self._arrival_turns.status(),
+            "inlet": self._inlet.status(),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
             "voice": _probe(self._voice),
@@ -10980,7 +11016,7 @@ def main() -> DaemonApp:
     library_key = library_config.key if library_config is not None else ""
     # The event inlet's credential (D5 t14, c75): its own 0600 file, read or minted here,
     # in every scrub and redaction set beside the install secret. Nothing binds the
-    # inlet's control yet (t18), so the route still answers 503 with it.
+    # inlet's control is bound by the app (t18) and the guard is given this credential.
     inlet = guard_module.load_or_create_inlet_credential(state.dir)
     if inlet.code:
         state.ledger.append(inlet.code, _safe_reason_text(inlet.detail))
@@ -11137,6 +11173,7 @@ def main() -> DaemonApp:
                     | frozenset(guard_host_of(host) for host in config.allowed_hosts),
                     allowed_origins=_allowed_origins(config),
                     public_hostname=config.public_hostname,
+                    inlet_credential=inlet.secret,
                 ),
                 assertion_verifier=verifier,
                 on_degrade=sink("http"),
