@@ -61,6 +61,18 @@ def start(lane: lane_module.RunsLane) -> str:
     return answer.split()[1].rstrip(":")
 
 
+def malformed_pages(core: FakeCore) -> None:
+    """Every page the core sends lacks its events: a KeyError inside ``follow_events``."""
+    inner = core.read_events
+
+    def reading(rid: str, after: int = 0, limit: Any = None) -> Any:
+        page = dict(inner(rid, after, limit))
+        del page["events"]
+        return page
+
+    core.read_events = reading  # type: ignore[method-assign]
+
+
 def failing_reads(core: FakeCore, run_id: str, error: BaseException) -> list[int]:
     """Make reads of *run_id* raise *error*; returns the list counting those reads."""
     calls: list[int] = []
@@ -98,7 +110,7 @@ class TestOneRunsFailure:
         core = FakeCore()
         lane, hooks = make(tmp_path, core)
         start(lane)
-        core.read_events = lambda rid, after=0, limit=None: {"run_id": rid}  # type: ignore
+        malformed_pages(core)
         lane.round()
         assert hooks.codes() == [lane_module.DEGRADED_RUN_UNREADABLE]
         assert lane.status()["core"] != "down"
@@ -119,10 +131,12 @@ class TestOneRunsFailure:
         core = FakeCore()
         lane, hooks = make(tmp_path, core, monotonic=clock)
         first = start(lane)
+        inner = core.read_events
         failing_reads(core, first, BadAnswer("garbled"))
         lane.round()
         clock.now += 10_000
-        core.read_events = lambda rid, after=0, limit=None: {"run_id": rid}  # type: ignore
+        core.read_events = inner  # type: ignore[method-assign]
+        malformed_pages(core)
         lane.round()
         assert hooks.codes().count(lane_module.DEGRADED_RUN_UNREADABLE) == 2
 
@@ -414,3 +428,12 @@ def test_each_fault_is_recorded_once_per_outage(tmp_path: Path) -> None:
         lane._tick()
     assert hooks.codes() == [lane_module.DEGRADED_LANE_FAULT] * 2
     assert not any(hooks.once)
+
+
+def test_a_core_never_asked_is_not_reported_up(tmp_path: Path) -> None:
+    """With nothing to read, the lane makes no call: the core stays unknown."""
+    core = FakeCore()
+    core.down = True
+    lane, _ = make(tmp_path, core)
+    lane.round()
+    assert lane.status()["core"] == "unknown"

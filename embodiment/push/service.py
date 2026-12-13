@@ -28,6 +28,8 @@ URGENCY = {NORMAL: "normal", URGENT: "high"}
 GONE = (404, 410)
 #: The push service refuses a subscription bound to another key: it is removed too.
 FORBIDDEN = 403
+#: What one send came to.
+SENT, FAILED, REMOVED = "sent", "failed", "removed"
 MAX_COUNT = 9999
 
 SKIP_QUIET = "push-skipped-quiet"
@@ -148,7 +150,7 @@ class PushService:
             return self._skip(SKIP_NONE)
         payload = payload_for(level, min(count, MAX_COUNT))
         outcomes = [self._send_one(sub, payload, URGENCY[level]) for sub in subs]
-        sent, failed, removed = (outcomes.count(word) for word in ("sent", "failed", "removed"))
+        sent, failed, removed = (outcomes.count(word) for word in (SENT, FAILED, REMOVED))
         self.sent_total += sent
         self.failed_total += failed
         self.removed_total += removed
@@ -159,12 +161,12 @@ class PushService:
         try:
             status = self._sender(sub.info(), payload, self._subject, urgency)
         except Exception:  # noqa: BLE001  # an injected sender's fault is a counted failure
-            return "failed"
+            return FAILED
         if isinstance(status, int) and 200 <= status < 300:
-            return "sent"
+            return SENT
         if status in GONE or status == FORBIDDEN:
             if not self.subscriptions.remove(sub.endpoint):
-                return "failed"
+                return FAILED
             self.removed_forbidden += int(status == FORBIDDEN)
-            return "removed"
-        return "failed"
+            return REMOVED
+        return FAILED

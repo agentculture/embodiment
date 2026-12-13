@@ -113,6 +113,7 @@ TASK, REPO, HARNESS, TURN = "task", "repo", "harness", "turn"
 REQUEST_FIELDS = (TASK, REPO, HARNESS)
 #: Counters the tools move.
 SUBMIT_REFUSALS, CANCEL_REFUSALS = "submit_refusals", "cancel_refusals"
+CANCELS = "cancels"
 
 #: What became of a submit: the run is kept, the plan is kept for a resend, or abandoned.
 KEPT, UNCONFIRMED, ABANDONED = "kept", "unconfirmed", "abandoned"
@@ -297,7 +298,7 @@ class RunsLane:
         box: list[Any] = []
         self._send_cancel(run, box)
         if box and not isinstance(box[0], BaseException):
-            self._count("cancels")
+            self._count(CANCELS)
             self._log("runs-cancel", run_id=run.run_id)
             return
         code = code_of(box[0]) if box and isinstance(box[0], CoreRefused) else _CORE_BUSY
@@ -458,7 +459,7 @@ class RunsLane:
             self._count(CANCEL_REFUSALS, REFUSE_CORE)
             self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {code}")
             return f"{REFUSE_CORE} ({code}): the run was not stopped. Say so briefly."
-        self._count("cancels")
+        self._count(CANCELS)
         self._log("runs-cancel", run_id=run.run_id)
         return f"{CANCEL_SENT} {run.run_id}: the run is being stopped. Say so in one sentence."
 
@@ -593,43 +594,48 @@ class RunsLane:
     def round(self) -> None:
         """One pass: resend the plans no turn is sending, then read every unfinished run.
         Raises only when the core does not answer."""
-        self._resend()
-        self._reading.read_all()
-        with self._lock:
-            self._core = "up"
+        answered = self._resend()
+        answered += self._reading.read_all()
+        if answered:  # only a call the core answered says it is up
+            with self._lock:
+                self._core = "up"
 
     def _resend(self) -> None:
         """Send again, with the same key and body, each plan no turn is sending. The book is
         read first and the set in flight checked per key under the lock, so a turn that
-        plans meanwhile is never sent twice."""
+        plans meanwhile is never sent twice. How many the core answered."""
+        answered = 0
         for run in self.book.pending_submits():
             if self._stop.is_set():
-                return
+                break
             with self._lock:
                 if run.key in self._inflight or self._monotonic() < self._resend_after.get(
                     run.key, 0.0
                 ):
                     continue
                 self._inflight.add(run.key)
-            self._resend_one(run)
+            answered += int(self._resend_one(run))
+        return answered
 
-    def _resend_one(self, run: Any) -> None:
+    def _resend_one(self, run: Any) -> bool:
+        """Resend one plan; True when the core answered it."""
         request = run.request or {}
         if not all(request.get(k) for k in REQUEST_FIELDS):
             with self._lock:
                 self._inflight.discard(run.key)
             self.book.abandon(run.key)
             self._record(DEGRADED_RESEND_REFUSED, f"key {run.key}: no request to resend")
-            return
+            return False
         turn = TurnRef(run.conversation_id, request.get(TURN) or run.key, "")
         pending = _Pending(run.key, resend=True)
         self._dispatch(pending, request, turn)  # bounded: the lane stops within its slice
         if pending.gave_up:
-            return  # it settles on its own thread; the key stays in flight until then
+            return False  # it settles on its own thread; the key stays in flight until then
         self._settle(pending)
         self._resent(pending)
         if isinstance(pending.result, CoreUnavailable):
             raise pending.result  # the core is down: the round ends and pauses
+        return True
 
     def _resent(self, pending: _Pending) -> None:
         """Count a resend, pause a plan whose answer was lost again, record a refusal."""
@@ -695,7 +701,7 @@ _COUNTERS = (
     "resends",
     "refusals",
     "guarded",
-    "cancels",
+    CANCELS,
     CANCEL_REFUSALS,
     "arrivals",
     "faults",

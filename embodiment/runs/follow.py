@@ -147,11 +147,13 @@ class RunReader:
         """How many runs are waiting out a pause after a failed read."""
         return len(self._failing)
 
-    def read_all(self) -> None:
-        """One pass over the unfinished runs. Raises only ``CoreUnavailable``."""
+    def read_all(self) -> int:
+        """One pass over the unfinished runs: how many were read without a failure.
+        Raises only ``CoreUnavailable``."""
+        read = 0
         for run in self.book.unfinished():
             if self._hooks.stopping():
-                return
+                break
             if self._waiting(run.run_id):
                 continue
             try:
@@ -166,6 +168,8 @@ class RunReader:
                 self._failed(run.run_id, DEGRADED_RUN_UNREADABLE, type(exc).__name__)
             else:
                 self._failing.pop(run.run_id, None)
+                read += 1
+        return read
 
     def _waiting(self, run_id: str) -> bool:
         failing = self._failing.get(run_id)
