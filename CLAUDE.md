@@ -464,7 +464,7 @@ embodiment/
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
   decider.py            the gateway's decider role (POST /v1/systemone): typed questions,
-                        a probability each, 1.2 s deadline, errors as codes, key never shown
+                        a probability each, 2.5 s deadline, errors as codes, key never shown
   events.py             optional observer onto events-cli (MQTT)
   turn.py               ONE spoken turn, driven through loop.run; never silent unless the
                         model calls stay_silent; never raises

@@ -100,11 +100,10 @@ REFUSE_BAD_CHOICE = "run-refused-not-allowed"
 
 #: The longest task sent to the core (one spoken or typed request is far shorter).
 MAX_TASK_CHARS = 4000
-#: The whole of a tool call's time with the core: the decision and the call share it
-#: (the lane's submit deadline, obligation o2). What the decision took is subtracted.
+#: A tool call's time with the core (the lane's submit deadline, obligation o2). The
+#: decision before it has its own deadline (``decider.DECIDER_DEADLINE_S``) and is not
+#: subtracted: a slow decision must not starve the call it allowed.
 ACTION_BUDGET_S = 2.0
-#: The least the call itself is given after a slow decision.
-MIN_ACTION_BUDGET_S = 0.3
 
 
 @dataclass(frozen=True)
@@ -160,11 +159,8 @@ class _RunTools:
     def _confirm(
         self, here: TurnRef, tool: str, action: str, question: Optional[str] = None
     ) -> str:
-        """Ask the gate; "" when the call may act, else the tool result that says why not.
-        Keeps what is left of the turn's budget for the call itself."""
+        """Ask the gate; "" when the call may act, else the tool result that says why not."""
         decision = self._lane.gate.decide(gate.Proposal(tool, here.words, action, question))
-        spent = decision.latency_s or 0.0
-        self._budget = max(MIN_ACTION_BUDGET_S, ACTION_BUDGET_S - spent)
         return "" if decision.allowed else self._lane.gate.refusal(decision)
 
     def start_run(

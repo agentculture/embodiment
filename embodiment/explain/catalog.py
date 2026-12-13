@@ -195,7 +195,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   slow, not served, of an unknown domain or answers in another shape). It fails closed:
   there is no fallback and no ungated mode, and a gateway without a decider turns run
   control off (`run-refused-no-decider`). The decision takes part of the 2 seconds
-  (its own deadline is 1.2 s). Structure still checked first: a stop needs a run to
+  (its own deadline is 2.5 s,
+  apart from the 2 s the call to the core has). Structure still checked first: a stop needs a run to
   stop, and with more than one question waiting an answer must name the run. The
   decider can be wrong: its accuracy is what the live measurement record in
   `docs/live-test-results/` says. Gwen's one-sentence announcement of what she started,

@@ -57,7 +57,7 @@ def client(transport: Transport, **kwargs: Any) -> DeciderClient:
 
 
 def test_the_deadline_is_a_named_choice() -> None:
-    assert decider_module.DECIDER_DEADLINE_S == pytest.approx(1.2)
+    assert decider_module.DECIDER_DEADLINE_S == pytest.approx(2.5)
 
 
 def test_one_post_to_systemone_with_the_domain_header_and_the_key() -> None:

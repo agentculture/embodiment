@@ -33,9 +33,10 @@ DECIDER_HEADER = "X-Lobes-Model"
 DEFAULT_DOMAIN = "general"
 #: What the probe that worked sent as the body's model; the gateway routes by the header.
 BODY_MODEL = "clef"
-#: The whole decision's deadline. A choice: the submit's budget is 2 s, a submit took 0.44 s
-#: live, and a decision took 0.7 s (1.1 s the first) in the probe of 2026-12-13.
-DECIDER_DEADLINE_S = 1.2
+#: The whole decision's deadline. A choice: a decision took 0.7 s in the measurement of
+#: 2026-12-13 and 1.1 s for the first call after a pause, and with 1.2 s the first live
+#: decision inside the daemon timed out, so the deadline leaves room for a cold call.
+DECIDER_DEADLINE_S = 2.5
 #: The largest answer read; a decision is a few hundred bytes.
 MAX_RESPONSE_BYTES = 64 * 1024
 

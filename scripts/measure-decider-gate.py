@@ -15,7 +15,7 @@ Run it under ``grant run`` so the gateway key is injected, never exported or rea
     grant run --inject EMBODIMENT_GATEWAY_KEY=LOBES_GATEWAY_API_KEY -- \\
         uv run python scripts/measure-decider-gate.py \\
         [--fixture tests/fixtures/decider/run-control-sentences.json] \\
-        [--gateway http://localhost:8001] [--domain general] [--deadline 1.2] [--json OUT]
+        [--gateway http://localhost:8001] [--domain general] [--deadline 2.5] [--json OUT]
 """
 
 from __future__ import annotations

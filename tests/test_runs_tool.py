@@ -168,10 +168,10 @@ class TestTheTools:
             )
         )
 
-    def test_the_submit_gets_what_is_left_of_the_two_seconds(self) -> None:
+    def test_the_submit_keeps_its_two_seconds_whatever_the_decision_took(self) -> None:
         lane, specs = _tools("start a run")
         specs[START_RUN_TOOL_NAME].fn(task="t")
-        assert 0 < lane.budget < 2.0
+        assert lane.budget == pytest.approx(2.0)
 
     def test_a_bad_task_is_refused_before_the_decider_is_asked(self) -> None:
         lane, specs = _tools("start a run")
