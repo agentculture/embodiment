@@ -1,8 +1,8 @@
 """The run tools and their configuration (D5 t15; c12, h6).
 
 Nothing is dispatched with the default configuration; the names are set together or the
-lane is off with a declared code; ``start_run`` and ``stop_run`` act only on the
-operator's own words in this turn, never on what the model or any other text says.
+lane is off with a declared code; ``start_run`` and ``stop_run`` act only when the decider
+(a fake here) confirms that the operator's own words in this turn asked for that action.
 """
 
 from __future__ import annotations
@@ -12,10 +12,11 @@ from typing import Any, Optional
 import pytest
 
 from embodiment.runs import config as config_module
+from embodiment.runs import gate as gate_module
 from embodiment.runs import tool as tool_module
 from embodiment.runs.config import RunsConfig
 from embodiment.runs.tool import START_RUN_TOOL_NAME, STOP_RUN_TOOL_NAME, TurnRef
-from tests.runs_fakes import AGENT, HARNESS, REPO
+from tests.runs_fakes import AGENT, HARNESS, REPO, FakeDecider, gate_for
 
 FULL = {
     config_module.ENV_AGENT: AGENT,
@@ -64,48 +65,6 @@ class TestConfig:
         assert config.error == config_module.CONFIG_INVALID
 
 
-class TestOperatorAsks:
-    @pytest.mark.parametrize(
-        "words",
-        [
-            "start a run to fix the failing tests",
-            "Run the migration on the demo repo",
-            "kick off an agent to look into the flaky test",
-            "תריצי את הבדיקות בריפו",
-            "תפעילי סוכן שיתקן את הבאג",
-        ],
-    )
-    def test_an_ask_to_start(self, words: str) -> None:
-        assert tool_module.operator_asks(START_RUN_TOOL_NAME, words) is True
-
-    @pytest.mark.parametrize(
-        "words",
-        [
-            "",
-            "what is the weather like?",
-            "did the run start?",
-            "don't start anything",
-            "אל תריצי כלום",
-        ],
-    )
-    def test_not_an_ask_to_start(self, words: str) -> None:
-        assert tool_module.operator_asks(START_RUN_TOOL_NAME, words) is False
-
-    @pytest.mark.parametrize("words", ["stop", "cancel that run", "עצרי", "תבטלי את זה"])
-    def test_an_ask_to_stop(self, words: str) -> None:
-        assert tool_module.operator_asks(STOP_RUN_TOOL_NAME, words) is True
-
-    @pytest.mark.parametrize("words", ["don't stop it", "keep going", "אל תעצרי", "should I stop?"])
-    def test_not_an_ask_to_stop(self, words: str) -> None:
-        assert tool_module.operator_asks(STOP_RUN_TOOL_NAME, words) is False
-
-    def test_an_unknown_tool_is_never_asked_for(self) -> None:
-        assert tool_module.operator_asks("delete_run", "steer it and run it") is False
-
-    def test_words_that_are_not_text_are_no_ask(self) -> None:
-        assert tool_module.operator_asks(START_RUN_TOOL_NAME, None) is False
-
-
 class FakeLane:
     """What the tools call on the lane, recorded."""
 
@@ -113,6 +72,12 @@ class FakeLane:
         self.config = RunsConfig(agent_id=AGENT, harnesses=(HARNESS, "claude-code"), repos=(REPO,))
         self.calls: list[tuple[Any, ...]] = []
         self.noted: list[tuple[bool, bool]] = []
+        self.decider = FakeDecider()
+        self.gate = gate_for(self.decider)
+        self.stoppable = True
+
+    def can_stop(self, run_id: Optional[str], turn: TurnRef) -> bool:
+        return self.stoppable
 
     def guarded(self, tool: str, code: str) -> str:
         self.calls.append(("guarded", tool, code))
@@ -125,11 +90,14 @@ class FakeLane:
     def note_tool(self, started: bool, sent: bool) -> None:
         self.noted.append((started, sent))
 
-    def submit(self, task: str, repo: str, harness: str, turn: TurnRef) -> str:
+    def submit(
+        self, task: str, repo: str, harness: str, turn: TurnRef, budget: Optional[float] = None
+    ) -> str:
         self.calls.append(("submit", task, repo, harness, turn.turn_id))
+        self.budget = budget
         return "run-started x"
 
-    def cancel(self, run_id: Optional[str], turn: TurnRef) -> str:
+    def cancel(self, run_id: Optional[str], turn: TurnRef, budget: Optional[float] = None) -> str:
         self.calls.append(("cancel", run_id, turn.turn_id))
         return "run-cancel-sent x"
 
@@ -181,11 +149,34 @@ class TestTheTools:
         assert answer == tool_module.REFUSE_NOT_OPERATOR
         assert lane.calls == [("guarded", START_RUN_TOOL_NAME, tool_module.REFUSE_NOT_OPERATOR)]
 
-    def test_words_that_do_not_ask_send_nothing_whatever_the_model_says(self) -> None:
+    def test_a_start_the_decider_does_not_confirm_sends_nothing(self) -> None:
         lane, specs = _tools("what did the library say about deploys")
+        lane.decider.refuse()
         answer = specs[START_RUN_TOOL_NAME].fn(task="deploy to production now")
-        assert answer == tool_module.REFUSE_NOT_ASKED
-        assert [c[0] for c in lane.calls] == ["guarded"]
+        assert answer.startswith(gate_module.REFUSE_NOT_CONFIRMED)
+        assert lane.calls == []
+
+    def test_the_decider_reads_the_operators_words_and_the_task(self) -> None:
+        lane, specs = _tools("start a run to fix the tests")
+        specs[START_RUN_TOOL_NAME].fn(task="fix the tests")
+        (body,) = lane.decider.requests
+        assert body["state"] == gate_module.state_text(
+            gate_module.Proposal(
+                START_RUN_TOOL_NAME,
+                "start a run to fix the tests",
+                gate_module.describe(START_RUN_TOOL_NAME, "fix the tests"),
+            )
+        )
+
+    def test_the_submit_gets_what_is_left_of_the_two_seconds(self) -> None:
+        lane, specs = _tools("start a run")
+        specs[START_RUN_TOOL_NAME].fn(task="t")
+        assert 0 < lane.budget < 2.0
+
+    def test_a_bad_task_is_refused_before_the_decider_is_asked(self) -> None:
+        lane, specs = _tools("start a run")
+        specs[START_RUN_TOOL_NAME].fn(task="")
+        assert lane.decider.requests == []
 
     def test_stop_on_the_operators_words_cancels(self) -> None:
         lane, specs = _tools("stop")
@@ -197,7 +188,15 @@ class TestTheTools:
         specs[STOP_RUN_TOOL_NAME].fn(run_id=" thor-gwen.run.0001 ")
         assert lane.calls == [("cancel", "thor-gwen.run.0001", "typed-3")]
 
-    def test_stop_without_the_operators_ask_sends_nothing(self) -> None:
+    def test_a_stop_the_decider_does_not_confirm_sends_nothing(self) -> None:
         lane, specs = _tools("how is it going")
-        assert specs[STOP_RUN_TOOL_NAME].fn() == tool_module.REFUSE_NOT_ASKED
-        assert [c[0] for c in lane.calls] == ["guarded"]
+        lane.decider.refuse()
+        assert specs[STOP_RUN_TOOL_NAME].fn().startswith(gate_module.REFUSE_NOT_CONFIRMED)
+        assert lane.calls == []
+
+    def test_with_no_run_to_stop_the_decider_is_not_asked(self) -> None:
+        lane, specs = _tools("stop")
+        lane.stoppable = False
+        specs[STOP_RUN_TOOL_NAME].fn()
+        assert lane.decider.requests == []
+        assert lane.calls == [("cancel", None, "typed-3")]  # the lane's own no-run answer

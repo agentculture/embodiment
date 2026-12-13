@@ -64,6 +64,7 @@ from embodiment.runs.follow import (  # noqa: F401  # re-exported: the lane's co
     RUN_RETRY_S,
     code_of,
 )
+from embodiment.runs.gate import RunGate
 from embodiment.runs.tool import TurnRef
 
 #: How long the submit and the stop tools may hold the turn (c56, h43, obligation o2).
@@ -179,6 +180,7 @@ class RunsLane:
         submit_deadline: float = SUBMIT_DEADLINE_S,
         poll_s: float = LANE_POLL_S,
         retry_s: float = CORE_RETRY_S,
+        gate: Optional[RunGate] = None,
     ) -> None:
         self.config = config
         self.book = book
@@ -204,6 +206,9 @@ class RunsLane:
         self._last_submit_s: Optional[float] = None
         self._tool_calls = self._tool_started = self._tool_sent = 0
         self.bind()
+        #: The run-control gate (a decision model); without one every call fails closed.
+        self.gate = gate if gate is not None else RunGate(None)
+        self.gate.bind(lambda code, reason: self._record(code, reason))
         self._reading = follow_module.RunReader(
             book,
             arrivals,
@@ -306,14 +311,20 @@ class RunsLane:
         self._record(DEGRADED_CANCEL, f"cancel {run.run_id} (said while pending): {code}")
 
     # -- submit: one path for the turn's send and the lane's resend ----------------------
-    def _dispatch(self, pending: _Pending, request: dict[str, str], turn: TurnRef) -> None:
+    def _dispatch(
+        self,
+        pending: _Pending,
+        request: dict[str, str],
+        turn: TurnRef,
+        deadline: Optional[float] = None,
+    ) -> None:
         """Send the submit on its own thread; wait at most the deadline."""
         worker = threading.Thread(
             target=self._send, args=(pending, request, turn), name="embodiment-runs-submit"
         )
         worker.daemon = True
         worker.start()
-        worker.join(timeout=self._submit_deadline)
+        worker.join(timeout=self._submit_deadline if deadline is None else deadline)
         with self._lock:
             pending.gave_up = not pending.done
 
@@ -360,8 +371,11 @@ class RunsLane:
             f"key {pending.key}: {type(pending.result).__name__}; kept for a resend",
         )
 
-    def submit(self, task: str, repo: str, harness: str, turn: TurnRef) -> str:
-        """Submit a run within :data:`SUBMIT_DEADLINE_S`; a sentence or a refusal code."""
+    def submit(
+        self, task: str, repo: str, harness: str, turn: TurnRef, budget: Optional[float] = None
+    ) -> str:
+        """Submit a run within :data:`SUBMIT_DEADLINE_S`, or within *budget* when the gate
+        already spent part of it; a sentence or a refusal code."""
         started = self._monotonic()
         key = f"gwen-{uuid.uuid4().hex}"
         with self._lock:
@@ -375,7 +389,7 @@ class RunsLane:
             self._record(DEGRADED_BOOK, f"plan: {planned.refusal}")
             return f"{REFUSE_BOOK}: the run book could not be written; nothing was sent."
         pending = _Pending(key)
-        self._dispatch(pending, request, turn)
+        self._dispatch(pending, request, turn, self._bounded(budget))
         elapsed = round(self._monotonic() - started, 3)
         with self._lock:
             self._last_submit_s = elapsed
@@ -437,7 +451,17 @@ class RunsLane:
         ]
         return mine[-1] if mine else None
 
-    def cancel(self, run_id: Optional[str], turn: TurnRef) -> str:
+    def _bounded(self, budget: Optional[float]) -> float:
+        return self._submit_deadline if budget is None else min(self._submit_deadline, budget)
+
+    def can_stop(self, run_id: Optional[str], turn: TurnRef) -> bool:
+        """Is there a run to stop: the named unfinished run, or this conversation's latest
+        unfinished run or not-yet-confirmed submit?"""
+        if self._target(run_id, turn) is not None:
+            return True
+        return run_id is None and self._pending_key(turn) is not None
+
+    def cancel(self, run_id: Optional[str], turn: TurnRef, budget: Optional[float] = None) -> str:
         """Cancel a run with its token, within :data:`SUBMIT_DEADLINE_S`; a stop said while
         the submit is pending is sent when the run arrives."""
         run = self._target(run_id, turn)
@@ -449,7 +473,7 @@ class RunsLane:
         )
         worker.daemon = True
         worker.start()
-        worker.join(timeout=self._submit_deadline)
+        worker.join(timeout=self._bounded(budget))
         if not box:
             self._count(CANCEL_REFUSALS, REFUSE_TIMEOUT)
             self._record(DEGRADED_CANCEL, f"no answer within {self._submit_deadline} s")
@@ -690,6 +714,7 @@ class RunsLane:
                 "last_submit_s": self._last_submit_s,
                 "submit_deadline_s": self._submit_deadline,
                 "unseen_arrivals": self.arrivals.unseen_count(),
+                "gate": self.gate.status(),
             }
 
 
