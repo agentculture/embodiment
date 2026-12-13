@@ -33,7 +33,7 @@
     },
     "reply": {
       "required": ["text"],
-      "note": "SPEECH-CARRYING. text: Gwen's reply."
+      "note": "SPEECH-CARRYING. text: Gwen's reply. Optional, on a reply in a turn the daemon started for an arrival (D5 t17): started_by 'arrival', arrival_ids (the arrivals it answered) and conversation (its conversation id)."
     },
     "degradation": {
       "required": ["source", "code", "reason"],

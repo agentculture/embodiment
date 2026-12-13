@@ -196,6 +196,27 @@ def _valid_id(conversation_id: Any) -> bool:
     )
 
 
+#: Gwen's reply in a turn the daemon started for an arrival (D5 t17), and the arrivals it
+#: answered: on the assistant row of the session log, and on the turn the page reads.
+STARTED_BY_FIELD = "started_by"
+STARTED_BY_ARRIVAL = "arrival"
+ARRIVAL_IDS_FIELD = "arrival_ids"
+_MAX_ARRIVAL_IDS = 8
+
+
+def _started_by(row: dict[str, Any]) -> Optional[str]:
+    """``arrival`` for Gwen's reply in a daemon-started turn, else None."""
+    started = row.get(STARTED_BY_FIELD)
+    return started if _via(row) == VIA_GENERATED and started == STARTED_BY_ARRIVAL else None
+
+
+def _arrival_ids(row: dict[str, Any]) -> list[str]:
+    ids = row.get(ARRIVAL_IDS_FIELD)
+    if _started_by(row) is None or not isinstance(ids, list):
+        return []
+    return [i for i in ids if isinstance(i, str) and len(i) <= _MAX_ID_CHARS][:_MAX_ARRIVAL_IDS]
+
+
 def _mesh_agent(row: dict[str, Any]) -> Optional[str]:
     """The nick of the agent a mesh turn came from, or None."""
     nick = row.get("mesh_agent")
@@ -229,6 +250,9 @@ def _turns(path: Path) -> list[dict[str, Any]]:
                 "recording": _recording(row.get("recording")),
                 "timestamps": _stamps(row.get("timestamps")),
                 "mesh_agent": _mesh_agent(row),
+                # Gwen's reply in a turn the daemon started for an arrival (D5 t17)
+                STARTED_BY_FIELD: _started_by(row),
+                ARRIVAL_IDS_FIELD: _arrival_ids(row),
                 # what the turn DID (tool outcomes), restored into the window with it
                 "actions": (
                     [a for a in row.get("actions") or [] if isinstance(a, str)][:8]

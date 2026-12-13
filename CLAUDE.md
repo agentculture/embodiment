@@ -125,12 +125,19 @@ the run book, the lane that submits and follows runs, the tools `start_run`, `st
 own words (`runs/gate.py`: it decides whether a run starts or stops, not what it does), and the
 arrivals store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
 guard); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
+Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, t17): a normal or
+urgent arrival with no turn running starts one completion with no operator words, the arrival
+inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked
+`started_by: "arrival"` or a chosen silence, gives way to the operator, is capped at 6 per 10
+minutes, and is on unless `EMBODIMENT_PROACTIVE_TURNS=off` (`status()["proactive"]`); an arrival
+during the operator's turn enters that conversation's next completion once. Its reply is text
+only: nothing speaks it yet.
 Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`). On disk and unwired: web push
 (`push/`, with pywebpush and cryptography), the context chunker (`context_chunks.py`) and the
 event inlet's control (`POST /api/inlet/event` answers 503; the daemon now creates and scrubs
-its credential). Not built (planned): a turn the daemon starts, arrivals in the chat and the
-audio, the page's runs view, the still strip. Web push to the operator's phone was probed once
+its credential). Not built (planned): the inlet's wiring to the store, arrivals in the chat and
+the audio, the page's runs view, the still strip. Web push to the operator's phone was probed once
 with a throwaway page (`docs/live-test-results/2026-12-13-web-push-probe.md`).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
@@ -531,7 +538,11 @@ embodiment/
   http/run_routes.py    /api/runs (list, show, steer, stop, answer) and /api/arrivals, guarded;
                         no response holds a token
   arrivals/store.py     arrivals.json (0600): deduplicated by id; relayed events dropped by age
-                        or a known run; the run reader's own never dropped for age
+                        or a known run; the run reader's own never dropped for age; `seen`
+                        (the operator's) and `entered` (read by a completion) kept apart
+  daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
+                        operator words, the arrival in the one fence, stay_silent only; gives
+                        way to the operator; capped; EMBODIMENT_PROACTIVE_TURNS (on by default)
   push/                 web push, on disk and unwired: keys.py (VAPID, 0600), subscriptions.py
                         (endpoints on an allow-list of push services), service.py (level and
                         count only; never raises), sender.py (pywebpush, the one outbound POST)

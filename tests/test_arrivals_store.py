@@ -318,3 +318,63 @@ def test_the_run_readers_own_arrival_is_never_dropped_for_age(tmp_path):
     res = add(s, at=START - 3 * DAY, run_id=RUN_ID, origin=st.ORIGIN_RUN, kind="done")
     assert res.status == st.STORED
     assert s.status()["dropped_old"] == 0
+
+
+# -- entered a completion (D5 t17): a note of its own, separate from seen --------------
+
+
+def test_a_new_arrival_has_not_entered_a_completion(tmp_path):
+    rec = add(make(tmp_path)).arrival
+    assert rec["entered"] is False
+
+
+def test_mark_entered_survives_a_restart_and_leaves_seen_alone(tmp_path):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s)
+    assert s.mark_entered(["e1", "unknown"]) == 1
+    got = make(tmp_path, clock).get("e1")
+    assert got["entered"] is True
+    assert got["seen"] is False
+
+
+def test_mark_entered_twice_changes_nothing_the_second_time(tmp_path, monkeypatch):
+    s = make(tmp_path)
+    add(s)
+    s.mark_entered(["e1"])
+    writes = []
+    monkeypatch.setattr(s, "_save", lambda arrivals: writes.append(1) or True)
+    assert s.mark_entered(["e1"]) == 0
+    assert writes == []
+
+
+def test_a_version_1_record_without_the_note_reads_as_not_entered(tmp_path):
+    """The note is additive: a record written before it (format 1) is read, not set aside."""
+    path = tmp_path / st.ARRIVALS_NAME
+    record = {
+        "level": st.URGENT,
+        "origin": st.ORIGIN_RUN,
+        "source": "run",
+        "conversation_id": "c1",
+        "run_id": RUN_ID,
+        "kind": "question",
+        "text": "which branch?",
+        "at": START,
+        "received_at": START,
+        "seen": False,
+        "gone": False,
+    }
+    path.write_text(json.dumps({"version": 1, "counters": {}, "arrivals": {"e1": record}}))
+    s = make(tmp_path)
+    assert s.get("e1")["entered"] is False
+    assert s.unreadable == 0
+
+
+def test_a_note_that_is_not_a_boolean_reads_as_not_entered(tmp_path):
+    clock = Clock()
+    add(make(tmp_path, clock))
+    path = tmp_path / st.ARRIVALS_NAME
+    body = json.loads(path.read_text())
+    body["arrivals"]["e1"]["entered"] = "yes"
+    path.write_text(json.dumps(body))
+    assert make(tmp_path, clock).get("e1")["entered"] is False

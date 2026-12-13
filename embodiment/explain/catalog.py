@@ -226,8 +226,28 @@ Both are in 0.26.0 (D5), and both are narrow.
   turn), and `agents runs cancel <run id> --without-token` stops one whose token is not
   at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
   routes (`/api/runs`, `/api/runs/{id}/steer|stop|answer`, `/api/arrivals`) are behind
-  the dashboard's guard. Not built yet: a turn the daemon starts for an arrival, and
-  the page's runs view.
+  the dashboard's guard. Not built yet: the page's runs view.
+- **A turn the daemon starts (proactive turns).** An arrival of level normal or urgent
+  that the operator has not seen, with no turn running, starts ONE completion: its user
+  turn is a fixed note (no operator words), the arrivals enter the prompt only inside
+  the recalled-memory fence with their own label (never as instructions), and the only
+  tool offered is `stay_silent` (no remember, forget, to-do, run, mesh or web tool). It
+  ends in a reply, kept in the arrival's conversation (the live one when that cannot be
+  continued) and published as a `reply` event with `started_by: "arrival"` and
+  `arrival_ids`, or in a chosen silence. An empty or failed completion says nothing
+  (no fallback sentence), records only the turn path's own code, and leaves the arrival
+  unread; it is tried at most twice. A quiet arrival never starts a turn. Nothing starts
+  while a turn holds the conversation or the floor is taken; an operator turn that
+  begins meanwhile supersedes it and its late reply is dropped. An arrival that comes
+  during the operator's turn enters that conversation's next completion, once (marked
+  `entered` in `arrivals.json`; `seen` stays the operator's). In such a turn a remember
+  or forget the operator's own words do not ask for is refused
+  (`app-arrival-guarded-write`). At most 6 such turns start per 10 minutes, across all
+  conversations; one the cap holds back stays stored and unread. Several waiting
+  arrivals (after a restart, say) go into one completion together. On by default;
+  `EMBODIMENT_PROACTIVE_TURNS=off` turns these turns off (arrivals are still stored and
+  still enter the operator's next turn). Nothing here speaks through the speaker yet:
+  the reply is text, like a typed one.
 
 ## Software presence, not a robot body
 
@@ -635,6 +655,14 @@ read), `stops_pending` (stops said while a submit is not confirmed), `unseen_arr
 `last_error` (the last refusal or degradation code),
 `last_submit_s` (the time from the tool call to its answer, the last submit) and
 `submit_deadline_s` (2). It never holds a token.
+
+`proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch,
+`EMBODIMENT_PROACTIVE_TURNS`, named in `switch`), the counters `started`, `replied`,
+`silent`, `empty`, `superseded`, `failed`, `skipped_off` and `capped` (each arrival
+counted once), `given_up` (arrivals no longer tried after two empty endings) and
+`entered_in_operator_turns` (kept in memory: they start at zero), `waiting` (arrivals
+that may start a turn now), `cap` (`turns` 6, `window_s` 600, `in_window`) and
+`max_age_s` (an arrival older than 12 hours starts no turn).
 
 ## Usage
 

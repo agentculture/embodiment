@@ -155,6 +155,7 @@ from embodiment.audio.features import FeatureExtractor
 from embodiment.bus import MESH_EVENTS, Bus, fold_degradation
 from embodiment.capabilities import CapabilitiesPoller
 from embodiment.contract import ModelResponse
+from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import drain as drain_module
 from embodiment.daemon import reading as daemon_reading
 from embodiment.daemon import todos as todos_module
@@ -1433,6 +1434,11 @@ MESH_AGENT_FIELD = "mesh_agent"
 #: Another agent's text was in the turn and the operator's own words did not ask.
 APP_MESH_GUARDED_WRITE = "app-mesh-guarded-write"
 MESH_GUARDED_REASON = "mesh-guarded"
+#: An arrival's text was in the turn (D5 t17) and the operator's own words did not ask.
+APP_ARRIVAL_GUARDED_WRITE = "app-arrival-guarded-write"
+ARRIVAL_GUARDED_REASON = "arrival-guarded"
+#: The ``source`` of a daemon-started turn's degradations.
+ARRIVALS_SOURCE = "arrivals"
 #: The nick is held, and still held after the one retry a reconnect gets (r7).
 APP_MESH_NICK_TAKEN = "mesh-nick-taken"
 #: The client went down (connect failed, dropped, refused, off); one per transition.
@@ -1584,6 +1590,10 @@ class AppConfig:
     #: daemon pattern-matches. One flag for both: a Gwen who can remember but
     #: not forget is the live failure this replaced.
     remember_tool: bool = True
+    #: Turns the daemon starts for an arrival (D5 t17, c46): on in the released
+    #: configuration; ``EMBODIMENT_PROACTIVE_TURNS=off`` turns them off. Arrivals are
+    #: still stored and still enter the operator's next completion either way.
+    proactive_turns: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT
@@ -3274,9 +3284,23 @@ class DaemonApp:
         self._runs = lanes.runs
         self._runs_config = lanes.runs_config
         self._arrivals = lanes.arrivals
+        # A turn the daemon starts for an arrival (D5 t17), and the arrivals' fence.
+        self._arrival_turns = arrival_turns_module.ArrivalTurns(
+            lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None),
+            enabled=self._config.proactive_turns,
+            clock=self._clock,
+        )
+        self._arrival_stop = threading.Event()
+        self._arrival_host = arrival_turns_module.ArrivalHost(
+            busy=self._arrival_busy,
+            session_for=self._arrival_session,
+            complete=self._arrival_complete,
+            write=self._arrival_write,
+            record=lambda code, reason: self._record(code, reason, source=ARRIVALS_SOURCE),
+        )
         if self._runs is not None:
             self._runs.bind(
-                publish=self._publish,
+                publish=self._publish_and_kick,
                 record=lambda code, reason, once=False: self._record(
                     code, reason, source="runs", once=once
                 ),
@@ -3350,6 +3374,156 @@ class DaemonApp:
         if lane is None:
             return runs_lane_module.off_status(self._runs_config or RunsConfig())
         return lane.status()
+
+    # -- a turn the daemon starts for an arrival (D5 t17; arrival_turns.py) -----------
+
+    def _publish_and_kick(self, kind: str, data: dict[str, Any]) -> None:
+        """The runs lane's publish: a new ``arrival`` also wakes the arrival worker."""
+        self._publish(kind, data)
+        if kind == runs_lane_module.ARRIVAL_EVENT:
+            self._arrival_turns.kick()
+
+    def _start_arrival_turns(self) -> None:
+        if self._arrival_turns.has_store:
+            self._arrival_turns.start(self._arrival_host, self._arrival_stop)
+
+    def _stop_arrival_turns(self, deadline: float) -> bool:
+        return self._arrival_turns.stop(self._arrival_stop, deadline)
+
+    def _tick_arrivals(self) -> str:
+        """One look at the arrivals waiting; at most one turn started (what it did)."""
+        return self._arrival_turns.tick(self._arrival_host)
+
+    def _arrival_turn_here(self) -> Optional[arrival_turns_module.ArrivalTurn]:
+        """The daemon-started turn THIS thread runs, if any (the turn kind's marker)."""
+        turn = getattr(self._tls, "arrival_turn", None)
+        return turn if turn is not None and turn.thread == threading.get_ident() else None
+
+    def _arrival_busy(self) -> bool:
+        """A turn holds or waits for the conversation, the floor is taken, or the daemon
+        is stopping: a daemon-started turn neither starts nor writes then."""
+        with self._lock:
+            return bool(
+                self._stopping
+                or self._floor_taken
+                or self._turns_in_flight > 0
+                or self._typed_in_flight > 0
+                or self._voice_turn is not None
+                or self._turn_queue.qsize() > 0
+            )
+
+    def _arrival_session(self, conversation: Optional[str]) -> tuple[Any, str]:
+        """The conversation an arrival names, continued (live or reopened from its log);
+        else the live one. Never a new conversation per arrival."""
+        if conversation:
+            session = self._session_for(conversation)
+            if session is not None:
+                return session, conversation
+        session = self._ensure_session()
+        if session is None:
+            return None, ""
+        return session, str(getattr(session, "session_id", "") or "")
+
+    def _arrival_complete(
+        self, turn: arrival_turns_module.ArrivalTurn, session: Any
+    ) -> tuple[Any, Optional[str]]:
+        """ONE completion for a daemon-started turn: the fixed note as its user turn (no
+        operator words), the arrivals fenced, only read-only tools (``_turn_tools``)."""
+        if self._seam is None:
+            self._record(
+                arrival_turns_module.ARRIVAL_TURN_FAILED,
+                "the model seam was bound before the daemon saw it; no tool set can be narrowed",
+                source=ARRIVALS_SOURCE,
+                once=True,
+            )
+            return None, APP_BOOTSTRAP_DEGRADED
+        _, persona = self._session_persona(session)
+        if persona is None:
+            return self._persona_missing_result(), APP_PERSONA_MISSING
+        if not self._conversation.acquire(blocking=False):
+            self._arrival_turns.operator_turn()  # a turn took it first: this one gives way
+            return None, None
+        try:  # the window, read while no turn writes to it
+            window = [m for m in session.messages() if isinstance(m, dict)]
+        finally:
+            self._conversation.release()
+        self._tls.arrival_turn = turn
+        self._tls.turn_fallback = None
+        try:
+            result, _ = self._complete_turn(
+                arrival_turns_module.ARRIVAL_TURN_NOTE,
+                window,
+                "",
+                self._clock_line(),
+                persona=persona,
+                path="typed",
+                target=self._turn_target(session, spoken=False),
+            )
+        finally:
+            self._tls.arrival_turn = None
+        return result, getattr(self._tls, "turn_fallback", None)
+
+    def _arrival_write(
+        self, turn: arrival_turns_module.ArrivalTurn, session: Any, reply: str
+    ) -> bool:
+        """Keep a daemon-started reply in its conversation and publish it, marked; only
+        when no turn holds the conversation. ``False``: the operator came first."""
+        if self._arrival_busy() or not self._conversation.acquire(blocking=False):
+            return False
+        try:
+            if self._arrival_busy() or self._arrival_turns.superseded(turn):
+                return False
+            marker = {
+                arrival_turns_module.STARTED_BY_FIELD: arrival_turns_module.STARTED_BY_ARRIVAL,
+                arrival_turns_module.ARRIVAL_IDS_FIELD: list(turn.ids),
+            }
+            generated = stamps(stamp(STAMP_GENERATED, time.time()))
+            session.add_assistant(reply, metadata={"timestamps": generated, **marker})
+        except Exception as exc:  # noqa: BLE001  # the session is a seam; nothing is said
+            self._record(
+                APP_TURN_FAILED, f"arrival reply: {_describe(exc)}", source=ARRIVALS_SOURCE
+            )
+            return False
+        finally:
+            self._conversation.release()
+        self._publish("reply", {"text": reply, "conversation": turn.conversation, **marker})
+        return True
+
+    def _turn_conversation(self, turn: Any) -> str:
+        """The conversation *turn* belongs to (as :meth:`_runs_turn` names it)."""
+        return str(
+            getattr(turn, "mesh_conversation", "")
+            or getattr(turn, "conversation", None)
+            or getattr(self._session, "session_id", "")
+            or ""
+        )
+
+    def _arrival_block(self, here: Any) -> str:
+        """The fenced arrivals for THIS completion (c24, c43): a daemon-started turn's
+        own; an operator turn's conversation's unread ones (and it supersedes a
+        daemon-started turn in flight); nothing for a turn another agent started."""
+        started = self._arrival_turn_here()
+        if started is not None:
+            return started.block
+        if here is None or getattr(here, "mesh_inbound", None) is not None:
+            return ""
+        self._arrival_turns.operator_turn()
+        return self._arrival_turns.take(here, self._turn_conversation(here))
+
+    def _arrival_guard(self, tool: str, *spans: str) -> bool:
+        """True (refuse) when an arrival's text is in this turn and the operator's own
+        words do not ask for this write: an arrival never becomes the operator's words."""
+        turn = self._turn_here()
+        if turn is None or not self._arrival_turns.taken(turn):
+            return False
+        span = next((s.strip() for s in spans if isinstance(s, str) and s.strip()), "")
+        if not span or user_turn_asks(turn.query, tool, span):
+            return False
+        self._record(
+            APP_ARRIVAL_GUARDED_WRITE,
+            f"{tool}: an arrival's text was in context and the operator did not ask",
+        )
+        return True
 
     def _init_mesh(self, lane: Optional[MeshLane]) -> None:
         """The mesh lane's state (t15). With no lane, ``status()["mesh"]`` is ``None``."""
@@ -3604,6 +3778,7 @@ class DaemonApp:
         self._start_capabilities()
         self._start_mesh()
         self._start_runs()
+        self._start_arrival_turns()
         self._publish("state", {"component": "daemon", "status": "running"})
 
     def run(self, stop_event: threading.Event) -> int:
@@ -3704,7 +3879,7 @@ class DaemonApp:
         # call, and nothing is sent to the mesh once its client is closed.
         mesh_stopped = step(0.84, self._stop_mesh)
         # The runs lane only reads the core; its stop was asked for at the top of close.
-        runs_stopped = step(0.855, self._stop_runs)
+        runs_stopped = step(0.855, lambda d: self._stop_runs(d) & self._stop_arrival_turns(d))
         turn_stopped = step(0.87, self._stop_turn_thread)
         abandoned = self._turn_queue.qsize()
         # Recall jobs in flight are READS: a late one is dropped as closed and
@@ -4616,7 +4791,9 @@ class DaemonApp:
         # Answers from the mesh enter beside recall, fenced and attributed (c14).
         here = self._turn_here()
         mesh_block = here.mesh_block if here is not None else ""
-        recalled = f"{memory}\n\n{mesh_block}" if memory and mesh_block else memory or mesh_block
+        # Arrivals (D5 t17) through the same fence, with their own label, beside them.
+        arrivals = self._arrival_block(here)
+        recalled = "\n\n".join(part for part in (memory, mesh_block, arrivals) if part)
         english = tool_prompt_language(persona) == "en"
         config = TurnConfig(
             role=target.role,
@@ -4637,6 +4814,10 @@ class DaemonApp:
             result = self._unavailable_result(refused[0], result)
         if mesh_block and here is not None and _answered(result, bool(refused)):
             here.mesh_consumed = True  # the mesh answers it read were used
+        if arrivals and here is not None:  # an operator turn's arrivals, read once (c43)
+            self._arrival_turns.entered(
+                here, _answered(result, bool(refused)) or result.silence is not None
+            )
         # Before the session, the transcript, the bus or the voice see it.
         scrubbed = self._scrub_reply(result.spoken)
         silent = self._noted_silence(result, path)
@@ -6009,11 +6190,13 @@ class DaemonApp:
     def _turn_tool_prompt(self, collector: Optional[Any], persona: Optional[Persona] = None) -> str:
         """:meth:`_turn_tool_prompt_base`, plus the fixed ask_culture line when it is
         offered (t15) — never with the mesh switched off."""
-        base = self._turn_tool_prompt_base(collector, persona)
-        mesh = self._mesh_prompt_line(persona)
         silent = silence_module.prompt_line(
             tool_prompt_language(persona if persona is not None else builtin_persona())
         )
+        if self._arrival_turn_here() is not None:
+            return silent  # a daemon-started turn is offered stay_silent only (c73)
+        base = self._turn_tool_prompt_base(collector, persona)
+        mesh = self._mesh_prompt_line(persona)
         return "\n".join(line for line in (base, mesh, silent) if line)
 
     def _turn_tool_prompt_base(
@@ -6098,10 +6281,12 @@ class DaemonApp:
             return self._complete, self._tools
         mesh = self._mesh_turn_specs()
         runs = self._runs_turn_specs()
+        started = self._arrival_turn_here() is not None  # read-only tools only (c73)
         if (
             translation is None
             and not mesh
             and not runs
+            and not started
             and (collector is None or (lane is None and past is None and not todos))
         ):
             return self._complete, self._tools
@@ -6109,6 +6294,8 @@ class DaemonApp:
         pinned = translation.pinned if translation is not None else None
 
         def add(spec: ToolSpec) -> None:
+            if started and spec.name not in arrival_turns_module.ARRIVAL_TURN_TOOLS:
+                return
             registry.add(spec if pinned is None else _with_original(spec, pinned))
 
         for spec in self._tools.specs.values():
@@ -8035,6 +8222,8 @@ class DaemonApp:
             return self._refuse_remember(LIBRARY_GUARDED_REASON, recorded=True)
         if self._mesh_guard(REMEMBER_TOOL_NAME, stripped):
             return self._refuse_remember(MESH_GUARDED_REASON, recorded=True)
+        if self._arrival_guard(REMEMBER_TOOL_NAME, stripped):
+            return self._refuse_remember(ARRIVAL_GUARDED_REASON, recorded=True)
         original = self._turn_original()
         try:
             result = self._memory.remember(
@@ -8126,6 +8315,8 @@ class DaemonApp:
             return self._refuse_forget(LIBRARY_GUARDED_REASON, recorded=True)
         if self._mesh_guard(FORGET_TOOL_NAME, fact, record_id):
             return self._refuse_forget(MESH_GUARDED_REASON, recorded=True)
+        if self._arrival_guard(FORGET_TOOL_NAME, fact, record_id):
+            return self._refuse_forget(ARRIVAL_GUARDED_REASON, recorded=True)
         stripped = record_id.strip()
         if not stripped and fact.strip():
             # Decision 20 (d10): no id to pass, because nothing was recalled.
@@ -9430,6 +9621,7 @@ class DaemonApp:
             "models": self._models_status(),
             "mesh": self._mesh_status(),
             "runs": self._runs_status(),
+            "proactive": self._arrival_turns.status(),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
             "voice": _probe(self._voice),
@@ -10732,6 +10924,9 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         access_mode=access_mode_of(verifier),
         s2s_role=(os.environ.get(ENV_S2S_ROLE) or "").strip() or None,
         listen_on_start=_env_flag(os.environ.get(ENV_LISTEN_ON_START)),
+        proactive_turns=arrival_turns_module.proactive_switch(
+            os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
+        ),
     )
 
 

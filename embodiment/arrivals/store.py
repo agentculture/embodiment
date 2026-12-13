@@ -24,6 +24,9 @@ from typing import Any, Callable, Iterable, Optional
 ARRIVALS_NAME = "arrivals.json"
 #: Format version of the file. A file of another version is left unread (moved aside),
 #: so a roll back to a previous release never misreads it (spec: the rollout steps).
+#: ``entered`` (D5 t17: the arrival entered a completion) was added within version 1: it
+#: is additive, a record without it reads as not entered, and a reader that does not know
+#: it keeps it, so no version change was needed.
 FORMAT_VERSION = 1
 
 QUIET, NORMAL, URGENT = "quiet", "normal", "urgent"
@@ -163,7 +166,11 @@ class ArrivalStore:
         data = data or {}
         stored = data.get("arrivals")
         stored = stored if isinstance(stored, dict) else {}
-        self._arrivals = {k: {**v, "arrival_id": k} for k, v in stored.items() if self._valid(k, v)}
+        self._arrivals = {
+            k: {**v, "arrival_id": k, "entered": v.get("entered") is True}
+            for k, v in stored.items()
+            if self._valid(k, v)
+        }
         counters = data.get("counters")
         for name in _COUNTERS:
             value = counters.get(name) if isinstance(counters, dict) else None
@@ -290,6 +297,7 @@ class ArrivalStore:
                 "received_at": now,
                 "seen": False,
                 "gone": False,
+                "entered": False,
             }
             arrivals[key] = rec
             if not self._save(arrivals):
@@ -317,6 +325,22 @@ class ArrivalStore:
                 rec = arrivals.get(key)
                 if rec is not None and not rec["seen"]:
                     rec["seen"] = True
+                    changed += 1
+            if changed:
+                self._save(arrivals)
+            return changed
+
+    def mark_entered(self, arrival_ids: Iterable[str]) -> int:
+        """Note that arrivals entered a completion (D5 t17): Gwen has read them, so they
+        are not fed to a turn again. Separate from ``seen``, which only the operator sets.
+        How many changed; unknown ids are ignored."""
+        with self._lock:
+            arrivals = self._load()
+            changed = 0
+            for key in arrival_ids:
+                rec = arrivals.get(key)
+                if rec is not None and not rec["entered"]:
+                    rec["entered"] = True
                     changed += 1
             if changed:
                 self._save(arrivals)
