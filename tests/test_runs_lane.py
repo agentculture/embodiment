@@ -442,11 +442,13 @@ class TestCancel:
         assert core.cancels == []
 
     def test_a_core_that_is_down_is_a_refusal(self, tmp_path: Path) -> None:
+        """Not ``run-refused-by-core``: the core did not answer, so it refused nothing
+        (review of t18, finding 2)."""
         core = FakeCore()
         lane, hooks = make(tmp_path, core)
         submitted(lane, core)
         core.down = True
-        assert lane.cancel(None, TURN).startswith(f"{lane_module.REFUSE_CORE} (unavailable)")
+        assert lane.cancel(None, TURN).startswith(lane_module.REFUSE_UNAVAILABLE)
         assert hooks.codes() == [lane_module.DEGRADED_CANCEL]
 
 

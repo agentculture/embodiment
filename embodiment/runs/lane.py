@@ -492,11 +492,19 @@ class RunsLane:
             self._count(CANCEL_REFUSALS, REFUSE_TIMEOUT)
             self._record(DEGRADED_CANCEL, f"no answer within {self._submit_deadline} s")
             return f"{REFUSE_TIMEOUT}: the stop was sent but not confirmed. Say so briefly."
-        if isinstance(box[0], BaseException):
-            code = code_of(box[0]) if isinstance(box[0], CoreRefused) else _CORE_BUSY
+        if isinstance(box[0], CoreRefused):
+            code = code_of(box[0])
             self._count(CANCEL_REFUSALS, REFUSE_CORE)
             self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {code}")
             return f"{REFUSE_CORE} ({code}): the run was not stopped. Say so briefly."
+        if isinstance(box[0], BaseException):
+            # the core did not answer: it refused nothing (review of t18, finding 2)
+            self._count(CANCEL_REFUSALS, REFUSE_UNAVAILABLE)
+            self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {_CORE_BUSY}")
+            return (
+                f"{REFUSE_UNAVAILABLE}: the control plane is not answering, so the run was "
+                "not stopped. Say so briefly."
+            )
         self._count(CANCELS)
         self._log("runs-cancel", run_id=run.run_id)
         return (

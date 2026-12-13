@@ -23,9 +23,26 @@ WHICH = "which"
 NO_ANSWER = "no-answer"
 SENT_NOT_CONFIRMED = "sent-not-confirmed"
 DID_NOT_FIT = "did-not-fit"
-KINDS = (NOT_CONFIRMED, WHICH, NO_ANSWER, SENT_NOT_CONFIRMED, DID_NOT_FIT)
+#: The core answered, and its answer was a refusal: sent, and not done.
+REFUSED_BY_CORE = "refused-by-core"
+#: The run book could not be written, or lacks what the call needs: nothing was sent.
+RUN_BOOK = "run-book"
+#: The call failed here, before any answer from the core: nothing is known to be sent.
+FAILED_HERE = "failed-here"
+KINDS = (
+    NOT_CONFIRMED,
+    WHICH,
+    NO_ANSWER,
+    SENT_NOT_CONFIRMED,
+    DID_NOT_FIT,
+    REFUSED_BY_CORE,
+    RUN_BOOK,
+    FAILED_HERE,
+)
 
-#: A refusal code -> its class. A code not listed is DID_NOT_FIT.
+#: A refusal code -> its class. A code not listed is DID_NOT_FIT. Only a code for a request
+#: that was sent may have a class whose sentence says so (``tests/test_runs_reply_classes``
+#: walks every declared code).
 _KIND_OF = {
     "run-refused-not-confirmed": NOT_CONFIRMED,
     "run-refused-no-decider": NOT_CONFIRMED,
@@ -37,13 +54,23 @@ _KIND_OF = {
     "run-refused-no-run": WHICH,
     "run-refused-finished": WHICH,
     "run-refused-core-unavailable": NO_ANSWER,
-    "run-refused-by-core": NO_ANSWER,
-    "run-refused-fault": NO_ANSWER,
-    "run-refused-no-token": NO_ANSWER,
+    # a read made before anything was sent (the run's questions) did not answer in time
+    "run-refused-read-timeout": NO_ANSWER,
+    "run-refused-by-core": REFUSED_BY_CORE,
+    "run-refused-fault": FAILED_HERE,
+    "run-refused-book": RUN_BOOK,
+    "run-refused-no-token": RUN_BOOK,
     "run-sent-unconfirmed": SENT_NOT_CONFIRMED,
+    # the lane's: a submit or a stop that was sent and not confirmed in time
     "run-refused-timeout": SENT_NOT_CONFIRMED,
     "run-refused-unconfirmed": SENT_NOT_CONFIRMED,
+    "run-refused-bad-task": DID_NOT_FIT,
+    "run-refused-not-allowed": DID_NOT_FIT,
+    "run-refused-bad-message": DID_NOT_FIT,
+    "run-refused-bad-answer": DID_NOT_FIT,
 }
+#: The codes given a class on purpose (the rest fall to DID_NOT_FIT).
+CLASSIFIED = frozenset(_KIND_OF)
 #: Results that acted, or report an action already taken or to come: not refusals.
 NOT_REFUSALS = (
     "run-started",
@@ -64,6 +91,9 @@ SENTENCES = {
         NO_ANSWER: "לא שלחתי, כי מערכת ההרצות לא ענתה.",
         SENT_NOT_CONFIRMED: "שלחתי, אבל לא קיבלתי אישור. כדאי לבדוק את הריצה.",
         DID_NOT_FIT: "לא שלחתי, כי הבקשה לא התאימה.",
+        REFUSED_BY_CORE: "מערכת ההרצות סירבה, אז זה לא בוצע.",
+        RUN_BOOK: "לא שלחתי, כי ספר ההרצות שלי לא נשמר או חסר בו מה שצריך.",
+        FAILED_HERE: "לא שלחתי, כי משהו נכשל אצלי.",
     },
     _ENGLISH: {
         NOT_CONFIRMED: (
@@ -73,6 +103,9 @@ SENTENCES = {
         NO_ANSWER: "I didn't send it: the control plane didn't answer.",
         SENT_NOT_CONFIRMED: "I sent it, but it wasn't confirmed. Please check the run.",
         DID_NOT_FIT: "I didn't send it: the request didn't fit.",
+        REFUSED_BY_CORE: "The control plane refused it, so it wasn't done.",
+        RUN_BOOK: "I didn't send it: my run book couldn't be saved or lacks what it needs.",
+        FAILED_HERE: "I didn't send it: something failed on my side.",
     },
 }
 

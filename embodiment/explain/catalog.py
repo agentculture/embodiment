@@ -237,8 +237,11 @@ Both are in 0.26.0 (D5), and both are narrow.
   the line its own path wrote). After a refused call the reply is a fixed sentence for
   its class, in the persona's language: not sent because it could not be confirmed that
   he asked; not sent because it is not clear which run or question; not sent because the
-  control plane did not answer; sent but not confirmed; or not sent because the request
-  did not fit. The model's own words are dropped then. While a run's question waits in
+  control plane did not answer (also a read of the waiting questions that timed out before
+  anything was sent, `run-refused-read-timeout`); sent but not confirmed; refused by the
+  control plane, so not done; not sent because the run book could not be saved or lacks
+  the run's token; not sent because something failed on Gwen's side; or not sent because
+  the request did not fit. The model's own words are dropped then. While a run's question waits in
   the conversation, the tool line names the waiting run and says an answer is sent only
   by calling `answer_run`. Known limit: a model can still say it sent something without
   calling any tool; that is not detected.

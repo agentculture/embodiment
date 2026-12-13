@@ -42,7 +42,6 @@ from embodiment.runs.lane import (
     ARRIVAL_EVENT,
     REFUSE_CORE,
     REFUSE_NO_RUN,
-    REFUSE_TIMEOUT,
     REFUSE_UNAVAILABLE,
     CoreCall,
     code_of,
@@ -60,6 +59,9 @@ REFUSE_WHICH_RUN = "run-refused-which-run"
 SENT_UNCONFIRMED = "run-sent-unconfirmed"
 #: A call that failed here, not at the core (an unexpected fault; recorded by the lane).
 REFUSE_FAULT = "run-refused-fault"
+#: A read (the run's questions, before an answer is sent) whose answer did not come in
+#: time: nothing was sent. The lane's ``run-refused-timeout`` is a send not confirmed.
+REFUSE_READ_TIMEOUT = "run-refused-read-timeout"
 
 #: Success states of a response's ``state``.
 STATE_STEERED, STATE_STOPPING, STATE_ANSWERED = "steered", "stopping", "answered"
@@ -89,7 +91,7 @@ HINTS = {
     REFUSE_NO_RUN: "there is no such unfinished run",
     REFUSE_FINISHED: "that run has finished",
     REFUSE_NO_TOKEN: "this run's token is not in the run book",
-    REFUSE_TIMEOUT: "the control plane did not answer in time",
+    REFUSE_READ_TIMEOUT: "the control plane did not answer in time, so nothing was sent",
     REFUSE_UNAVAILABLE: "the control plane is not reachable",
     REFUSE_CORE: "the control plane refused it",
     REFUSE_BAD_MESSAGE: "the message was empty or too long",
@@ -238,7 +240,7 @@ def _failed(call: CoreCall, *, sent: bool = False) -> Optional[dict[str, Any]]:
     """The refusal for a call that did not answer or was refused; ``None`` when it answered.
     A *sent* request (a steer, a stop, an answer) past its deadline was sent and may land."""
     if call.timed_out:
-        return refusal(SENT_UNCONFIRMED if sent else REFUSE_TIMEOUT, 504)
+        return refusal(SENT_UNCONFIRMED if sent else REFUSE_READ_TIMEOUT, 504)
     exc = call.error
     if exc is None:
         return None

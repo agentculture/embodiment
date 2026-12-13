@@ -236,7 +236,7 @@ class TestTheHonestReply:
             (control_module.REFUSE_NO_QUESTION, replies_module.WHICH),
             (lane_module.REFUSE_NO_RUN, replies_module.WHICH),
             (lane_module.REFUSE_UNAVAILABLE, replies_module.NO_ANSWER),
-            (lane_module.REFUSE_CORE, replies_module.NO_ANSWER),
+            (lane_module.REFUSE_CORE, replies_module.REFUSED_BY_CORE),
             (control_module.SENT_UNCONFIRMED, replies_module.SENT_NOT_CONFIRMED),
             (lane_module.REFUSE_TIMEOUT, replies_module.SENT_NOT_CONFIRMED),
             (control_module.REFUSE_BAD_ANSWER, replies_module.DID_NOT_FIT),
