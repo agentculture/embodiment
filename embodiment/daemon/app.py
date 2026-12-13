@@ -237,8 +237,10 @@ from embodiment.personas import (
 )
 from embodiment.realtime import wire
 from embodiment.realtime.client import RealtimeConfig, RealtimeEars
+from embodiment.runs import control as runs_control_module
 from embodiment.runs import lane as runs_lane_module
 from embodiment.runs import tool as runs_tool_module
+from embodiment.runs import words as runs_words_module
 from embodiment.runs.book import RUNS_NAME, RunBook
 from embodiment.runs.config import RunsConfig
 from embodiment.session import (
@@ -714,6 +716,8 @@ FORGET_FACT_DESCRIPTION = (
 #: something else.
 FORGET_TEXT_TOP_K = 10
 
+#: The key of the confirmation for a stop, a steer or an answer the runs lane sent.
+RUN_SENT_CONFIRMATION = "run_sent"
 #: What the daemon says itself when the reply that followed a *successful*
 #: tool round has nothing this voice can speak. Found live during ``t21``
 #: step 2: five of five asks were stored and the room heard silence, because
@@ -723,11 +727,21 @@ FORGET_TEXT_TOP_K = 10
 #: One sentence per tool, fixed text rather than a second model call: the
 #: turn has already spent its budget, and a confirmation that itself needs
 #: the gateway to work is no floor at all.
-TOOL_CONFIRMATION = {REMEMBER_TOOL_NAME: "שמרתי.", FORGET_TOOL_NAME: "שכחתי."}
+TOOL_CONFIRMATION = {
+    REMEMBER_TOOL_NAME: "שמרתי.",
+    FORGET_TOOL_NAME: "שכחתי.",
+    runs_tool_module.START_RUN_TOOL_NAME: "התחלתי.",
+    RUN_SENT_CONFIRMATION: "שלחתי.",
+}
 #: The same fixed confirmations and apology for a persona that answers in English
 #: (t19 live, 2026-10-31: an English persona's library answer was replaced with the
 #: Hebrew apology because the post-tool check required Hebrew).
-TOOL_CONFIRMATION_EN = {REMEMBER_TOOL_NAME: "Saved.", FORGET_TOOL_NAME: "Forgotten."}
+TOOL_CONFIRMATION_EN = {
+    REMEMBER_TOOL_NAME: "Saved.",
+    FORGET_TOOL_NAME: "Forgotten.",
+    runs_tool_module.START_RUN_TOOL_NAME: "Started.",
+    RUN_SENT_CONFIRMATION: "Sent.",
+}
 FALLBACK_TEXT_EN = "Sorry, I couldn't put an answer together just now."
 #: Replies a post-tool check treats as saying nothing, in a non-Hebrew persona.
 _EMPTY_REPLIES_EN = frozenset({"ok", "okay", "done", "ok.", "done."})
@@ -3264,6 +3278,11 @@ class DaemonApp:
                 add_secret=self._add_secret,
                 log=self._log,
             )
+        self._run_control = None
+        self._run_words = None
+        if self._runs is not None:
+            self._run_control = runs_control_module.RunControl(self._runs, self._runs.arrivals)
+            self._run_words = runs_words_module.ByWords(self._run_control)
 
     def _add_secret(self, value: str) -> None:
         """A secret learned while running (a run token, D5 c75) joins every scrub set:
@@ -3300,7 +3319,7 @@ class DaemonApp:
         lane = self._runs
         if lane is None or self._runs_turn() is None:
             return ()
-        return runs_tool_module.build_run_tools(lane, self._runs_turn)
+        return runs_tool_module.build_run_tools(lane, self._runs_turn, self._run_words)
 
     def _start_runs(self) -> None:
         lane = self._runs
@@ -7865,23 +7884,27 @@ class DaemonApp:
             self._record(APP_SHUTDOWN_INCOMPLETE, f"backfill: {_describe(exc)}")
             return False
 
-    def _tool_counts(self) -> tuple[int, int, int, int, int]:
+    def _tool_counts(self) -> tuple[int, int, int, int, int, int, int, int]:
         """The tool counters, as one snapshot to difference against.
 
         ``[0]`` is every tool call, the library's included: a completion where only
         ``search_library``/``read_passage`` ran is a tool round too (review of PR
         #98, 2026-10-24: counting memory tools only let a late recall re-run a
         searched turn and left a bare "ok" after a search unanswered). ``[4]`` is
-        the library's share, so the answer can name the tool that ran.
+        the library's share, so the answer can name the tool that ran. The run tools'
+        calls are in ``[0]`` too, and ``[6]`` and ``[7]`` count the runs they started and
+        the stops, steers and answers they sent (``[5]`` is all their calls).
         """
+        runs = self._runs.tool_counts() if self._runs is not None else (0, 0, 0)
         with self._lock:
             library = sum(self._library_tool_calls.values())
             return (
-                self._remember_tool_calls + self._forget_tool_calls + library,
+                self._remember_tool_calls + self._forget_tool_calls + library + runs[0],
                 self._remember_tool_written,
                 self._forget_tool_written,
                 self._remember_tool_refused + self._forget_tool_refused,
                 library,
+                *runs,
             )
 
     def _answer_tool_step(
@@ -7912,6 +7935,11 @@ class DaemonApp:
             tool, replacement = REMEMBER_TOOL_NAME, confirmations[REMEMBER_TOOL_NAME]
         elif after[2] > before[2]:
             tool, replacement = FORGET_TOOL_NAME, confirmations[FORGET_TOOL_NAME]
+        elif after[6] > before[6]:
+            tool = runs_tool_module.START_RUN_TOOL_NAME
+            replacement = confirmations[tool]
+        elif after[7] > before[7]:
+            tool, replacement = RUN_SENT_CONFIRMATION, confirmations[RUN_SENT_CONFIRMATION]
         elif after[0] - before[0] == after[4] - before[4]:
             tool, replacement = "library", apology  # only library tools ran
         else:
@@ -9018,6 +9046,8 @@ class DaemonApp:
             # The history pane: the session logs, read only (operator, 2026-10-24).
             conversations=self._history().conversations,
             conversation=self._history().conversation,
+            # The run routes and the arrivals read (D5 t16); none without the runs lane.
+            **runs_control_module.runs_controls(self._run_control),
         )
 
     def _history(self) -> ConversationHistory:

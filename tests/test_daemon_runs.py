@@ -146,6 +146,8 @@ class TestOffered:
             assert silence.STAY_SILENT_TOOL_NAME in names  # it is the agent's turn
             assert START not in names
             assert STOP not in names
+            assert tool_module.STEER_RUN_TOOL_NAME not in names
+            assert tool_module.ANSWER_RUN_TOOL_NAME not in names
         finally:
             h.app.close(deadline=2.0)
 
@@ -433,3 +435,88 @@ class TestLifecycle:
             )
         finally:
             application.close(deadline=2.0)
+
+
+# ── the run controls and the tools in the daemon (D5 t16) ───────────────────────────────
+
+STEER = tool_module.STEER_RUN_TOOL_NAME
+ANSWER = tool_module.ANSWER_RUN_TOOL_NAME
+SILENT_REPLY = ModelResponse(content="ok")
+CONFIRMATION_HE = app_module.TOOL_CONFIRMATION[START]
+CONFIRMATION_EN = app_module.TOOL_CONFIRMATION_EN[START]
+
+
+class TestRunControlsInTheDaemon:
+    def test_the_run_routes_are_bound_with_the_lane(self, harness: Any, tmp_path: Path) -> None:
+        h = _built(harness, Script(), _lane(tmp_path, FakeCore()))
+        controls = h.app.controls()
+        assert controls.runs_list is not None
+        assert controls.run_answer is not None
+        assert controls.arrivals_seen is not None
+
+    def test_the_run_routes_are_unbound_without_the_lane(self, harness: Any) -> None:
+        controls = _built(harness, Script()).app.controls()
+        assert controls.runs_list is None
+        assert controls.run_steer is None
+
+    def test_a_turn_is_offered_steer_and_answer(self, harness: Any, tmp_path: Path) -> None:
+        script = Script()
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        h.app.run_turn(ASK)
+        assert {START, STOP, STEER, ANSWER} <= set(script.tools(0))
+
+    def test_a_spoken_answer_reaches_the_waiting_question(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK), ModelResponse(content=base.REPLY))
+        h = _built(harness, script, _lane(tmp_path, core))
+        h.app.run_turn(ASK)
+        (run_id,) = core.runs
+        question = core.ask(run_id, 1, "Which colour?")
+        script.steps.append(_call(ANSWER, answer="teal"))
+        h.app.run_turn("teal")
+        (sent,) = core.answers
+        assert sent["question_id"] == question
+        assert sent["answer"] == "teal"
+
+    def test_status_counts_the_unseen_arrivals(self, harness: Any, tmp_path: Path) -> None:
+        lane = _lane(tmp_path, FakeCore())
+        lane.arrivals.add("a1", "normal", "run", "done", time.time())
+        h = _built(harness, Script(), lane)
+        assert h.app.status()["runs"]["unseen_arrivals"] == 1
+
+
+class TestAToolRoundTheModelSaidNothingAfter:
+    def test_a_started_run_is_confirmed_not_apologised(self, harness: Any, tmp_path: Path) -> None:
+        script = Script(_call(START, task=TASK), SILENT_REPLY)
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        assert h.app.run_turn(ASK).spoken == CONFIRMATION_HE
+
+    def test_a_typed_start_is_confirmed_too(self, harness: Any, tmp_path: Path) -> None:
+        script = Script(_call(START, task=TASK), SILENT_REPLY)
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        answer = h.app.controls().chat(TYPED_ASK)
+        assert answer["reply"] in (CONFIRMATION_HE, CONFIRMATION_EN)
+
+    def test_a_refused_start_is_the_apology_not_a_confirmation(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        core.down = True
+        script = Script(_call(START, task=TASK), SILENT_REPLY)
+        h = _built(harness, script, _lane(tmp_path, core))
+        spoken = h.app.run_turn(ASK).spoken
+        assert spoken not in (CONFIRMATION_HE, CONFIRMATION_EN)
+        assert spoken
+
+    def test_a_sent_stop_is_confirmed(self, harness: Any, tmp_path: Path) -> None:
+        script = Script(
+            _call(START, task=TASK), ModelResponse(content=base.REPLY), _call(STOP), SILENT_REPLY
+        )
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        h.app.run_turn(ASK)
+        assert (
+            h.app.run_turn("תעצרי").spoken
+            == app_module.TOOL_CONFIRMATION[app_module.RUN_SENT_CONFIRMATION]
+        )

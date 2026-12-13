@@ -10,16 +10,24 @@ does not exist (a stopped core).
 
 from __future__ import annotations
 
+import itertools
 import threading
 import uuid
+from pathlib import Path
 from typing import Any, Optional
 
+from embodiment.arrivals import store as arrivals_module
+from embodiment.runs import book as book_module
+from embodiment.runs import lane as lane_module
 from embodiment.runs.client import CoreRefused, CoreUnavailable, Submission
+from embodiment.runs.config import RunsConfig
+from embodiment.runs.tool import TurnRef
 
 AGENT = "thor-gwen"
 HARNESS = "opencode"
 REPO = "/srv/repos/demo"
 TIME = "2026-12-13T12:00:00Z"
+RUN_STATE_KIND = "run.state"
 
 
 def make_token() -> str:
@@ -32,7 +40,7 @@ def event(run_id: str, cursor: int, kind: str, **data: Any) -> dict[str, Any]:
 
 
 def state(run_id: str, cursor: int, to: str, reason: Optional[str] = None) -> dict[str, Any]:
-    return event(run_id, cursor, "run.state", **{"from": "running", "to": to, "reason": reason})
+    return event(run_id, cursor, RUN_STATE_KIND, **{"from": "running", "to": to, "reason": reason})
 
 
 def question(run_id: str, cursor: int, text: str, *labels: str) -> dict[str, Any]:
@@ -59,6 +67,9 @@ class FakeCore:
         self.events: dict[str, list[dict[str, Any]]] = {}
         self.submits: list[dict[str, Any]] = []
         self.cancels: list[dict[str, Any]] = []
+        self.steers: list[dict[str, Any]] = []
+        self.answers: list[dict[str, Any]] = []
+        self.questions: dict[str, list[dict[str, Any]]] = {}
         self.reads: list[tuple[str, int]] = []
         self.down = False
         self.refuse: Optional[str] = None
@@ -80,7 +91,7 @@ class FakeCore:
             self.tokens[run_id] = make_token()
             self.runs[run_id] = {"id": run_id, "state": "queued", "terminal": False, **body}
             self.events[run_id] = [
-                event(run_id, 1, "run.state", **{"from": None, "to": "queued", "reason": None})
+                event(run_id, 1, RUN_STATE_KIND, **{"from": None, "to": "queued", "reason": None})
             ]
             return run_id
 
@@ -105,7 +116,7 @@ class FakeCore:
     def add(self, run_id: str, *events: dict[str, Any]) -> None:
         self.events.setdefault(run_id, []).extend(events)
         for item in events:
-            if item["kind"] == "run.state" and item["data"]["to"] in (
+            if item["kind"] == RUN_STATE_KIND and item["data"]["to"] in (
                 "succeeded",
                 "failed",
                 "cancelled",
@@ -121,7 +132,41 @@ class FakeCore:
             raise CoreRefused(404, {"code": "not_found", "message": "no such run"})
         run = dict(self.runs[run_id])
         run["cursor"] = len(self.events.get(run_id, []))
+        run["pending_questions"] = list(self.questions.get(run_id, []))
         return run
+
+    def list_runs(self, **_filters: Any) -> dict[str, Any]:
+        self._check()
+        return {"runs": [self.show(run_id) for run_id in self.runs]}
+
+    def ask(self, run_id: str, number: int, text: str, *labels: str, **fields: Any) -> str:
+        """The run asks a question and waits: the question's id."""
+        body = question(run_id, 0, text, *labels)["data"]["question"]
+        body.update(id=f"{run_id}.qst.{number}", **fields)
+        self.questions.setdefault(run_id, []).append(body)
+        return body["id"]
+
+    def _authorise(self, run_id: str, run_token: Optional[str]) -> None:
+        if run_token != self.tokens.get(run_id):
+            raise CoreRefused(403, {"code": "denied", "message": "wrong token"})
+
+    def steer(self, run_id: str, message: str, **kwargs: Any) -> dict[str, Any]:
+        self._check()
+        self.steers.append({"run_id": run_id, "message": message, **kwargs})
+        self._authorise(run_id, kwargs.get("run_token"))
+        replayed = any(s["idempotency_key"] == kwargs["idempotency_key"] for s in self.steers[:-1])
+        return {"run": self.runs.get(run_id, {}), "replayed": replayed}
+
+    def answer(self, run_id: str, question_id: str, **kwargs: Any) -> dict[str, Any]:
+        """Answer once: a question with no answer pending is ``conflict``, as on the core."""
+        self._check()
+        self.answers.append({"run_id": run_id, "question_id": question_id, **kwargs})
+        self._authorise(run_id, kwargs.get("run_token"))
+        waiting = self.questions.get(run_id, [])
+        if not any(q["id"] == question_id for q in waiting):
+            raise CoreRefused(409, {"code": "conflict", "message": "no such question"})
+        self.questions[run_id] = [q for q in waiting if q["id"] != question_id]
+        return {"run": self.runs.get(run_id, {}), "action": {"kind": "answer", "outcome": "ok"}}
 
     def read_events(
         self, run_id: str, after: int = 0, limit: Optional[int] = None
@@ -183,3 +228,30 @@ class Hooks:
 
     def kinds(self, kind: str) -> list[dict[str, Any]]:
         return [data for k, data in self.published if k == kind]
+
+
+def build_lane(tmp_path: Path, core: FakeCore, **kwargs: Any) -> Any:
+    """A lane over a fake core, a run book and an arrivals store whose clock ticks one
+    second per read, so arrivals have a fixed order. Hooks are bound to ``lane.hooks``."""
+    ticks = itertools.count(1_800_000_000)
+    config = RunsConfig(agent_id=AGENT, harnesses=(HARNESS,), repos=(REPO,))
+    book = book_module.RunBook(tmp_path / "book" / book_module.RUNS_NAME)
+    arrivals = arrivals_module.ArrivalStore(
+        tmp_path / "book" / arrivals_module.ARRIVALS_NAME,
+        clock=lambda: float(next(ticks)),
+        max_event_age_s=10**9,
+        max_arrival_age_s=10**9,
+    )
+    lane = lane_module.RunsLane(
+        config, book, arrivals, client_factory=lambda timeout: core, **kwargs
+    )
+    lane.hooks = Hooks()
+    lane.hooks.bind(lane)
+    return lane
+
+
+def start(lane: Any, conversation: str = "conv-1", task: str = "fix the tests") -> str:
+    """Submit one run from *conversation*; its id."""
+    turn = TurnRef(conversation, "typed-1", "start a run")
+    answer = lane.submit(task, REPO, HARNESS, turn)
+    return answer.split()[1].rstrip(":")
