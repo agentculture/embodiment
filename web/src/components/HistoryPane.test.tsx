@@ -103,7 +103,7 @@ describe("PastConversation (continued, deviation d5)", () => {
         chat={{ clientOptions: { fetchFn } }}
       />,
     );
-    expect(await screen.findByText("קומקום ישן [1].")).toHaveAttribute("dir", "auto");
+    expect(await screen.findByText("קומקום ישן [1].")).toHaveAttribute("dir", "rtl");
     await userEvent.type(screen.getByLabelText("message"), "ומה צבע הדלת?");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("כחולה")).toBeInTheDocument();

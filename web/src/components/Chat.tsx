@@ -22,7 +22,7 @@ import { addPending, loadPending, removePending, type PendingChat } from "../api
 import { liveReasoning, type LiveMap, type LiveView } from "../api/liveText";
 import type { ConversationSettings } from "../api/models";
 import { stripCitations, splitCitations } from "../api/citations";
-import { parseBlocks, type Inline, type ListBlock } from "./markdown";
+import { inlineDir, inlineStrongDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
 import { kindInfo } from "../api/kinds";
 import { AudioControls, SpeakButton, type ClipReply } from "./AudioControls";
 import { deviceKind } from "./ReadAloud";
@@ -107,6 +107,19 @@ interface Message {
   note?: string;
   /** The reasoning that streamed while it was answered (d5), shown folded. */
   reasoning?: string;
+  /** The turn ended in chosen silence: a quiet mark stands where the reply would be. */
+  silent?: boolean;
+}
+
+/** The reasoning that streamed while a turn was answered, folded. */
+function Reasoning({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <details className="answer-reasoning">
+      <summary>Reasoning</summary>
+      <p dir="auto">{text}</p>
+    </details>
+  );
 }
 
 /** What has streamed so far for one request: reasoning muted, then the answer. Text only. */
@@ -354,10 +367,11 @@ function Inlines({ nodes, ctx }: { nodes: Inline[]; ctx: AnswerCtx }) {
 
 function MdList({ list, ctx }: { list: ListBlock; ctx: AnswerCtx }) {
   const Tag = list.ordered ? "ol" : "ul";
+  const dir = listDir(list);
   return (
-    <Tag className="answer__list">
+    <Tag className="answer__list" dir={dir}>
       {list.items.map((it, i) => (
-        <li key={i} dir="auto">
+        <li key={i} dir={inlineStrongDir(it.inline) ?? dir}>
           <Inlines nodes={it.inline} ctx={ctx} />
           {it.children ? <MdList list={it.children} ctx={ctx} /> : null}
         </li>
@@ -392,12 +406,12 @@ function Answer({
             return <pre key={i} className="answer__pre" dir="auto"><code>{b.text}</code></pre>;
           case "h":
             return (
-              <div key={i} role="heading" aria-level={b.level + 2} className={`answer__h answer__h--${b.level}`} dir="auto">
+              <div key={i} role="heading" aria-level={b.level + 2} className={`answer__h answer__h--${b.level}`} dir={inlineDir(b.inline)}>
                 <Inlines nodes={b.inline} ctx={ctx} />
               </div>
             );
           default:
-            return <p key={i} className="answer__p" dir="auto"><Inlines nodes={b.inline} ctx={ctx} /></p>;
+            return <p key={i} className="answer__p" dir={inlineDir(b.inline)}><Inlines nodes={b.inline} ctx={ctx} /></p>;
         }
       })}
     </>
@@ -503,6 +517,7 @@ export function Chat({
             text: outcome.value.reply,
             sources: outcome.value.sources,
             fallback: outcome.value.fallback,
+            silent: outcome.value.silent,
             reveal: !calmMotion(),
             reasoning: liveReasoning(liveRef.current[id]) || undefined,
           };
@@ -564,6 +579,7 @@ export function Chat({
           text: outcome.value.reply,
           sources: outcome.value.sources,
           fallback: outcome.value.fallback,
+          silent: outcome.value.silent,
           reveal: !calmMotion(),
           reasoning: liveReasoning(liveRef.current[requestId]) || undefined,
         },
@@ -615,7 +631,7 @@ export function Chat({
           m.role === "user" ? (
             <li key={m.key} className="turn turn--q" data-role="user">
               <span className="sr-only">user: </span>
-              <p className="question" dir="auto">
+              <p className="question" dir={textDir(m.text)}>
                 {m.text}
               </p>
             </li>
@@ -638,14 +654,17 @@ export function Chat({
                 <p className="answer-fallback" role="note">
                   {m.note}
                 </p>
+              ) : m.silent ? (
+                <>
+                  <Reasoning text={m.reasoning} />
+                  <p className="answer-silent">
+                    <span className="answer-silent__dot" aria-hidden="true" />
+                    Silent
+                  </p>
+                </>
               ) : (
               <>
-              {m.reasoning && (
-                <details className="answer-reasoning">
-                  <summary>Reasoning</summary>
-                  <p dir="auto">{m.reasoning}</p>
-                </details>
-              )}
+              <Reasoning text={m.reasoning} />
               <div className="answer" dir="auto">
                 <Answer text={m.text} sources={m.sources} reveal={!!m.reveal} onOpen={onOpenCitation} />
               </div>

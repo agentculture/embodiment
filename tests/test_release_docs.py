@@ -17,6 +17,7 @@ renderings of one boundary and must not disagree about what is missing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -297,9 +298,9 @@ def test_changelog_names_the_release_removal_and_its_rollback() -> None:
     assert "t9" in section
 
 
-def test_version_is_0_25_3() -> None:
+def test_version_is_0_26_0() -> None:
     pyproject = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.25.3"' in pyproject
+    assert 'version = "0.26.0"' in pyproject
 
 
 def test_choose_section_is_described_as_built() -> None:
@@ -341,3 +342,22 @@ def test_the_personas_section_says_released_not_a_branch() -> None:
     for text in (readme, root):
         assert "Released in 0.24.0 (#117" in text
         assert "Unreleased (0.24.0" not in text
+
+
+_INLET_CODE_RE = re.compile(r"`((?:http|inlet)-[a-z-]+)`")
+
+
+def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
+    from embodiment.http import guard, server
+
+    wire = {
+        value
+        for module in (server, guard)
+        for name, value in vars(module).items()
+        if name.endswith("_CODE") and isinstance(value, str)
+    }
+    text = next(t for t in ENTRIES.values() if "POST /api/inlet/event" in str(t))
+    # `inlet-credential` is the name of the state file, not a code.
+    named = set(_INLET_CODE_RE.findall(str(text))) - {"inlet-credential"}
+    assert named
+    assert sorted(named - wire) == []

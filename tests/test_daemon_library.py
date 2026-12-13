@@ -53,7 +53,8 @@ harness = base.harness
 
 #: With the newsletter tools (operator, 2026-10-24): a whole item, and its linked sources.
 LIBRARY_TOOLS = {"search_library", "read_passage", "read_item", "fetch_source"}
-MEMORY_TOOLS = {"remember", "forget"}
+#: The tools every turn carries: Gwen's memory, and chosen silence (issue 90).
+MEMORY_TOOLS = {"remember", "forget", "stay_silent"}
 #: Gwen's to-do tools (d16), bound on a typed turn when a library holds the to-dos.
 TODO_TOOLS = {"list_todos", "set_todo_done"}
 

@@ -113,3 +113,40 @@ def test_a_turn_that_raises_is_done_with_a_failure_not_pending_forever(
     assert stored["state"] == "done"
     assert stored["result"]["ok"] is False
     assert stored["result"]["code"] == app_module.APP_CHAT_TURN_FAILED
+
+
+def _late_result(h: Any) -> dict[str, Any]:
+    stored = h.app.controls().chat_result(RID)
+    assert stored["state"] == "done"
+    return stored["result"]
+
+
+def test_the_late_result_of_a_chosen_silence_carries_silent_true(
+    harness: Any, monkeypatch: Any
+) -> None:
+    h = harness()
+    outcome = {"ok": True, "reply": "", "sources": [], "silent": True}
+    monkeypatch.setattr(h.app, "_chat_outcome", lambda *a: dict(outcome))
+    h.app.controls().chat(TYPED, None, RID)
+    result = _late_result(h)
+    assert result["silent"] is True
+
+
+def test_the_late_result_of_a_normal_turn_has_no_silent_key(harness: Any) -> None:
+    h = harness()
+    h.app.controls().chat(TYPED, None, RID)
+    assert "silent" not in _late_result(h)
+
+
+def test_the_late_result_of_a_failed_turn_has_no_silent_key(harness: Any, monkeypatch: Any) -> None:
+    h = harness()
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("session error")
+
+    monkeypatch.setattr(h.app, "_chat_outcome", boom)
+    try:
+        h.app.controls().chat(TYPED, None, RID)
+    except RuntimeError:
+        pass
+    assert "silent" not in _late_result(h)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBlocks, parseInline } from "./markdown";
+import { inlineDir, listDir, parseBlocks, parseInline, textDir } from "./markdown";
 
 describe("parseInline", () => {
   it("parses bold, italic, code and plain text", () => {
@@ -75,5 +75,37 @@ describe("parseBlocks", () => {
   });
   it("does not treat **bold** at line start as a list", () => {
     expect(parseBlocks("**Hi** there")[0].type).toBe("p");
+  });
+});
+
+describe("direction of a run of text", () => {
+  it("takes the first strong character, left to right when there is none", () => {
+    expect(textDir("שלום world")).toBe("rtl");
+    expect(textDir("hello שלום")).toBe("ltr");
+    expect(textDir("123 - שלום")).toBe("rtl");
+    expect(textDir("123 ...")).toBe("ltr");
+    expect(textDir("مرحبا")).toBe("rtl");
+  });
+  it("does not count Arabic-Indic digits or combining marks alone as right to left", () => {
+    expect(textDir("\u0661\u0662\u0663 abc")).toBe("ltr");
+    expect(textDir("\u06F1\u06F2 abc")).toBe("ltr");
+    expect(textDir("\u05B0\u064E abc")).toBe("ltr");
+    expect(textDir("\u0661\u0662 \u05E9\u05DC\u05D5\u05DD")).toBe("rtl");
+  });
+  it("takes the left and right marks as strong", () => {
+    expect(textDir("\u200E\u05E9\u05DC\u05D5\u05DD")).toBe("ltr");
+    expect(textDir("\u200Fabc")).toBe("rtl");
+  });
+  it("gives a list the direction of its content, nested items included", () => {
+    const [he] = parseBlocks("- 1\n- שלום\n  - אחד");
+    const [en] = parseBlocks("- one\n- שלום");
+    const [num] = parseBlocks("1. שלום\n2. בסדר");
+    expect(he.type === "list" && listDir(he)).toBe("rtl");
+    expect(en.type === "list" && listDir(en)).toBe("ltr");
+    expect(num.type === "list" && listDir(num)).toBe("rtl");
+  });
+  it("reads through bold, italic and code", () => {
+    expect(inlineDir(parseInline("**שלום** now"))).toBe("rtl");
+    expect(inlineDir(parseInline("`x` שלום"))).toBe("ltr");
   });
 });

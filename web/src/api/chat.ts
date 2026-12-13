@@ -35,6 +35,8 @@ export interface ChatReply {
   turnSerial: number | null;
   /** Set when a fixed text stood in for the model's answer: the reason's code. */
   fallback: string | null;
+  /** The turn ended in chosen silence (stay_silent): no reply, by choice. The reason stays local. */
+  silent: boolean;
 }
 
 export type ChatOutcome =
@@ -149,6 +151,7 @@ function parseReply(result: Record<string, unknown> | null): ChatReply | null {
     sources: parseSources(result.sources),
     turnSerial: num(result.turn_serial),
     fallback: typeof result.fallback === "string" && result.fallback ? result.fallback : null,
+    silent: result.silent === true,
   };
 }
 

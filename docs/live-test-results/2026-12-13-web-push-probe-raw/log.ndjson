@@ -1,0 +1,24 @@
+{"t": "2026-12-13T00:24:11+0200", "what": "probe started", "port": 8863, "sw": "1"}
+{"t": "2026-12-13T00:24:20+0200", "what": "served", "path": "/sw.js", "ua": "curl/8.5.0"}
+{"t": "2026-12-13T00:32:40+0200", "what": "served", "path": "/", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X)"}
+{"t": "2026-12-13T00:32:41+0200", "what": "served", "path": "/manifest.webmanifest", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X)"}
+{"t": "2026-12-13T00:33:16+0200", "what": "served", "path": "/", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:33:18+0200", "what": "served", "path": "/sw.js", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:33:21+0200", "what": "page note", "note": "permission granted"}
+{"t": "2026-12-13T00:33:21+0200", "what": "subscribed", "push_service": ["web.push.apple.com"], "count": 1}
+{"t": "2026-12-13T00:33:21+0200", "what": "page note", "note": "subscribed, 1 on the server"}
+{"t": "2026-12-13T00:33:21+0200", "what": "page note", "note": "worker version 1, page version 1"}
+{"t": "2026-12-13T00:33:26+0200", "what": "push sent", "level": "urgent", "results": [{"push_service": "web.push.apple.com", "status": 201}]}
+{"t": "2026-12-13T00:33:26+0200", "what": "page note", "note": "send: [{\"push_service\":\"web.push.apple.com\",\"status\":201}]"}
+{"t": "2026-12-13T00:33:42+0200", "what": "page note", "note": "worker version 1, page version 1"}
+{"t": "2026-12-13T00:33:42+0200", "what": "served", "path": "/manifest.webmanifest", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:33:43+0200", "what": "served", "path": "/sw.js", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:33:45+0200", "what": "push sent", "level": "urgent", "results": [{"push_service": "web.push.apple.com", "status": 201}]}
+{"t": "2026-12-13T00:33:45+0200", "what": "page note", "note": "send: [{\"push_service\":\"web.push.apple.com\",\"status\":201}]"}
+{"t": "2026-12-13T00:37:02+0200", "what": "probe started", "port": 8863, "sw": "2"}
+{"t": "2026-12-13T00:43:41+0200", "what": "served", "path": "/", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:43:41+0200", "what": "served", "path": "/manifest.webmanifest", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:43:41+0200", "what": "page note", "note": "worker version 1, page version 2"}
+{"t": "2026-12-13T00:44:01+0200", "what": "served", "path": "/sw.js", "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)"}
+{"t": "2026-12-13T00:44:01+0200", "what": "page note", "note": "update asked"}
+{"t": "2026-12-13T00:44:03+0200", "what": "page note", "note": "worker version 2, page version 2"}

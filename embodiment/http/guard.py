@@ -134,6 +134,16 @@ __all__ = [
     "SEC_FETCH_SITE_HEADER",
     "SAME_ORIGIN_SITE",
     "INSTALL_SECRET_FILENAME",
+    "INLET_ROUTE",
+    "INLET_CREDENTIAL_FILENAME",
+    "REFUSED_INLET_CREDENTIAL_CODE",
+    "REFUSED_INLET_HOST_CODE",
+    "INLET_CREDENTIAL_SHARED_CODE",
+    "INLET_CREDENTIAL_CREATED_CODE",
+    "INLET_CREDENTIAL_TIGHTENED_CODE",
+    "INLET_CREDENTIAL_UNPERSISTED_CODE",
+    "INLET_CREDENTIAL_UNREADABLE_CODE",
+    "ADMITTED_BY_INLET",
     "MAX_SECRET_BYTES",
     "MIN_SECRET_CHARS",
     "SECRET_ENTROPY_BYTES",
@@ -168,6 +178,7 @@ __all__ = [
     "requires_guard",
     "refusing_assertion_verifier",
     "load_or_create_install_secret",
+    "load_or_create_inlet_credential",
 ]
 
 #: The cookie the dashboard's ``EventSource`` authenticates with. A header is
@@ -193,6 +204,16 @@ SAME_ORIGIN_SITE = "same-origin"
 
 #: The install secret's filename inside the daemon's state directory.
 INSTALL_SECRET_FILENAME = "install-secret"  # nosec B105 - a filename, not a secret
+
+#: The one route a relayed event enters by (task ``t14`` of the D5 plan). Its
+#: credential is the inlet's own: the install secret does not open it, and the
+#: inlet's credential opens nothing else. The guard and the server both read
+#: this constant, so the two cannot disagree about which path is the inlet.
+INLET_ROUTE = "/api/inlet/event"
+
+#: The inlet credential's filename inside the daemon's state directory: a file
+#: of its own, mode 0600, never the install secret's file.
+INLET_CREDENTIAL_FILENAME = "inlet-credential"
 
 #: Hard cap on how much of the secret file is read. A **judgement call**: the
 #: secret this module generates is ~43 characters, so 4 KiB is generous
@@ -289,6 +310,22 @@ REFUSED_MALFORMED_HEADER_CODE = "http-refused-malformed-header"
 #: validated and is refused. The honest name for "this half is not built".
 ACCESS_VERIFIER_MISSING_CODE = "http-access-verifier-missing"
 
+#: The inlet was reached without its credential, or with a wrong one - and the
+#: install secret is a wrong one there.
+REFUSED_INLET_CREDENTIAL_CODE = "http-refused-inlet-credential"  # nosec B105 - a code
+#: The inlet was reached by the public hostname. A relay runs on this machine
+#: and reaches the loopback; nothing arriving through the tunnel is a relay.
+REFUSED_INLET_HOST_CODE = "http-refused-inlet-host"
+#: The inlet's credential and the install secret are the same string, so the
+#: inlet is closed rather than opened to whoever holds the install secret.
+INLET_CREDENTIAL_SHARED_CODE = "http-inlet-credential-shared"  # nosec B105 - a code
+
+#: The inlet credential's file lifecycle codes, the install secret's four.
+INLET_CREDENTIAL_CREATED_CODE = "http-inlet-credential-created"  # nosec B105
+INLET_CREDENTIAL_TIGHTENED_CODE = "http-inlet-credential-tightened"  # nosec B105
+INLET_CREDENTIAL_UNPERSISTED_CODE = "http-inlet-credential-unpersisted"  # nosec B105
+INLET_CREDENTIAL_UNREADABLE_CODE = "http-inlet-credential-unreadable"  # nosec B105
+
 #: A fresh install secret was generated and written.
 SECRET_CREATED_CODE = "http-install-secret-created"  # nosec B105
 #: An existing secret file was more open than 0600 and was tightened.
@@ -320,6 +357,9 @@ _REASONS: dict[str, str] = {
     ACCESS_UNAVAILABLE_CODE: (
         "the Access signing keys could not be fetched, so nothing can be verified"
     ),
+    REFUSED_INLET_CREDENTIAL_CODE: "no valid inlet credential was presented",
+    REFUSED_INLET_HOST_CODE: "the event inlet is not served on the public hostname",
+    INLET_CREDENTIAL_SHARED_CODE: "the inlet credential equals the install secret",
     REFUSED_DUPLICATE_HEADER_CODE: "a guarded header was sent more than once",
     REFUSED_MALFORMED_HEADER_CODE: "a guarded header carried a control character",
     ACCESS_VERIFIER_MISSING_CODE: (
@@ -365,6 +405,8 @@ _ACCESS_FORBIDDEN_CODES = frozenset({"http-access-service-token", "http-access-e
 ADMITTED_BY_SECRET = "install-secret"  # nosec B105 - a label, not a secret
 #: :attr:`GuardDecision.admitted_by` for a request an Access assertion admitted.
 ADMITTED_BY_ACCESS = "access"
+#: :attr:`GuardDecision.admitted_by` for a request the inlet credential admitted.
+ADMITTED_BY_INLET = "inlet-credential"  # nosec B105 - a label, not a secret
 
 HeaderSource = Union[Mapping[str, str], Sequence[tuple[str, str]], Any]
 
@@ -405,6 +447,9 @@ class GuardConfig:
     """What the guard checks against. All of it is the operator's own config."""
 
     install_secret: str = ""
+    #: The event inlet's own credential. Empty closes the inlet (every request
+    #: to it is refused 401). It opens :data:`INLET_ROUTE` and nothing else.
+    inlet_credential: str = ""
     allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_HOSTS
     allowed_origins: frozenset[str] = frozenset()
     public_hostname: Optional[str] = None
@@ -443,6 +488,9 @@ class GuardDecision:
 _ALLOWED = GuardDecision(
     allowed=True, guarded=True, status=200, code="", reason="", admitted_by=ADMITTED_BY_SECRET
 )
+_ALLOWED_INLET = GuardDecision(
+    allowed=True, guarded=True, status=200, code="", reason="", admitted_by=ADMITTED_BY_INLET
+)
 _ALLOWED_UNGUARDED = GuardDecision(allowed=True, guarded=False, status=200, code="", reason="")
 
 
@@ -468,6 +516,11 @@ def requires_guard(method: str, path: str) -> bool:
     except Exception as exc:  # noqa: BLE001  # an unreadable request is guarded
         del exc
         return True
+
+
+def _route_of(path: str) -> str:
+    """The path without its query or fragment: what the server routes on too."""
+    return str(path).split("?", 1)[0].split("#", 1)[0]
 
 
 def _header_pairs(headers: HeaderSource) -> list[tuple[str, str]]:
@@ -557,6 +610,11 @@ class Guard:
         self._access_down = False
         self._on_degrade = on_degrade
         self._secret = config.install_secret or ""
+        inlet = config.inlet_credential or ""
+        self._inlet_shared = bool(inlet) and inlet == self._secret
+        #: A credential equal to the install secret would let the install
+        #: secret open the inlet; the inlet is closed instead, and says so.
+        self._inlet = "" if self._inlet_shared else inlet
         hosts = set(config.allowed_hosts or frozenset())
         public = (config.public_hostname or "").strip().lower()
         self._public_hostname = public
@@ -575,6 +633,8 @@ class Guard:
         self._counter_lock = threading.Lock()
         self._access_admitted = 0
         self._access_refused: dict[str, int] = {}
+        if self._inlet_shared:
+            self._degrade(INLET_CREDENTIAL_SHARED_CODE, _REASONS[INLET_CREDENTIAL_SHARED_CODE])
 
     def status(self) -> dict[str, Any]:
         """Access counters for the host's status: mode, admitted, refused per code.
@@ -657,6 +717,9 @@ class Guard:
         if origin and origin.rstrip("/").lower() not in self._allowed_origins:
             return self._refuse(REFUSED_ORIGIN_CODE, 403)
 
+        if _route_of(path) == INLET_ROUTE:
+            return self._check_inlet(sensitive, host)
+
         # The header NAME is matched case-insensitively, as every header here
         # is; the VALUE is matched exactly. ``Sec-Fetch-Site`` carries a
         # lowercase token a browser generates, never something a human types,
@@ -688,6 +751,31 @@ class Guard:
             return self._check_assertion(sensitive.get(ACCESS_ASSERTION_HEADER, "").strip())
 
         return _ALLOWED
+
+    def _check_inlet(self, sensitive: dict[str, str], host: str) -> GuardDecision:
+        """The event inlet: its own credential, as a bearer header, and nothing else.
+
+        Not the install secret (it is a wrong credential here), not the cookie
+        (a relay is no browser, and an ambient credential has no place on a
+        route that starts a turn), not an Access assertion. The public hostname
+        is refused outright: the relay reaches the loopback. The ``Host`` and
+        ``Origin`` rules already ran, so a rebinding page cannot reach this.
+        """
+        if self._public_hostname and host == self._public_hostname:
+            return self._refuse(REFUSED_INLET_HOST_CODE, 403)
+        scheme, _, presented = sensitive.get("authorization", "").partition(" ")
+        if scheme.strip().lower() == AUTHORIZATION_SCHEME and self._matches_inlet(
+            presented.strip()
+        ):
+            return _ALLOWED_INLET
+        return self._refuse(REFUSED_INLET_CREDENTIAL_CODE, 401)
+
+    def _matches_inlet(self, candidate: str) -> bool:
+        """Constant-time comparison against the inlet credential, on bytes."""
+        return bool(self._inlet and candidate) and hmac.compare_digest(
+            candidate.encode("utf-8", "surrogateescape"),
+            self._inlet.encode("utf-8", "surrogateescape"),
+        )
 
     def _sensitive_headers(self, headers: HeaderSource) -> dict[str, str] | GuardDecision:
         """One value per :data:`SENSITIVE_HEADERS` name, or the refusal.
@@ -1002,6 +1090,45 @@ def _ensure_dir(directory: Path) -> Optional[str]:
 def load_or_create_install_secret(state_dir: str | Path | None) -> InstallSecret:
     """The daemon's install secret: read it, or mint one on first start.
 
+    See :func:`_load_or_create`, which does the work for any secret file.
+    """
+    return _load_or_create(state_dir, INSTALL_SECRET_FILENAME)
+
+
+#: The install secret's lifecycle codes and what each is called for the inlet.
+_INLET_CODES = {
+    SECRET_CREATED_CODE: INLET_CREDENTIAL_CREATED_CODE,
+    SECRET_TIGHTENED_CODE: INLET_CREDENTIAL_TIGHTENED_CODE,
+    SECRET_UNPERSISTED_CODE: INLET_CREDENTIAL_UNPERSISTED_CODE,
+    SECRET_UNREADABLE_CODE: INLET_CREDENTIAL_UNREADABLE_CODE,
+}
+
+
+def load_or_create_inlet_credential(state_dir: str | Path | None) -> InstallSecret:
+    """The event inlet's credential: its own file (:data:`INLET_CREDENTIAL_FILENAME`,
+    mode 0600, in the state directory), read, or minted on first start.
+
+    The same machinery as the install secret - ``O_NOFOLLOW`` reads, an
+    owner check, tightening, an atomic ``link`` publish, an in-memory floor that
+    is recorded rather than silent - on a different file, so the two secrets are
+    never one string and never one file. The result's codes are the inlet's own
+    (``http-inlet-credential-*``), and its detail says "inlet credential".
+    Never raises.
+    """
+    found = _load_or_create(state_dir, INLET_CREDENTIAL_FILENAME)
+    return InstallSecret(
+        secret=found.secret,
+        path=found.path,
+        created=found.created,
+        persisted=found.persisted,
+        code=_INLET_CODES.get(found.code or "", found.code),
+        detail=found.detail.replace("install secret", "inlet credential"),
+    )
+
+
+def _load_or_create(state_dir: str | Path | None, filename: str) -> InstallSecret:
+    """A secret file in *state_dir*: read it, or mint one on first start.
+
     Never raises. Every departure from silence is a code the caller records:
     a fresh secret (:data:`SECRET_CREATED_CODE`), a file that had to be
     tightened (:data:`SECRET_TIGHTENED_CODE`), a file that could not be read
@@ -1025,7 +1152,7 @@ def load_or_create_install_secret(state_dir: str | Path | None) -> InstallSecret
         )
 
     directory = Path(state_dir)
-    path = directory / INSTALL_SECRET_FILENAME
+    path = directory / filename
     problem = _ensure_dir(directory)
     if problem is not None:
         return InstallSecret(

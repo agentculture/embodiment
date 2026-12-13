@@ -1,0 +1,370 @@
+"""The durable record under arrivals (D5, claims c81 and h64).
+
+An arrival is something that reaches Gwen without the operator having just spoken: an event
+relayed by a workflow through the inlet, or a change in a run Gwen started (a question, an
+end, a failure). It is shown in her chat, heard at a gap and may cause a push; this module
+is only the record. Pure state plus one 0600 JSON file with a format version (the pattern
+of :mod:`embodiment.mesh_asks`): no daemon, no network. The run book is not imported; the
+caller injects ``run_known``, a function that says whether a run id is in it.
+
+Nothing here raises: failures come back as values (:class:`AddResult`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Iterable, Optional
+
+ARRIVALS_NAME = "arrivals.json"
+#: Format version of the file. A file of another version is left unread (moved aside),
+#: so a roll back to a previous release never misreads it (spec: the rollout steps).
+FORMAT_VERSION = 1
+
+QUIET, NORMAL, URGENT = "quiet", "normal", "urgent"
+LEVELS = (QUIET, NORMAL, URGENT)
+
+#: Where an arrival came from: an event a workflow relayed, or a run Gwen started.
+ORIGIN_RELAY, ORIGIN_RUN = "relay", "run"
+ORIGINS = (ORIGIN_RELAY, ORIGIN_RUN)
+
+#: An event older than this is dropped and counted (publishing a store with history replays
+#: it from its first event, c-claim on the flood). The number is a choice of this module,
+#: not measured: a day is longer than any live event is worth showing and shorter than
+#: MAX_ARRIVAL_AGE_S, so an id seen once is still remembered when the same event returns.
+MAX_EVENT_AGE_S = 24 * 3600.0
+#: Stored arrivals older than this (since they were received) are pruned. A choice, not a
+#: measurement: a month, the same span as the core's retention of run directories.
+MAX_ARRIVAL_AGE_S = 30 * 24 * 3600.0
+#: Cap on arrivals kept; past it the oldest are pruned whatever their age.
+MAX_KEPT_ARRIVALS = 500
+#: Cap on a stored text, so the file stays bounded whatever a workflow sends.
+MAX_TEXT_CHARS = 2000
+#: Cap on the length of an id, a source or a conversation id.
+MAX_FIELD_CHARS = 200
+#: The core removes a run's directory after this long; the run book uses it (c81) and a
+#: run past it is shown as gone, never as failed.
+RUN_RETENTION_S = 30 * 24 * 3600.0
+
+
+def past_retention(run_started_at: float, now: float) -> bool:
+    """True when the core has removed (or is about to remove) the run's directory, so the
+    run is shown as gone, never as failed."""
+    return now - run_started_at > RUN_RETENTION_S
+
+
+#: Results of :meth:`ArrivalStore.add`.
+STORED, DUPLICATE = "stored", "duplicate"
+DROPPED_OLD, DROPPED_RUN_KNOWN = "dropped-old", "dropped-run-known"
+INVALID, SAVE_FAILED = "invalid", "save-failed"
+
+_COUNTERS = ("dropped_old", "dropped_run_known", "duplicates", "pruned")
+
+
+@dataclass(frozen=True)
+class AddResult:
+    status: str
+    arrival: Optional[dict[str, Any]] = None
+
+    @property
+    def ok(self) -> bool:
+        """True when the arrival is on disk (new, or already there)."""
+        return self.status in (STORED, DUPLICATE)
+
+
+def _sync_dir(directory: Path) -> None:
+    """Make the rename itself durable: fsync the directory. A platform that refuses to
+    open or sync a directory is ignored (the file was still synced before the rename)."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # the platform refuses fsync on a directory; the rename stands without it
+    finally:
+        os.close(fd)
+
+
+def _never_known(_run_id: str) -> bool:
+    return False
+
+
+def _text(value: Any, limit: int) -> Optional[str]:
+    return value[:limit] if isinstance(value, str) else None
+
+
+class ArrivalStore:
+    """Arrivals kept across restarts. Never raises."""
+
+    def __init__(
+        self,
+        path: Any,
+        clock: Callable[[], float] = time.time,
+        run_known: Callable[[str], bool] = _never_known,
+        max_event_age_s: float = MAX_EVENT_AGE_S,
+        max_arrival_age_s: float = MAX_ARRIVAL_AGE_S,
+        max_kept: int = MAX_KEPT_ARRIVALS,
+    ) -> None:
+        self._path = Path(path)
+        self._clock = clock
+        self._run_known = run_known
+        self._max_event_age_s = max_event_age_s
+        self._max_arrival_age_s = max_arrival_age_s
+        self._max_kept = max_kept
+        self._lock = threading.Lock()
+        self._arrivals: Optional[dict[str, dict[str, Any]]] = None
+        self._counters: dict[str, int] = dict.fromkeys(_COUNTERS, 0)
+        self.save_failures = 0
+        self.unreadable = 0
+
+    # -- persistence -------------------------------------------------------------------
+    @staticmethod
+    def _valid(key: Any, rec: Any) -> bool:
+        return (
+            isinstance(key, str)
+            and isinstance(rec, dict)
+            and rec.get("level") in LEVELS
+            and rec.get("origin") in ORIGINS
+            and all(isinstance(rec.get(k), str) for k in ("source", "text"))
+            and all(isinstance(rec.get(k), (int, float)) for k in ("at", "received_at"))
+            and isinstance(rec.get("seen"), bool)
+            and isinstance(rec.get("gone"), bool)
+        )
+
+    def _set_aside(self) -> None:
+        self.unreadable += 1
+        try:
+            os.replace(self._path, self._path.with_name(f"{self._path.name}.unreadable"))
+        except OSError:
+            self.save_failures += 1
+
+    def _load(self) -> dict[str, dict[str, Any]]:
+        if self._arrivals is not None:
+            return self._arrivals
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, NotADirectoryError):
+            data = None
+        except (OSError, ValueError):
+            self._set_aside()
+            data = None
+        if data is not None and (
+            not isinstance(data, dict) or data.get("version") != FORMAT_VERSION
+        ):
+            self._set_aside()
+            data = None
+        data = data or {}
+        stored = data.get("arrivals")
+        stored = stored if isinstance(stored, dict) else {}
+        self._arrivals = {k: {**v, "arrival_id": k} for k, v in stored.items() if self._valid(k, v)}
+        counters = data.get("counters")
+        for name in _COUNTERS:
+            value = counters.get(name) if isinstance(counters, dict) else None
+            self._counters[name] = value if isinstance(value, int) and value >= 0 else 0
+        return self._arrivals
+
+    def _save(self, arrivals: dict[str, dict[str, Any]]) -> bool:
+        body = {
+            "version": FORMAT_VERSION,
+            "counters": dict(self._counters),
+            "arrivals": {
+                k: {f: v for f, v in a.items() if f != "arrival_id"} for k, a in arrivals.items()
+            },
+        }
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self._path.parent, prefix=".arrivals-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(body, fh)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, self._path)
+                _sync_dir(self._path.parent)
+            except OSError:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+        except OSError:
+            self.save_failures += 1
+            return False
+        return True
+
+    # -- bounds ------------------------------------------------------------------------
+    def _prune(self, arrivals: dict[str, dict[str, Any]], now: float) -> int:
+        """Drop the arrivals past the age bound, then the oldest past the count cap."""
+        old = [k for k, a in arrivals.items() if now - a["received_at"] > self._max_arrival_age_s]
+        for key in old:
+            del arrivals[key]
+        extra = len(arrivals) - self._max_kept
+        if extra > 0:
+            oldest = sorted(arrivals, key=lambda k: (arrivals[k]["received_at"], k))[:extra]
+            for key in oldest:
+                del arrivals[key]
+            old.extend(oldest)
+        self._counters["pruned"] += len(old)
+        return len(old)
+
+    def prune(self) -> int:
+        """Apply the bounds now; the number of arrivals removed."""
+        with self._lock:
+            arrivals = self._load()
+            removed = self._prune(arrivals, self._clock())
+            if removed:
+                self._save(arrivals)
+            return removed
+
+    # -- writing -----------------------------------------------------------------------
+    def add(
+        self,
+        event_id: str,
+        level: str,
+        source: str,
+        text: str,
+        at: float,
+        origin: str = ORIGIN_RELAY,
+        conversation_id: Optional[str] = None,
+        run_id: Optional[str] = None,
+        kind: Optional[str] = None,
+    ) -> AddResult:
+        """Record an arrival; it is on disk when this returns :data:`STORED`.
+
+        ``at`` is the event's own time. A relayed event older than the age bound, or about
+        a run in the run book, is dropped and counted; an arrival from the run reader
+        itself (``origin`` run) is never dropped for its run id. A repeated ``event_id``
+        is a :data:`DUPLICATE` and changes nothing but the count, which is kept in memory
+        only and reaches disk with the next save made for another reason: a relay that
+        retries must not rewrite the file each time, and the duplicate counter can lose its
+        last increments in a crash. A duplicate whose prune removed arrivals does save, so
+        what a crash can lose is only that count; a duplicate that prunes nothing writes
+        nothing. An ``event_id``, ``run_id`` or ``conversation_id`` longer
+        than :data:`MAX_FIELD_CHARS` is :data:`INVALID` (truncating would let two different
+        ids collide); only free text (``text``, ``source``, ``kind``) is capped."""
+        fields = (event_id, source, conversation_id, run_id, kind)
+        if (
+            level not in LEVELS
+            or origin not in ORIGINS
+            or not isinstance(text, str)
+            or isinstance(at, bool)
+            or not isinstance(at, (int, float))
+            or not event_id
+            or not source
+            or any(f is not None and not isinstance(f, str) for f in fields)
+            or any(len(f) > MAX_FIELD_CHARS for f in (event_id, run_id, conversation_id) if f)
+        ):
+            return AddResult(INVALID)
+        with self._lock:
+            now = self._clock()
+            arrivals = self._load()
+            pruned = self._prune(arrivals, now)
+            key = event_id
+            if key in arrivals:
+                self._counters["duplicates"] += 1  # memory only: see the docstring
+                if pruned:
+                    self._save(arrivals)  # the prune is a change to the file, so it is kept
+                return AddResult(DUPLICATE, dict(arrivals[key]))
+            if now - at > self._max_event_age_s:
+                return self._count(arrivals, "dropped_old", DROPPED_OLD)
+            if origin == ORIGIN_RELAY and run_id and self._run_known(run_id):
+                return self._count(arrivals, "dropped_run_known", DROPPED_RUN_KNOWN)
+            rec = {
+                "arrival_id": key,
+                "level": level,
+                "origin": origin,
+                "source": source[:MAX_FIELD_CHARS],
+                "conversation_id": conversation_id,
+                "run_id": run_id,
+                "kind": _text(kind, MAX_FIELD_CHARS),
+                "text": text[:MAX_TEXT_CHARS],
+                "at": float(at),
+                "received_at": now,
+                "seen": False,
+                "gone": False,
+            }
+            arrivals[key] = rec
+            if not self._save(arrivals):
+                del arrivals[key]
+                return AddResult(SAVE_FAILED)
+            return AddResult(STORED, dict(rec))
+
+    def _count(
+        self,
+        arrivals: dict[str, dict[str, Any]],
+        counter: str,
+        status: str,
+        existing: Optional[dict[str, Any]] = None,
+    ) -> AddResult:
+        self._counters[counter] += 1
+        self._save(arrivals)
+        return AddResult(status, dict(existing) if existing else None)
+
+    def mark_seen(self, arrival_ids: Iterable[str]) -> int:
+        """Mark arrivals seen; how many changed. Unknown ids are ignored."""
+        with self._lock:
+            arrivals = self._load()
+            changed = 0
+            for key in arrival_ids:
+                rec = arrivals.get(key)
+                if rec is not None and not rec["seen"]:
+                    rec["seen"] = True
+                    changed += 1
+            if changed:
+                self._save(arrivals)
+            return changed
+
+    def mark_run_gone(self, run_id: str) -> int:
+        """The core no longer has this run: its arrivals are shown as gone (not failed)."""
+        with self._lock:
+            arrivals = self._load()
+            hit = [a for a in arrivals.values() if a["run_id"] == run_id and not a["gone"]]
+            for rec in hit:
+                rec["gone"] = True
+            if hit:
+                self._save(arrivals)
+            return len(hit)
+
+    # -- reading -----------------------------------------------------------------------
+    def get(self, arrival_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            rec = self._load().get(arrival_id)
+            return dict(rec) if rec else None
+
+    def list(
+        self, since: Optional[float] = None, unseen_only: bool = False
+    ) -> list[dict[str, Any]]:
+        """Arrivals oldest first by received time; ``since`` keeps those received after it
+        (what a page that reconnects needs)."""
+        with self._lock:
+            now = self._clock()
+            arrivals = self._load()
+            if self._prune(arrivals, now):
+                self._save(arrivals)
+            found = [
+                a
+                for a in arrivals.values()
+                if (since is None or a["received_at"] > since) and not (unseen_only and a["seen"])
+            ]
+            found.sort(key=lambda a: (a["received_at"], a["arrival_id"]))
+            return [dict(a) for a in found]
+
+    def unseen_count(self) -> int:
+        return len(self.list(unseen_only=True))
+
+    def status(self) -> dict[str, Any]:
+        """Counts for the status page: kept, unseen, and the drops since the file began."""
+        with self._lock:
+            arrivals = self._load()
+            return {
+                "kept": len(arrivals),
+                "unseen": sum(1 for a in arrivals.values() if not a["seen"]),
+                **self._counters,
+                "save_failures": self.save_failures,
+                "unreadable": self.unreadable,
+            }

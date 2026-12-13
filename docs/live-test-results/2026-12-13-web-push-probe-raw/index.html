@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gwen push probe</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#00684a">
+<style>
+body{margin:0;padding:20px 16px;background:#faf5e8;color:#12301f;font:16px/1.45 system-ui,sans-serif}
+h1{font-size:22px;margin:0 0 12px}
+button{font:inherit;font-weight:600;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid #12301f;background:#fffcf3;color:#12301f;margin:6px 6px 6px 0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:14px 0}
+dt{color:#4b5d50}dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:14px;word-break:break-all}
+ol{padding-left:20px}
+#out{white-space:pre-wrap;font:13px ui-monospace,Menlo,monospace;background:#f2ead5;border-radius:10px;padding:10px;min-height:60px}
+</style>
+</head>
+<body>
+<h1>Gwen push probe</h1>
+<ol>
+<li>iPhone: Share, then Add to Home Screen, then open it from the home screen.</li>
+<li>Press Allow.</li>
+<li>Press Send, then close the page and wait for the notification.</li>
+</ol>
+<button id="allow" type="button">Allow</button>
+<button id="send" type="button">Send</button>
+<button id="check" type="button">Check worker</button>
+<dl>
+<dt>Page</dt><dd id="page">__SW_VERSION__</dd>
+<dt>Worker</dt><dd id="worker">none</dd>
+<dt>Standalone</dt><dd id="standalone"></dd>
+<dt>Permission</dt><dd id="perm"></dd>
+<dt>Subscribed</dt><dd id="sub">no</dd>
+</dl>
+<div id="out"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const post = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+const say = (text) => { $('out').textContent += text + '\n'; post('/note', { note: text }).catch(() => {}); };
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+
+async function refresh() {
+  $('standalone').textContent = String(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
+  $('perm').textContent = 'Notification' in window ? Notification.permission : 'no Notification API';
+  if (!('serviceWorker' in navigator)) { $('worker').textContent = 'no service worker API'; return; }
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (reg && reg.active) {
+    navigator.serviceWorker.onmessage = (e) => { $('worker').textContent = e.data.sw; say('worker version ' + e.data.sw + ', page version ' + $('page').textContent); };
+    reg.active.postMessage('version');
+    if (reg.pushManager) $('sub').textContent = (await reg.pushManager.getSubscription()) ? 'yes' : 'no';
+    else $('sub').textContent = 'no PushManager';
+  }
+}
+
+$('allow').onclick = async () => {
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+    await navigator.serviceWorker.ready;
+    const perm = await Notification.requestPermission();
+    say('permission ' + perm);
+    if (perm !== 'granted') return refresh();
+    const { key } = await (await fetch('/vapid')).json();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+    const answer = await post('/subscribe', sub.toJSON());
+    say('subscribed, ' + answer.subscriptions + ' on the server');
+  } catch (e) { say('failed at allow: ' + e.name + ': ' + e.message); }
+  refresh();
+};
+$('send').onclick = async () => {
+  try { say('send: ' + JSON.stringify((await post('/send', { level: 'urgent' })).results)); }
+  catch (e) { say('failed at send: ' + e.message); }
+};
+$('check').onclick = async () => {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update();
+    say('update asked');
+  } catch (e) { say('failed at update: ' + e.message); }
+  setTimeout(refresh, 1500);
+};
+refresh();
+</script>
+</body>
+</html>

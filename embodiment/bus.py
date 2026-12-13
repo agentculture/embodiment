@@ -312,6 +312,9 @@ EVENT_KINDS: frozenset[str] = frozenset(
         "todo",
         "mesh",
         "stream",
+        "run",
+        "arrival",
+        "silence",
     }
 )
 
@@ -321,7 +324,9 @@ EVENT_KINDS: frozenset[str] = frozenset(
 #: subscription by default (round 2, defect 6b) — pass
 #: ``Bus.subscribe(include_speech=True)`` or an explicit ``kinds=`` to get them.
 #: ``stream`` (deviation d5) too: a typed turn's reasoning and answer as they arrive.
-SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream"})
+#: ``silence`` (issue 90) too: its reason is Gwen's own words about what she heard (it is
+#: also in :data:`LOCAL_ONLY_KINDS`: kept off the default subscription, never sent out).
+SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream", "silence"})
 
 #: Kinds that never leave this process for the broker. Only ``conversation``:
 #: conversations are Gwen's own business (deviation d8), so nothing outside the
@@ -329,7 +334,12 @@ SPEECH_KINDS: frozenset[str] = frozenset({"transcript", "reply", "mesh", "stream
 #: operator's word (2026-10-24) is that it is all internal, and what is needed is a
 #: way to MARK content as it crosses processes (private/public; human, code or AI
 #: input), not to withhold it -- that mark is asked of events-cli and culture-rules.
-LOCAL_ONLY_KINDS: frozenset[str] = frozenset({"conversation"})
+#: D5 adds ``run`` and ``arrival``: a run's text and an arrival's text must never reach
+#: the broker (culture-agents withholds the same content from it on purpose), so both
+#: kinds carry ids, states and times only, and stay in this process.
+#: ``silence`` (issue 90) too: its ``reason`` is Gwen's own sentence about what she heard,
+#: so it stays in this process although it is a speech kind for subscriptions.
+LOCAL_ONLY_KINDS: frozenset[str] = frozenset({"conversation", "run", "arrival", "silence"})
 
 #: Fixed heartbeat interval, in seconds. A **judgement call**, not a measured
 #: value: 15s is short enough that a dashboard viewer sees the daemon is alive
@@ -440,6 +450,9 @@ _REQUIRED_DATA_FIELDS: dict[str, tuple[str, ...]] = {
     "todo": ("id", "done", "at", "by"),
     "mesh": ("event", "conversation_id", "at"),
     "stream": ("request_id", "channel", "text"),
+    "run": ("run_id", "state", "at"),
+    "arrival": ("id", "level", "source", "conversation_id", "seen", "at"),
+    "silence": ("reason",),
 }
 
 #: Kinds dropped FIRST under queue back-pressure — a subscriber's own queue
@@ -714,6 +727,30 @@ def _check_mesh_types(data: dict[str, Any]) -> Optional[str]:
     return None
 
 
+#: What a ``run`` event says happened to a run Gwen started in the culture-agents
+#: core (D5): one of six, never free text.
+RUN_STATES: tuple[str, ...] = ("started", "question", "done", "failed", "cancelled", "gone")
+
+#: How much an ``arrival`` matters (D5): one of three.
+ARRIVAL_LEVELS: tuple[str, ...] = ("quiet", "normal", "urgent")
+
+
+def _check_run_types(data: dict[str, Any]) -> Optional[str]:
+    if not _nonempty_str(data.get("run_id")):
+        return "run_id"
+    return None if data.get("state") in RUN_STATES else "state"
+
+
+def _check_arrival_types(data: dict[str, Any]) -> Optional[str]:
+    if not _nonempty_str(data.get("id")):
+        return "id"
+    if data.get("level") not in ARRIVAL_LEVELS:
+        return "level"
+    if not isinstance(data.get("seen"), bool):
+        return "seen"
+    return None
+
+
 #: The targeted per-kind type checks :func:`_validate_data` runs AFTER the
 #: presence check, keyed by kind. Each returns the first offending field name
 #: or ``None``; a kind absent here has presence-only validation.
@@ -725,6 +762,8 @@ _KIND_TYPE_CHECKS: dict[str, Callable[[dict[str, Any]], Optional[str]]] = {
     "features": _check_features_types,
     "clients": _check_clients_types,
     "mesh": _check_mesh_types,
+    "run": _check_run_types,
+    "arrival": _check_arrival_types,
 }
 
 

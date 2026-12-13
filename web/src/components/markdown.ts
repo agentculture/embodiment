@@ -165,3 +165,63 @@ export function parseBlocks(text: string): Block[] {
   flushPara();
   return blocks;
 }
+
+export type TextDir = "rtl" | "ltr";
+
+// The first strong character decides, as the Unicode bidi algorithm does for dir="auto".
+// The page sets the answer's direction itself because WebKit resolves `text-align: start`
+// before dir="auto" has found its direction, so a Hebrew paragraph stayed left-aligned.
+const RTL_CHAR = /[\u0590-\u08FF\u200F\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const LTR_CHAR = /\p{L}/u;
+// Digits and combining marks carry no direction of their own (the Arabic-Indic digits and
+// the Hebrew and Arabic points sit inside the right-to-left blocks above).
+const NEUTRAL_CHAR = /[\p{N}\p{M}]/u;
+const LRM = "\u200E";
+
+/** The direction of the first strong character, or null when the text has none. */
+export function strongDir(text: string): TextDir | null {
+  for (const ch of text) {
+    if (ch === LRM) return "ltr";
+    if (NEUTRAL_CHAR.test(ch)) continue;
+    if (RTL_CHAR.test(ch)) return "rtl";
+    if (LTR_CHAR.test(ch)) return "ltr";
+  }
+  return null;
+}
+
+/** The direction of a text: its first strong character; left to right when it has none. */
+export function textDir(text: string): TextDir {
+  return strongDir(text) ?? "ltr";
+}
+
+function inlineText(nodes: Inline[]): string {
+  return nodes
+    .map((n) => {
+      if (n.k === "text" || n.k === "code") return n.text;
+      if (n.k === "br") return " ";
+      return inlineText(n.c);
+    })
+    .join("");
+}
+
+/** The direction of a run of inline nodes. */
+export function inlineDir(nodes: Inline[]): TextDir {
+  return textDir(inlineText(nodes));
+}
+
+/** The direction of a run of inline nodes, or null when it has no strong character. */
+export function inlineStrongDir(nodes: Inline[]): TextDir | null {
+  return strongDir(inlineText(nodes));
+}
+
+function listText(list: ListBlock): string {
+  return list.items
+    .map((it) => `${inlineText(it.inline)} ${it.children ? listText(it.children) : ""}`)
+    .join(" ");
+}
+
+/** The direction of a list: its own content's first strong character, so its padding and
+ *  markers sit on the side the text starts from. */
+export function listDir(list: ListBlock): TextDir {
+  return textDir(listText(list));
+}

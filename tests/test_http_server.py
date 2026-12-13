@@ -1405,6 +1405,26 @@ class TestChatRoute:
         finally:
             built.server.shutdown(2.0)
 
+    def test_a_chosen_silence_is_told_in_the_answer_and_only_then(self) -> None:
+        answers = iter(
+            [
+                {"ok": True, "reply": "", "silent": True, "turn_serial": 2},
+                {"ok": True, "reply": SYNTHETIC_REPLY, "silent": False, "turn_serial": 3},
+                {"ok": True, "reply": SYNTHETIC_REPLY, "silent": "yes", "turn_serial": 4},
+            ]
+        )
+        built = build(controls=s.Controls(chat=lambda message: next(answers)))
+        try:
+            silent = json.loads(post_json(built, "/api/chat", {"message": "a"})[1])
+            normal = json.loads(post_json(built, "/api/chat", {"message": "b"})[1])
+            odd = json.loads(post_json(built, "/api/chat", {"message": "c"})[1])
+            assert silent["silent"] is True
+            assert silent["reply"] == ""
+            assert "silent" not in normal
+            assert "silent" not in odd
+        finally:
+            built.server.shutdown(2.0)
+
     def test_the_text_layers_refusal_keeps_its_code_and_status(self) -> None:
         refusal = {"ok": False, "code": "refused-empty", "http_status": 422}
         built = build(controls=s.Controls(chat=lambda message: refusal))

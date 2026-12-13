@@ -24,6 +24,9 @@ export const EVENT_KINDS = [
   "todo",
   "mesh",
   "stream",
+  "run",
+  "arrival",
+  "silence",
 ] as const;
 
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -31,7 +34,13 @@ export type EventKind = (typeof EVENT_KINDS)[number];
 /** kind -> whether it can carry speech (schema.json's own note on
  *  transcript/reply; mirrors embodiment.bus.SPEECH_KINDS). Never rendered
  *  outside the transcript pane. */
-export const SPEECH_KINDS: ReadonlySet<EventKind> = new Set(["transcript", "reply", "mesh", "stream"]);
+export const SPEECH_KINDS: ReadonlySet<EventKind> = new Set([
+  "transcript",
+  "reply",
+  "mesh",
+  "stream",
+  "silence",
+]);
 
 /**
  * embodiment/bus.py's HEARTBEAT_INTERVAL_S (embodiment/bus.py, module
@@ -168,6 +177,58 @@ export interface MeshData extends EventEnvelopeData {
   direct?: boolean;
   /** gwen_replied: whether the mesh client accepted the reply for sending. */
   sent?: boolean;
+}
+
+/** What a `run` event says happened (D5; embodiment.bus.RUN_STATES). */
+export const RUN_STATES = ["started", "question", "done", "failed", "cancelled", "gone"] as const;
+
+export type RunState = (typeof RUN_STATES)[number];
+
+/**
+ * A run Gwen started in the culture-agents core changed (D5). LOCAL ONLY on the
+ * daemon side and carries no text: the run's words are read from Gwen, not from
+ * this event. Required: `run_id`, `state`, `at`.
+ */
+export interface RunData extends EventEnvelopeData {
+  run_id: string;
+  state: RunState | string;
+  /** Epoch seconds. */
+  at: number;
+  conversation_id?: string;
+}
+
+/** How much an `arrival` matters (D5; embodiment.bus.ARRIVAL_LEVELS). */
+export const ARRIVAL_LEVELS = ["quiet", "normal", "urgent"] as const;
+
+export type ArrivalLevel = (typeof ARRIVAL_LEVELS)[number];
+
+/**
+ * Something reached Gwen (D5). LOCAL ONLY and carries no text: the arrival's
+ * words are read from Gwen. Required: `id`, `level`, `source`,
+ * `conversation_id`, `seen`, `at`.
+ */
+export interface ArrivalData extends EventEnvelopeData {
+  id: string;
+  level: ArrivalLevel | string;
+  /** A short token naming where it came from, never free text. */
+  source: string;
+  conversation_id: string;
+  /** Whether the operator saw it. */
+  seen: boolean;
+  /** Epoch seconds. */
+  at: number;
+  run_id?: string;
+}
+
+/**
+ * Gwen chose silence (issue 90): she called stay_silent(reason), and nothing was
+ * spoken or written for the turn. SPEECH-CARRYING and LOCAL ONLY (never sent to the
+ * broker): `reason` is her own sentence.
+ */
+export interface SilenceData extends EventEnvelopeData {
+  reason: string;
+  /** The turn's path: "voice" or "typed". */
+  path?: string;
 }
 
 // heartbeat carries no required fields (schema.json: "required": []).

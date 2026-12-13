@@ -150,6 +150,10 @@
 *::after { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; font-size: clamp(15px, 0.3vw + 11px, 18px); }
+/* The app is fixed to the visual viewport, so the document itself has nothing to scroll.
+   Without this a finger drag on a thread that fits the screen pans or rubber-bands the whole
+   document on a phone, and the app, which follows the viewport, appears to move the wrong way. */
+html, body { overscroll-behavior: none; }
 
 body {
   margin: 0;
@@ -374,7 +378,7 @@ label.icon-btn { cursor: pointer; }
 .suggestion:hover { border-color: var(--cobalt); color: var(--cobalt); }
 
 .thread { list-style: none; margin-block: 0; padding-block: 0.5rem 1rem; flex: 1; }
-.turn { padding-block: 0.25rem; }
+.turn { padding-block: 0.25rem; text-align: start; } /* WebKit gives an li match-parent, which froze left for every reply inside */
 .turn--q { display: flex; justify-content: flex-end; padding-block-start: 1.5rem; }
 .question {
   margin: 0; max-inline-size: 85%;
@@ -393,7 +397,7 @@ label.icon-btn { cursor: pointer; }
 .answer__p { margin-block: 0 0.75em; }
 .answer__list { margin-block: 0 0.75em; padding-inline-start: 1.5em; }
 .answer__list .answer__list { margin-block: 0.25em 0; }
-.answer__list li { margin-block: 0.25em; }
+.answer__list li { margin-block: 0.25em; text-align: start; }
 .answer__h { margin-block: 0.75em 0.4em; font-weight: 700; line-height: 1.35; }
 .answer__h--1 { font-size: var(--step-2); }
 .answer__h--2 { font-size: var(--step-1); }
@@ -837,6 +841,17 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
   border-radius: var(--radius-s); color: var(--ink); font-size: var(--step--1);
 }
 .answer-fallback code { font-family: var(--mono); font-size: 0.75rem; }
+
+/* A chosen silence (stay_silent): one quiet mark where the reply would be. A ring and a word,
+   in the quiet text colour; no new colour, no bubble, no reason. */
+.answer-silent {
+  display: inline-flex; align-items: center; gap: 0.45rem; margin: 0.4rem 0 0;
+  color: var(--quiet); font-size: var(--step--1);
+}
+.answer-silent__dot {
+  flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
 
 /* Live text of a turn being answered (deviation d5): reasoning muted and scrolled to its
    newest lines, then the answer as it forms. Folded under the answer once it lands. */

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-13
+
+The first part of D5 (culture-agents issue 2, gate D5; tracking issue 130 here): parts that later
+changes wire together. Except for `stay_silent`, nothing here is reached by the daemon yet.
+
+### Added
+
+- `stay_silent(reason)` (issue 90, first half): a turn that calls it ends with no speech, no reply, no fallback sentence and no degradation; it adds one to `status()["turns"]["chosen_silence"]` and publishes a `silence` event with the reason, which stays on this machine. Every other empty ending keeps the never-silent rule. The tool and its prompt rule reach spoken, typed and mesh turns.
+- `embodiment/runs/book.py`: the run book (a run's id, idempotency key, token, cursor, conversation and state; mode 0600, written atomically, versioned). The key is on disk before a submit is sent; the token is never in a repr, a view or a refusal.
+- `embodiment/arrivals/store.py`: the arrivals store. An arrival is on disk before it is acknowledged; events are deduplicated by id; an old event and a relayed event about a run the run book knows are dropped and counted; arrivals are pruned by age and count.
+- `embodiment/context_chunks.py`: cuts a context into chunks by the similarity of neighbouring sentences, with a cap on embedding calls per minute that yields to recall. No text leaves with a vector.
+- Bus kinds `run` and `arrival`, local only and without text, on both sides of the event contract.
+- `POST /api/inlet/event`: an inlet for relayed events with a credential of its own, kept in its own 0600 file. The credential opens no other route, the install secret does not open the inlet, and the public hostname is refused there. The route answers 503 until the daemon binds its control (not in this release).
+- A typed turn that ended in chosen silence is told in the answer: `POST /api/chat` answers `"silent": true` with an empty reply (the key is absent otherwise, and the reason stays in the local `silence` event), and the page shows a quiet mark, a dot and the word Silent, where the reply would be. `embodiment explain` now covers chosen silence, what `status()["turns"]` counts (voice turns only, except `chosen_silence`) and the event inlet.
+- `docs/live-test-results/2026-12-13-web-push-probe.md`: a web push reached the operator's phone from a page on the home screen, and a changed service worker replaced the old one (one run, a throwaway page, not this daemon).
+
 ## [0.25.3] - 2026-11-01
 
 ### Changed
