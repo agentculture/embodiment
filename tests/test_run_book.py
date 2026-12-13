@@ -242,3 +242,61 @@ def test_token_is_not_logged(tmp_path, caplog):
     active(book)
     book.set_state(RUN_ID, rb.FAILED)
     assert TOKEN not in caplog.text
+
+
+REQUEST = {"task": "fix the tests", "repo": "/srv/repos/demo", "harness": "opencode"}
+
+
+def test_a_planned_run_keeps_its_request_for_a_resend(tmp_path):
+    book = make(tmp_path)
+    key = book.plan(CONV, request=REQUEST).run.key
+    (pending,) = make(tmp_path).pending_submits()  # a new book: read back from disk
+    assert pending.key == key
+    assert pending.request == REQUEST
+
+
+def test_the_request_is_in_no_view_and_no_repr(tmp_path):
+    run = make(tmp_path).plan(CONV, request=REQUEST).run
+    assert "request" not in run.view()
+    assert "fix the tests" not in repr(run)
+
+
+def test_the_request_is_dropped_once_the_core_answered(tmp_path):
+    book = make(tmp_path)
+    key = book.plan(CONV, request=REQUEST).run.key
+    book.record_submitted(key, RUN_ID, TOKEN)
+    on_disk = json.loads((tmp_path / rb.RUNS_NAME).read_text())["runs"][key]
+    assert "request" not in on_disk
+
+
+def test_the_request_is_dropped_when_the_plan_is_abandoned(tmp_path):
+    book = make(tmp_path)
+    key = book.plan(CONV, request=REQUEST).run.key
+    book.abandon(key)
+    assert book.by_key(key).request is None
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {"task": 3},
+        {"": "x"},
+        {"task": "x" * (rb.MAX_REQUEST_CHARS + 1)},
+        {f"k{i}": "v" for i in range(rb.MAX_REQUEST_FIELDS + 1)},
+        ["task"],
+    ],
+)
+def test_a_bad_request_is_refused_and_nothing_is_written(tmp_path, request_):
+    result = make(tmp_path).plan(CONV, request=request_)
+    assert result.refusal == rb.REFUSE_VALUE
+    assert not (tmp_path / rb.RUNS_NAME).exists()
+
+
+def test_a_record_with_a_bad_request_on_disk_is_not_read(tmp_path):
+    book = make(tmp_path)
+    key = book.plan(CONV, request=REQUEST).run.key
+    path = tmp_path / rb.RUNS_NAME
+    data = json.loads(path.read_text())
+    data["runs"][key]["request"] = {"task": 7}
+    path.write_text(json.dumps(data))
+    assert make(tmp_path).all() == []

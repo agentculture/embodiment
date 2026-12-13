@@ -148,6 +148,7 @@ from embodiment import mesh_judge, mesh_tools, safe_reason
 from embodiment import silence as silence_module
 from embodiment import vectors
 from embodiment import voice_latency as voice_latency_module
+from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ
 from embodiment.audio.endpoint import NullEndpoint
 from embodiment.audio.features import FeatureExtractor
@@ -236,6 +237,10 @@ from embodiment.personas import (
 )
 from embodiment.realtime import wire
 from embodiment.realtime.client import RealtimeConfig, RealtimeEars
+from embodiment.runs import lane as runs_lane_module
+from embodiment.runs import tool as runs_tool_module
+from embodiment.runs.book import RUNS_NAME, RunBook
+from embodiment.runs.config import RunsConfig
 from embodiment.session import (
     ACTIONS_FIELD,
     ASK_RECORD_TYPE,
@@ -1732,6 +1737,7 @@ class AppCloseReport:
     backfill_stopped: bool = True
     library_stopped: bool = True
     mesh_stopped: bool = True
+    runs_stopped: bool = True
     elapsed_s: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
@@ -1751,6 +1757,7 @@ class AppCloseReport:
             "backfill_stopped": self.backfill_stopped,
             "library_stopped": self.library_stopped,
             "mesh_stopped": self.mesh_stopped,
+            "runs_stopped": self.runs_stopped,
             "elapsed_s": round(self.elapsed_s, 3),
         }
 
@@ -1768,6 +1775,7 @@ class AppCloseReport:
             ("backfill", self.backfill_stopped),
             ("library", self.library_stopped),
             ("mesh", self.mesh_stopped),
+            ("runs", self.runs_stopped),
             ("memory", self.memory_closed),
             ("bus", self.bus_closed),
         )
@@ -2423,6 +2431,15 @@ class AppLanes:
     #: :class:`MeshLane` (t15) — Gwen's residency on the Culture mesh. ``None``: no
     #: mesh at all (no tool, no prompt line, no status beyond ``None``).
     mesh: Optional["MeshLane"] = None
+    #: :class:`embodiment.runs.lane.RunsLane` (D5 t15) — Gwen's runs in the
+    #: culture-agents core. ``None`` (the default: ``EMBODIMENT_RUNS_*`` unset): no run
+    #: tool on any turn, nothing dispatched, ``status()["runs"]["enabled"]`` False.
+    runs: Optional[Any] = None
+    #: The lane's configuration, kept with the lane off too, so status can say why.
+    runs_config: Optional[Any] = None
+    #: :class:`embodiment.arrivals.store.ArrivalStore` (D5) — what reaches Gwen
+    #: without the operator having spoken: the runs lane writes here.
+    arrivals: Optional[Any] = None
 
 
 @dataclass(eq=False)
@@ -3231,6 +3248,88 @@ class DaemonApp:
         self._conversations_index_failures = 0
         self._conversations_waiting = 0
         self._init_mesh(lanes.mesh)
+        self._init_runs(lanes)
+
+    def _init_runs(self, lanes: AppLanes) -> None:
+        """The runs lane (D5 t15), bound to this daemon's publish, ledger, scrub and log."""
+        self._runs = lanes.runs
+        self._runs_config = lanes.runs_config
+        self._arrivals = lanes.arrivals
+        if self._runs is not None:
+            self._runs.bind(
+                publish=self._publish,
+                record=lambda code, reason, once=False: self._record(
+                    code, reason, source="runs", once=once
+                ),
+                add_secret=self._add_secret,
+                log=self._log,
+            )
+
+    def _add_secret(self, value: str) -> None:
+        """A secret learned while running (a run token, D5 c75) joins every scrub set:
+        the reply scrub here, the bus's redaction and the dashboard stream's."""
+        if not isinstance(value, str) or not value:
+            return
+        forms = server_module.redaction_forms((value,))
+        with self._lock:
+            self._secret_forms = tuple(dict.fromkeys((*self._secret_forms, *forms)))
+        for target, name in ((self._bus, "add_redact"), (self._server, "add_redaction")):
+            add = getattr(target, name, None)
+            if callable(add):
+                add(value)
+
+    def _runs_turn(self) -> Optional[runs_tool_module.TurnRef]:
+        """The operator turn THIS thread runs, for the run tools; ``None`` for any other
+        (no turn, or a turn another agent started on the mesh: its words are not his)."""
+        turn = self._turn_here()
+        if turn is None or turn.mesh_inbound is not None:
+            return None
+        conversation = (
+            turn.mesh_conversation
+            or getattr(turn, "conversation", None)
+            or str(getattr(self._session, "session_id", "") or "")
+        )
+        if not conversation:
+            return None
+        path = "voice" if isinstance(turn, _VoiceTurn) else "typed"
+        return runs_tool_module.TurnRef(conversation, f"{path}-{turn.serial}", turn.query)
+
+    def _runs_turn_specs(self) -> tuple[ToolSpec, ...]:
+        """``start_run`` and ``stop_run`` (D5 t15): only with the lane configured, and
+        only on a spoken or typed turn of the operator's own, never a mesh-started one."""
+        lane = self._runs
+        if lane is None or self._runs_turn() is None:
+            return ()
+        return runs_tool_module.build_run_tools(lane, self._runs_turn)
+
+    def _start_runs(self) -> None:
+        lane = self._runs
+        if lane is None:
+            return
+        try:
+            lane.start()
+        except Exception as exc:  # noqa: BLE001  # no lane thread is a degradation, not a crash
+            self._record(APP_BOOTSTRAP_DEGRADED, f"runs: {_describe(exc)}", source="runs")
+
+    def _stop_runs(self, deadline: float) -> bool:
+        lane = self._runs
+        return True if lane is None else bool(lane.stop(deadline))
+
+    def _runs_status(self) -> dict[str, Any]:
+        """``status()["runs"]``: the lane on or off, counts by state, the last error code;
+        never a token."""
+        lane = self._runs
+        if lane is None:
+            config = self._runs_config
+            return (
+                runs_lane_module.off_status(config)
+                if config is not None
+                else {
+                    "enabled": False,
+                    "error": None,
+                }
+            )
+        return lane.status()
 
     def _init_mesh(self, lane: Optional[MeshLane]) -> None:
         """The mesh lane's state (t15). With no lane, ``status()["mesh"]`` is ``None``."""
@@ -3484,6 +3583,7 @@ class DaemonApp:
         self._start_settle_watch()
         self._start_capabilities()
         self._start_mesh()
+        self._start_runs()
         self._publish("state", {"component": "daemon", "status": "running"})
 
     def run(self, stop_event: threading.Event) -> int:
@@ -3563,6 +3663,8 @@ class DaemonApp:
             # Now, not at its step: the tick winds down (at its next chunk) while
             # the steps before it run, so its join below rarely waits at all.
             self._library.stop.set()
+        if self._runs is not None:
+            self._runs.request_stop()  # the lane winds down while the steps below run
 
         def step(fraction: float, call: Callable[[float], bool]) -> bool:
             """One shutdown step, under the slice of the budget it is allowed."""
@@ -3581,6 +3683,8 @@ class DaemonApp:
         # Before the turn worker: an agent turn in flight on the mesh worker is a model
         # call, and nothing is sent to the mesh once its client is closed.
         mesh_stopped = step(0.84, self._stop_mesh)
+        # The runs lane only reads the core; its stop was asked for at the top of close.
+        runs_stopped = step(0.855, self._stop_runs)
         turn_stopped = step(0.87, self._stop_turn_thread)
         abandoned = self._turn_queue.qsize()
         # Recall jobs in flight are READS: a late one is dropped as closed and
@@ -3622,6 +3726,7 @@ class DaemonApp:
             backfill_stopped=backfill_stopped,
             library_stopped=library_stopped,
             mesh_stopped=mesh_stopped,
+            runs_stopped=runs_stopped,
             elapsed_s=self._clock() - started,
         )
         with self._lock:
@@ -5967,9 +6072,11 @@ class DaemonApp:
         if self._seam is None:
             return self._complete, self._tools
         mesh = self._mesh_turn_specs()
+        runs = self._runs_turn_specs()
         if (
             translation is None
             and not mesh
+            and not runs
             and (collector is None or (lane is None and past is None and not todos))
         ):
             return self._complete, self._tools
@@ -5982,6 +6089,8 @@ class DaemonApp:
         for spec in self._tools.specs.values():
             add(spec)
         for spec in mesh:
+            add(spec)
+        for spec in runs:
             add(spec)
         if collector is not None:
             self._add_library_tools(add, collector)
@@ -9284,6 +9393,7 @@ class DaemonApp:
             "speech_to_speech": {"role": self._config.s2s_role or None, "enabled": False},
             "models": self._models_status(),
             "mesh": self._mesh_status(),
+            "runs": self._runs_status(),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
             "voice": _probe(self._voice),
@@ -10541,6 +10651,22 @@ def _early_sink(
     return sink
 
 
+def _runs_lane_from_env(
+    environ: Mapping[str, str], base_dir: Path, early: list[tuple[str, str, str]]
+) -> tuple[Any, Any, Any]:
+    """The runs lane's config, the lane (``None`` unless ``EMBODIMENT_RUNS_*`` are all set
+    and valid: nothing is dispatched by default) and the arrivals store (D5 t15)."""
+    config = RunsConfig.from_env(environ)
+    if config.error is not None:
+        early.append((config.error, "the EMBODIMENT_RUNS_* names; the runs lane is off", "runs"))
+    book = RunBook(base_dir / RUNS_NAME)
+    arrivals = ArrivalStore(
+        base_dir / ARRIVALS_NAME, run_known=lambda run_id: book.get(run_id) is not None
+    )
+    lane = runs_lane_module.RunsLane(config, book, arrivals) if config.enabled else None
+    return config, lane, arrivals
+
+
 def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) -> AppConfig:
     """The :class:`AppConfig` the environment asks for."""
     return AppConfig(
@@ -10601,7 +10727,15 @@ def main() -> DaemonApp:
     # every redaction list beside the gateway key and the install secret.
     library_config = LibraryConfig.from_env(os.environ)
     library_key = library_config.key if library_config is not None else ""
-    secrets = tuple(s for s in (realtime.api_key, secret.secret, library_key, agent_secret) if s)
+    # The event inlet's credential (D5 t14, c75): its own 0600 file, read or minted here,
+    # in every scrub and redaction set beside the install secret. Nothing binds the
+    # inlet's control yet (t18), so the route still answers 503 with it.
+    inlet = guard_module.load_or_create_inlet_credential(state.dir)
+    if inlet.code:
+        state.ledger.append(inlet.code, _safe_reason_text(inlet.detail))
+    secrets = tuple(
+        s for s in (realtime.api_key, secret.secret, library_key, agent_secret, inlet.secret) if s
+    )
     bus = Bus(redact=secrets)
 
     # Records that arrive before the app exists (an incomplete Access env is
@@ -10669,6 +10803,8 @@ def main() -> DaemonApp:
         presence=PresenceGauge(),
     )
 
+    runs_config, runs, arrivals = _runs_lane_from_env(os.environ, base_dir, early)
+
     holder = RoleHolder(config.role, config.completion_deadline)
     seam = gateway_seam(config, holder, presence=mesh.presence)
     summarise = gateway_summariser(config, presence=mesh.presence)
@@ -10725,6 +10861,9 @@ def main() -> DaemonApp:
             capabilities=capabilities,
             role_holder=holder,
             mesh=mesh,
+            runs=runs,
+            runs_config=runs_config,
+            arrivals=arrivals,
         ),
     )
     built.append(app)

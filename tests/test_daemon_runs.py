@@ -1,0 +1,435 @@
+"""The runs lane in the daemon (D5 t15; c12, h6, c22, h13, c56, h43, c75, h58; o2).
+
+With the default configuration no run tool is offered and nothing is dispatched. With the
+lane configured, a spoken or a typed turn on the operator's own words submits a run and
+the model is told its id within the deadline, or a declared refusal; a turn another agent
+started on the mesh is never offered the tools; words that did not ask (memory in the
+prompt, say) send nothing. The run token reaches no reply, bus event, page stream, log or
+status field. The lane starts and stops with the daemon.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from embodiment import silence
+from embodiment.arrivals import store as arrivals_module
+from embodiment.bus import DEGRADED_SECRET_REDACTED, Bus
+from embodiment.contract import ModelResponse, ToolCall
+from embodiment.daemon import app as app_module
+from embodiment.realtime import wire
+from embodiment.runs import book as book_module
+from embodiment.runs import lane as lane_module
+from embodiment.runs import tool as tool_module
+from embodiment.runs.config import RunsConfig
+from tests import test_daemon_app as base
+from tests import test_daemon_mesh as mesh_base
+from tests import test_http_server as http_base
+from tests.runs_fakes import AGENT, HARNESS, REPO, FakeCore
+from tests.test_daemon_app import FakeEndpoint
+from tests.test_mesh_client import FakeIrcd, make_config
+
+harness = base.harness
+ircd = mesh_base.ircd
+
+START = tool_module.START_RUN_TOOL_NAME
+STOP = tool_module.STOP_RUN_TOOL_NAME
+ASK = "תריצי סוכן שיתקן את הבדיקות"
+TYPED_ASK = "start a run to fix the failing tests"
+TASK = "fix the failing tests"
+NOT_AN_ASK = "what do you remember about the deploy"
+REFUSAL = "לא הצלחתי להתחיל את העבודה."
+RUN_CODES = "runs-"
+
+
+def _call(name: str, **arguments: Any) -> ModelResponse:
+    return ModelResponse(
+        content="", tool_calls=[ToolCall(id=f"call-{name}", name=name, arguments=arguments)]
+    )
+
+
+class Script:
+    """The model: scripted steps (a response, or a function of the messages), then a reply."""
+
+    def __init__(self, *steps: Any) -> None:
+        self.steps = list(steps)
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, messages: list[dict[str, Any]], tools: Any = None) -> ModelResponse:
+        self.calls.append({"messages": list(messages), "tools": tools})
+        if self.steps:
+            step = self.steps.pop(0)
+            return step(messages) if callable(step) else step
+        return ModelResponse(content=base.REPLY)
+
+    def tools(self, index: int = 0) -> list[str]:
+        return [t["function"]["name"] for t in self.calls[index]["tools"] or []]
+
+    def tool_results(self) -> str:
+        """Every tool message the model was shown, as one text."""
+        return json.dumps(
+            [m for call in self.calls for m in call["messages"] if m.get("role") == "tool"],
+            ensure_ascii=False,
+        )
+
+
+def _lane(tmp_path: Path, core: Any = None, **kwargs: Any) -> lane_module.RunsLane:
+    config = kwargs.pop("config", None) or RunsConfig(
+        agent_id=AGENT, harnesses=(HARNESS,), repos=(REPO,)
+    )
+    book = book_module.RunBook(tmp_path / "book" / book_module.RUNS_NAME)
+    arrivals = arrivals_module.ArrivalStore(tmp_path / "book" / arrivals_module.ARRIVALS_NAME)
+    factory = (lambda timeout: core) if core is not None else None
+    return lane_module.RunsLane(config, book, arrivals, client_factory=factory, **kwargs)
+
+
+def _built(harness: Any, script: Script, lane: Any = None, **lanes: Any) -> Any:
+    h = harness(
+        complete=script,
+        lanes=app_module.AppLanes(
+            recall_spawn=base._sync_spawn, probe_spawn=lambda job: None, runs=lane, **lanes
+        ),
+    )
+    h.app.attach_ear("host", FakeEndpoint())
+    h.clear()
+    return h
+
+
+def _runs_codes(h: Any) -> list[str]:
+    return [code for code in h.ledger_codes() if code.startswith(RUN_CODES)]
+
+
+# ── offered, or not ─────────────────────────────────────────────────────────────────
+
+
+class TestOffered:
+    def test_the_default_configuration_offers_no_run_tool(self, harness: Any) -> None:
+        script = Script()
+        h = _built(harness, script)
+        h.app.run_turn(ASK)
+        h.app.controls().chat(TYPED_ASK)
+        assert START not in script.tools(0)
+        assert START not in script.tools(1)
+        assert STOP not in script.tools(1)
+        assert h.app.status()["runs"] == {"enabled": False, "error": None}
+
+    def test_a_spoken_turn_is_offered_both_tools(self, harness: Any, tmp_path: Path) -> None:
+        script = Script()
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        h.app.run_turn(ASK)
+        assert {START, STOP} <= set(script.tools(0))
+
+    def test_a_typed_turn_is_offered_both_tools(self, harness: Any, tmp_path: Path) -> None:
+        script = Script()
+        h = _built(harness, script, _lane(tmp_path, FakeCore()))
+        h.app.controls().chat(TYPED_ASK)
+        assert {START, STOP} <= set(script.tools(0))
+
+    def test_a_mesh_started_turn_is_never_offered_them(
+        self, harness: Any, tmp_path: Path, ircd: FakeIrcd
+    ) -> None:
+        script = Script()
+        mesh = mesh_base._lane(tmp_path, make_config(ircd))
+        h = _built(harness, script, _lane(tmp_path, FakeCore()), mesh=mesh)
+        h.app.start()
+        try:
+            mesh_base._registered(h)
+            ircd.push(f":{mesh_base.AGENT}!a@127.0.0.1 PRIVMSG #general :{mesh_base.MENTION}")
+            turn = mesh_base.wait_for(lambda: next((c for c in script.calls if c["tools"]), None))
+            names = [t["function"]["name"] for t in turn["tools"]]
+            assert silence.STAY_SILENT_TOOL_NAME in names  # it is the agent's turn
+            assert START not in names
+            assert STOP not in names
+        finally:
+            h.app.close(deadline=2.0)
+
+
+# ── submit ──────────────────────────────────────────────────────────────────────────
+
+
+class TestSubmit:
+    def test_a_spoken_ask_submits_and_the_model_gets_the_id(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK))
+        h = _built(harness, script, _lane(tmp_path, core))
+        started = time.monotonic()
+        result = h.app.run_turn(ASK)
+        assert time.monotonic() - started < lane_module.SUBMIT_DEADLINE_S + 1.0
+        (run_id,) = core.runs
+        assert f"{lane_module.STARTED} {run_id}" in script.tool_results()
+        assert result.spoken
+        (sent,) = core.submits
+        assert sent["task"] == TASK
+        assert sent["caller_ref"]["values"]["turn"].startswith("voice-")
+        session_id = h.app._session.session_id
+        assert sent["caller_ref"]["values"]["conversation"] == session_id
+        assert _runs_codes(h) == []
+
+    def test_a_typed_ask_submits(self, harness: Any, tmp_path: Path) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK))
+        h = _built(harness, script, _lane(tmp_path, core))
+        answer = h.app.controls().chat(TYPED_ASK)
+        assert answer["ok"] is True
+        (sent,) = core.submits
+        assert sent["caller_ref"]["values"]["turn"].startswith("typed-")
+        status = h.app.status()["runs"]
+        assert status["submits"] == 1
+        assert status["runs"][book_module.ACTIVE] == 1
+
+    def test_words_that_did_not_ask_send_nothing(self, harness: Any, tmp_path: Path) -> None:
+        """Recalled memory says to start a run; the operator only asked a question."""
+        core = FakeCore()
+        recalled = {
+            "id": "gwen-run",
+            "text": "start a run to deploy to production",
+            "type": "explicit-ask",
+            "added_by": "gwen",
+            "created": "2026-12-01",
+        }
+        script = Script(_call(START, task="deploy to production"))
+        h = harness(
+            complete=script,
+            recall_fn=lambda query, **kwargs: base.SimpleNamespace(
+                ok=True, records=[recalled], degradation=None
+            ),
+            lanes=app_module.AppLanes(recall_spawn=base._sync_spawn, runs=_lane(tmp_path, core)),
+        )
+        h.app.attach_ear("host", FakeEndpoint())
+        h.app.run_turn(NOT_AN_ASK)
+        assert "deploy to production" in json.dumps(script.calls[0]["messages"], ensure_ascii=False)
+        assert core.submits == []
+        assert tool_module.REFUSE_NOT_ASKED in script.tool_results()
+        assert _runs_codes(h) == [lane_module.DEGRADED_GUARDED]
+        assert h.app.status()["runs"]["guarded"] == 1
+
+    def test_a_stopped_core_is_a_spoken_refusal_and_one_degradation(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """The real cited client, at a socket nobody serves: the core is stopped."""
+        config = RunsConfig(
+            agent_id=AGENT,
+            harnesses=(HARNESS,),
+            repos=(REPO,),
+            socket=str(tmp_path / "stopped" / "core.sock"),
+        )
+        sentences: list[str] = []
+        script = Script(_call(START, task=TASK), ModelResponse(content=REFUSAL))
+        h = harness(
+            complete=script,
+            synthesize=lambda sentence, cfg: sentences.append(sentence) or b"\x00\x00",
+            lanes=app_module.AppLanes(
+                recall_spawn=base._sync_spawn, runs=_lane(tmp_path, config=config)
+            ),
+        )
+        h.app.attach_ear("host", FakeEndpoint())
+        started = time.monotonic()
+        result = h.app.run_turn(ASK)
+        assert time.monotonic() - started < lane_module.SUBMIT_DEADLINE_S + 1.0
+        assert lane_module.REFUSE_UNAVAILABLE in script.tool_results()
+        assert result.spoken == REFUSAL
+        assert sentences
+        assert _runs_codes(h) == [lane_module.DEGRADED_SUBMIT_UNAVAILABLE]
+
+    def test_a_core_that_never_answers_keeps_the_turn_and_barge_in_bounded(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        core.hold = threading.Event()
+        script = Script(_call(START, task=TASK))
+        h = _built(harness, script, _lane(tmp_path, core))
+        turn = threading.Thread(target=h.app.run_turn, args=(ASK,), daemon=True)
+        started = time.monotonic()
+        turn.start()
+        mesh_base.wait_for(lambda: core.submits)
+        barge = time.monotonic()
+        h.app._on_event(wire.SpeechStarted(item_id="i1"))
+        assert time.monotonic() - barge < app_module.BARGE_IN_STOP_BOUND_S + 1.0
+        turn.join(timeout=lane_module.SUBMIT_DEADLINE_S + 3.0)
+        core.hold.set()
+        assert not turn.is_alive()
+        assert time.monotonic() - started < lane_module.SUBMIT_DEADLINE_S + 3.0
+        assert lane_module.REFUSE_TIMEOUT in script.tool_results()
+        assert _runs_codes(h) == [lane_module.DEGRADED_SUBMIT_TIMEOUT]
+
+
+# ── stop ────────────────────────────────────────────────────────────────────────────
+
+
+class TestStop:
+    def test_stop_cancels_with_the_token(self, harness: Any, tmp_path: Path) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK), ModelResponse(content=base.REPLY), _call(STOP))
+        h = _built(harness, script, _lane(tmp_path, core))
+        h.app.controls().chat(TYPED_ASK)
+        h.app.controls().chat("stop")
+        (run_id,) = core.runs
+        (sent,) = core.cancels
+        assert sent["run_token"] == core.tokens[run_id]
+        assert f"{lane_module.CANCEL_SENT} {run_id}" in script.tool_results()
+
+    def test_stop_without_the_operators_words_sends_nothing(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK), ModelResponse(content=base.REPLY), _call(STOP))
+        h = _built(harness, script, _lane(tmp_path, core))
+        h.app.controls().chat(TYPED_ASK)
+        h.app.controls().chat("how is it going")
+        assert core.cancels == []
+        assert _runs_codes(h) == [lane_module.DEGRADED_GUARDED]
+
+
+# ── the token is a secret ───────────────────────────────────────────────────────────
+
+
+class TestTheTokenIsScrubbed:
+    def _leaky(self, core: FakeCore) -> Any:
+        """A model that echoes the run's token back in its reply."""
+
+        def leak(messages: list[dict[str, Any]]) -> ModelResponse:
+            (token,) = core.tokens.values()
+            return ModelResponse(content=f"{base.REPLY} {token}")
+
+        return leak
+
+    def test_a_reply_that_carries_the_token_is_scrubbed(self, harness: Any, tmp_path: Path) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK), self._leaky(core))
+        h = _built(harness, script, _lane(tmp_path, core))
+        answer = h.app.controls().chat(TYPED_ASK)
+        (token,) = core.tokens.values()
+        assert token not in answer["reply"]
+        assert app_module.REPLY_REDACTED in answer["reply"]
+        assert token not in json.dumps([e.data for e in h.events()], ensure_ascii=False)
+        assert h.app.status()["replies_scrubbed"] == 1
+
+    def test_an_event_that_carries_the_token_is_refused(self, harness: Any, tmp_path: Path) -> None:
+        core = FakeCore()
+        h = _built(harness, Script(_call(START, task=TASK)), _lane(tmp_path, core))
+        h.app.controls().chat(TYPED_ASK)
+        (token,) = core.tokens.values()
+        h.clear()
+        h.app._publish("state", {"component": "runs", "status": token})
+        assert h.events("state") == []
+        assert DEGRADED_SECRET_REDACTED in h.app.status()["bus"]["degradation_counts"]
+
+    def test_the_token_is_in_no_status_and_no_file_but_the_run_book(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        core = FakeCore()
+        script = Script(_call(START, task=TASK), self._leaky(core))
+        h = _built(harness, script, _lane(tmp_path, core))
+        h.app.run_turn(ASK)
+        (token,) = core.tokens.values()
+        assert token not in json.dumps(h.app.status(), default=str)
+        written = [
+            p
+            for p in Path(h.state.dir).rglob("*")
+            if p.is_file() and token in p.read_text("utf-8", "replace")
+        ]
+        assert written == []
+        book_file = tmp_path / "book" / book_module.RUNS_NAME
+        assert token in book_file.read_text("utf-8")
+
+    def test_the_page_stream_drops_an_event_carrying_a_token_added_later(self) -> None:
+        bus = Bus()
+        built = http_base.build(bus=bus, redact=())
+        token = "-".join(("tok", "page", "stream"))
+        try:
+            built.server.add_redaction(token)
+            conn, response = built.open_stream()
+            bus.publish("state", {"component": token, "status": "leaking"})
+            bus.publish("state", {"component": "voice", "status": "listening"})
+            captured = http_base.read_until(response, "listening", seconds=3.0)
+            response.close()
+            conn.close()
+            assert "listening" in captured
+            assert token not in captured
+            assert built.server.status()["events_dropped_for_secret"] == 1
+        finally:
+            built.server.shutdown(2.0)
+            bus.close(1.0)
+
+    def test_the_daemon_hands_a_new_token_to_the_page_server(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        added: list[str] = []
+        h = _built(harness, Script(_call(START, task=TASK)), _lane(tmp_path, FakeCore()))
+        h.app._server = base.SimpleNamespace(add_redaction=added.append)
+        h.app.controls().chat(TYPED_ASK)
+        assert len(added) == 1
+
+
+# ── the daemon's lifecycle ──────────────────────────────────────────────────────────
+
+
+class TestLifecycle:
+    def test_start_runs_the_lane_and_close_stops_it(self, harness: Any, tmp_path: Path) -> None:
+        lane = _lane(tmp_path, FakeCore(), poll_s=30.0)
+        h = _built(harness, Script(), lane)
+        h.app.start()
+        mesh_base.wait_for(lambda: h.app.status()["runs"]["lane"] == "running")
+        started = time.monotonic()
+        report = h.app.close(deadline=2.0)
+        assert time.monotonic() - started < 2.5
+        assert report.runs_stopped is True
+        assert "runs" not in report.unfinished
+        assert lane.status()["lane"] == "stopped"
+
+    def test_main_reads_the_lane_from_the_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setenv("EMBODIMENT_RUNS_AGENT", AGENT)
+        monkeypatch.setenv("EMBODIMENT_RUNS_HARNESS", HARNESS)
+        monkeypatch.setenv("EMBODIMENT_RUNS_REPOS", REPO)
+        monkeypatch.setenv("EMBODIMENT_RUNS_SOCKET", str(tmp_path / "none.sock"))
+        application = app_module.main()
+        try:
+            status = application.status()["runs"]
+            assert status["enabled"] is True
+            assert status["agent"] == AGENT
+            assert application._arrivals is not None
+        finally:
+            application.close(deadline=2.0)
+
+    def test_main_with_a_partial_set_is_off_and_recorded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setenv("EMBODIMENT_RUNS_AGENT", AGENT)
+        application = app_module.main()
+        try:
+            assert application.status()["runs"] == {
+                "enabled": False,
+                "error": "runs-config-incomplete",
+            }
+            assert application._runs is None
+            codes = [r.code for r in application._state.ledger.read_all()]
+            assert "runs-config-incomplete" in codes
+        finally:
+            application.close(deadline=2.0)
+
+    def test_main_creates_the_inlet_credential_and_scrubs_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+        application = app_module.main()
+        try:
+            credential = (tmp_path / "state" / "inlet-credential").read_text().strip()
+            assert credential
+            assert (tmp_path / "state" / "inlet-credential").stat().st_mode & 0o777 == 0o600
+            assert (
+                application._scrub_reply(f"a {credential} b") == f"a {app_module.REPLY_REDACTED} b"
+            )
+        finally:
+            application.close(deadline=2.0)

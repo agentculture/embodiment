@@ -149,11 +149,45 @@ Both are in 0.26.0 (D5), and both are narrow.
   `{"ok": true, "code": "", "id": <the event id>, "outcome": <word>}`, where
   `outcome` is what the daemon's event store says (`accepted`, or `duplicate` for a
   repeated `id`); a refusal from the store keeps its own code and status.
-  **In this release nothing creates the credential and nothing is bound to the
-  route:** the guard has no inlet credential, so every request is refused 401, and
-  a request that did carry a configured credential would pass the guard and be
-  answered 503 (`http-control-unbound`). The route's rules are on disk and tested;
-  the relay and the store behind it are not here yet.
+  **The daemon creates the credential at start and nothing is bound to the route:**
+  the file is written (mode 0600) and the credential is in every scrub set (a reply,
+  a bus event, the page's stream), but the guard is not given it yet, so every
+  request is refused 401, and a request that did carry a configured credential would
+  pass the guard and be answered 503 (`http-control-unbound`). The route's rules are
+  on disk and tested; the relay and the store behind it are not here yet.
+- **The runs lane: `start_run` and `stop_run`.** Off unless configured: with the
+  default configuration no run tool is offered on any turn and nothing is sent to
+  the culture-agents core. Three names turn it on, set together or not at all
+  (a partial or malformed set leaves it off and records `runs-config-incomplete` or
+  `runs-config-invalid`): `EMBODIMENT_RUNS_AGENT` (Gwen's agent id on the core, a
+  mesh id such as `thor-gwen`; runs are submitted for it and with it as the caller),
+  `EMBODIMENT_RUNS_HARNESS` (the harnesses she may ask for, comma separated, the
+  first the default) and `EMBODIMENT_RUNS_REPOS` (the repositories or aliases she may
+  name, comma separated, the first the default). `EMBODIMENT_RUNS_SOCKET` names the
+  core's control socket; unset, the client finds it as the `agents` CLI does. The
+  core's own allow-list still decides every submit. On, a spoken or typed turn (never
+  a turn another agent started on the mesh) is offered `start_run(task, repo,
+  harness)` and `stop_run(run_id)`; either acts only when the operator's own words in
+  that turn ask for it (a question or a negated ask never counts), so text from
+  memory, the library, the mesh or a relayed event cannot start or stop a run; a
+  refused call is `runs-guarded`. `start_run` writes the idempotency key to the run
+  book (`runs.json`, 0600) before it sends, then answers within 2 seconds with
+  `run-started <run id>` and one sentence for Gwen to say, or a refusal code
+  (`run-refused-timeout`, `run-refused-core-unavailable`, `run-refused-by-core`, ...)
+  and one recorded degradation; a stopped core never parks the turn. A submit whose
+  answer comes after the 2 seconds is still kept (the run exists, so it can be
+  stopped); a planned submit is sent again, with the same key, only after the daemon
+  died while it was in flight. `stop_run` cancels this conversation's latest
+  unfinished run (or the one named) with its token. The run's caller reference is
+  `embodiment` with the values `conversation` and `turn`. A thread of its own follows
+  each unfinished run by cursor and turns an end, a question and a failure into one
+  arrival each in `arrivals.json` (a question urgent, an end or a failure normal, a
+  cancel quiet; a replayed event adds nothing), publishing the local-only `run` and
+  `arrival` events; after a restart it attaches again from the stored cursor. A run's
+  token is kept only in the run book: it joins the scrub sets when it arrives and is
+  in no reply, event, log line or status field. Not built yet: steering and
+  answering a run, the run routes, a turn the daemon starts for an arrival, and the
+  page.
 
 ## Software presence, not a robot body
 
@@ -547,6 +581,18 @@ measurements, newest last) count **voice turns only**: a typed turn adds to none
 them. `chosen_silence` counts the turns, voice or typed, that ended in
 `stay_silent`; it is kept in memory and starts at zero when the daemon starts. See
 `embodiment explain` for chosen silence.
+
+`runs` is the runs lane (D5). Off, it is `{"enabled": false, "error": <code or
+null>}`: the error says why a partial or malformed `EMBODIMENT_RUNS_*` set left it
+off. On, it holds `agent`, `harnesses` and `repos` (the configuration), `lane`
+(`running` or `stopped`, the thread that follows runs), `core` (`up`, `down` or
+`unknown`, as the lane last read it), `runs` (the run book's count per state:
+`planned`, `active`, `succeeded`, `failed`, `cancelled`), the counters `submits`,
+`submit_refusals`, `submit_timeouts`, `late_submits`, `resends`, `refusals`,
+`guarded`, `cancels`, `cancel_refusals`, `arrivals` and `faults` (kept in memory:
+they start at zero), `last_error` (the last refusal or degradation code),
+`last_submit_s` (the time from the tool call to its answer, the last submit) and
+`submit_deadline_s` (2). It never holds a token.
 
 ## Usage
 

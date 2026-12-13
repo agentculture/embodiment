@@ -5,7 +5,10 @@ Pure state plus one 0600 JSON file, in the shape of :mod:`embodiment.mesh_asks`
 failures come back as values (:class:`Result`) and are counted.
 
 Per run the book keeps the idempotency key, the run id (unknown until the core answers),
-the run token, the event cursor, the conversation the run belongs to and its state.
+the run token, the event cursor, the conversation the run belongs to and its state. While
+a run is ``planned`` it also keeps the submit's own request (the task, the repository, the
+harness, the turn), because a resend after a crash must carry the same body as the first
+send; the request is dropped as soon as the core answered or the plan was abandoned.
 
 The order that makes a submit happen once (obligation o3):
 
@@ -50,6 +53,12 @@ STATES = (PLANNED, ACTIVE) + TERMINAL_STATES
 MAX_KEPT_RUNS = 200
 #: Caps on stored text, so the file stays bounded.
 MAX_FIELD_CHARS = 512
+#: Cap on one value of a planned submit's request (the task is the long one).
+MAX_REQUEST_CHARS = 8000
+#: Cap on the number of values in a planned submit's request.
+MAX_REQUEST_FIELDS = 8
+#: The record's field that holds a planned submit's request.
+_REQUEST = "request"
 
 REFUSE_SAVE = "run-refused-save-failed"
 REFUSE_UNKNOWN = "run-refused-unknown"
@@ -85,10 +94,13 @@ class Run:
     run_id: Optional[str] = None
     cursor: Optional[str] = None
     token: Optional[str] = field(default=None, repr=False, compare=False)
+    #: The planned submit's request (the operator's task among it): never in a view.
+    request: Optional[dict[str, str]] = field(default=None, repr=False, compare=False)
 
     def view(self) -> dict[str, Any]:
-        """A plain dict without the token, safe to log, show or return over HTTP."""
-        data = {k: v for k, v in self.__dict__.items() if k != "token"}
+        """A plain dict without the token or the request, safe to log, show or return
+        over HTTP."""
+        data = {k: v for k, v in self.__dict__.items() if k not in ("token", _REQUEST)}
         data["has_token"] = self.token is not None
         return data
 
@@ -102,6 +114,17 @@ class Result:
 
 def _text(value: Any) -> bool:
     return isinstance(value, str) and 0 < len(value) <= MAX_FIELD_CHARS
+
+
+def _request(value: Any) -> bool:
+    """A planned submit's request: a small dict of short names to bounded texts."""
+    if value is None:
+        return True
+    if not isinstance(value, dict) or len(value) > MAX_REQUEST_FIELDS:
+        return False
+    return all(
+        _text(k) and isinstance(v, str) and len(v) <= MAX_REQUEST_CHARS for k, v in value.items()
+    )
 
 
 class RunBook:
@@ -127,6 +150,8 @@ class RunBook:
             if rec.get(name) is not None and not isinstance(rec[name], str):
                 return False
         if rec["state"] != PLANNED and not rec.get("run_id"):
+            return False
+        if not _request(rec.get(_REQUEST)):
             return False
         return all(isinstance(rec.get(k), (int, float)) for k in ("created_at", "updated_at"))
 
@@ -193,6 +218,7 @@ class RunBook:
             run_id=rec.get("run_id"),
             cursor=rec.get("cursor"),
             token=rec.get("token"),
+            request=dict(rec[_REQUEST]) if rec.get(_REQUEST) else None,
         )
 
     def _commit(self, runs: dict[str, dict[str, Any]], key: str, before: dict[str, Any]) -> Result:
@@ -207,12 +233,21 @@ class RunBook:
         return next((r for r in runs.values() if r.get("run_id") == run_id), None)
 
     # -- the lifecycle -----------------------------------------------------------------
-    def plan(self, conversation_id: str, key: Optional[str] = None) -> Result:
+    def plan(
+        self,
+        conversation_id: str,
+        key: Optional[str] = None,
+        request: Optional[dict[str, str]] = None,
+    ) -> Result:
         """Write the idempotency key to disk. The submit may be sent only when ``ok``.
 
         *key* is made when not given. A key already in the book is refused (a duplicate
-        plan is a bug in the caller; resending a key is :meth:`pending_submits`)."""
+        plan is a bug in the caller; resending a key is :meth:`pending_submits`).
+        *request* is what the submit sends beside the key, kept so a resend after a
+        crash sends the same body; it is dropped once the run leaves ``planned``."""
         if not _text(conversation_id) or not (key is None or _text(key)):
+            return self._refuse(REFUSE_VALUE)
+        if not _request(request):
             return self._refuse(REFUSE_VALUE)
         with self._lock:
             runs = self._load()
@@ -227,6 +262,8 @@ class RunBook:
                 "created_at": now,
                 "updated_at": now,
             }
+            if request:
+                runs[key][_REQUEST] = dict(request)
             if self._save(runs):
                 return Result(True, run=self._run(runs[key]))
             runs.pop(key, None)
@@ -252,6 +289,7 @@ class RunBook:
                 state=ACTIVE,
                 updated_at=self._clock(),
             )
+            rec.pop(_REQUEST, None)
             return self._commit(self._load(), key, before)
 
     def record_cursor(self, run_id: str, cursor: str) -> Result:
@@ -300,6 +338,7 @@ class RunBook:
                 return self._refuse(REFUSE_STATE, key=key)
             before = dict(rec)
             rec.update(state=FAILED, updated_at=self._clock())
+            rec.pop(_REQUEST, None)
             return self._commit(runs, key, before)
 
     def _trim(self, runs: dict[str, dict[str, Any]]) -> None:
