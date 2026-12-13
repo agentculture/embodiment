@@ -150,6 +150,10 @@
 *::after { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; font-size: clamp(15px, 0.3vw + 11px, 18px); }
+/* The app is fixed to the visual viewport, so the document itself has nothing to scroll.
+   Without this a finger drag on a thread that fits the screen pans or rubber-bands the whole
+   document on a phone, and the app, which follows the viewport, appears to move the wrong way. */
+html, body { overscroll-behavior: none; }
 
 body {
   margin: 0;
