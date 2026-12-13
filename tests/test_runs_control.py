@@ -415,3 +415,23 @@ class TestArrivals:
             _arrive(world, name)
         world.control.mark_seen(["a1"])
         assert world.lane.status()["unseen_arrivals"] == 1
+
+
+# -- the arrivals read carries the store's entered flag (review of t18) ----------------
+
+
+def test_the_arrival_view_says_whether_it_entered_a_completion() -> None:
+    view = control_module.arrival_view({"arrival_id": "a1", "entered": True})
+    assert view["entered"] is True
+
+
+def test_an_arrival_without_the_flag_has_not_entered() -> None:
+    view = control_module.arrival_view({"arrival_id": "a1"})
+    assert view["entered"] is False
+
+
+def test_the_read_sends_entered_once_a_completion_read_it(world: World) -> None:
+    _arrive(world, "a1")
+    world.lane.arrivals.mark_entered(["a1"])
+    (row,) = world.control.arrivals_after()["arrivals"]
+    assert row["entered"] is True

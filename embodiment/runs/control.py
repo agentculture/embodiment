@@ -233,6 +233,8 @@ def arrival_view(rec: dict[str, Any]) -> dict[str, Any]:
         K_RECEIVED_AT: rec.get(K_RECEIVED_AT),
         "seen": bool(rec.get("seen")),
         "gone": bool(rec.get("gone")),
+        # a completion read it (D5 t17); the page shows an unseen one not yet read as Queued
+        "entered": rec.get("entered") is True,
     }
 
 
