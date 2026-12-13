@@ -164,7 +164,9 @@ from embodiment.daemon.history import (
     STAMP_RECEIVED,
     STAMP_TRANSCRIBED,
     STAMP_WITNESSED,
+    VIA_RECORDED,
     VIA_SPOKEN,
+    VIA_TYPED,
     ConversationHistory,
     SettledLedger,
     clip_via,
@@ -2856,6 +2858,9 @@ class _TextTurn:
     actions: list[str] = field(default_factory=list)
     mesh_inbound: Optional[_MeshInbound] = None
     prompt_query: str = ""
+    #: Where the words came from, for run control (D5): ``typed`` (the chat page) or
+    #: ``recorded`` (the page's mic); anything else ("" included) is not his own words.
+    run_via: str = ""
 
 
 @dataclass(eq=False)
@@ -3298,10 +3303,14 @@ class DaemonApp:
                 add(value)
 
     def _runs_turn(self) -> Optional[runs_tool_module.TurnRef]:
-        """The operator turn THIS thread runs, for the run tools; ``None`` for any other
-        (no turn, or a turn another agent started on the mesh: its words are not his)."""
+        """The operator turn THIS thread runs, for the run tools; ``None`` for any other.
+
+        Allowed only: a spoken turn, a typed turn from the chat page and a clip recorded on
+        the page's mic. Refused by default: a turn another agent started on the mesh, an
+        uploaded file (its words are not necessarily his), and any turn of another kind,
+        such as one the daemon starts."""
         turn = self._turn_here()
-        if turn is None or turn.mesh_inbound is not None:
+        if not _operator_turn(turn):
             return None
         conversation = (
             turn.mesh_conversation
@@ -4922,6 +4931,7 @@ class DaemonApp:
             persona_id=persona_id,
             persona=persona,
             target=self._turn_target(session, spoken=False, query=self._operator_words(message)),
+            run_via=str(getattr(self._tls, "run_via", None) or ""),
         )
         inbound = getattr(self._tls, "mesh_inbound", None)
         self._mesh_begin(
@@ -5138,10 +5148,12 @@ class DaemonApp:
         if refused is not None:
             self._tls.conversation_session = None
             return refused
+        self._tls.run_via = VIA_TYPED  # the operator's own typed words (run control)
         try:
             result = self._text_turns.handle_text(message)
         finally:
             self._tls.conversation_session = None
+            self._tls.run_via = None
         turn = getattr(self._tls, "text_turn", None)
         if turn is not None and turn.unavailable and result.ok:
             # The chosen role refused (t12): its own code, never the gateway-down one.
@@ -5196,6 +5208,7 @@ class DaemonApp:
         refused = self._enter_conversation(conversation)
         if refused is not None:
             return {**refused, "transcript": ""}
+        self._tls.run_via = clip_via(origin)  # an uploaded file is not his own words
         try:
             result = self._text_turns.handle_clip(
                 audio,
@@ -5205,6 +5218,7 @@ class DaemonApp:
             )
         finally:
             self._tls.conversation_session = None
+            self._tls.run_via = None
         turn = getattr(self._tls, "text_turn", None)
         if turn is not None and turn.unavailable and result.ok:
             return {
@@ -10687,6 +10701,17 @@ def _runs_lane_from_env(
     )
     lane = runs_lane_module.RunsLane(config, book, arrivals) if config.enabled else None
     return config, lane, arrivals
+
+
+def _operator_turn(turn: Any) -> bool:
+    """A voice turn, or a typed turn whose words came from the page's chat or mic."""
+    if isinstance(turn, _VoiceTurn):
+        return turn.mesh_inbound is None
+    return (
+        isinstance(turn, _TextTurn)
+        and turn.mesh_inbound is None
+        and turn.run_via in (VIA_TYPED, VIA_RECORDED)
+    )
 
 
 def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) -> AppConfig:

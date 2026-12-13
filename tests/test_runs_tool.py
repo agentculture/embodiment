@@ -91,7 +91,7 @@ class TestOperatorAsks:
     def test_not_an_ask_to_start(self, words: str) -> None:
         assert tool_module.operator_asks(START_RUN_TOOL_NAME, words) is False
 
-    @pytest.mark.parametrize("words", ["stop", "cancel that run", "עצרי", "תבטלי את זה", "די"])
+    @pytest.mark.parametrize("words", ["stop", "cancel that run", "עצרי", "תבטלי את זה"])
     def test_an_ask_to_stop(self, words: str) -> None:
         assert tool_module.operator_asks(STOP_RUN_TOOL_NAME, words) is True
 

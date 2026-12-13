@@ -7,15 +7,21 @@ conversation cancels it (owner, q17). The work runs in the culture-agents core: 
 tools only ask the runs lane (:mod:`embodiment.runs.lane`) to submit or cancel, within
 the lane's own deadline, and return a value. They never raise into the turn.
 
-Who may start or stop a run is the set_todo_done rule the owner named for runs: only a
-turn that carries the operator's own words (spoken or typed, never a turn another agent
-started on the mesh), and only when those words ask for it in this turn. The model's
-arguments never decide it: text that came from recalled memory, the library, a mesh
-answer or a relayed event cannot start, steer, cancel or answer a run, because none of it
-is the operator's words in this turn (:func:`operator_asks`). Biased to refusing: a
-question never counts, and a negated ask ("don't stop it") is not an ask.
+WHETHER a run may start, stop or be steered is the set_todo_done rule the owner named for
+runs: only a turn that carries the operator's own words (spoken, typed, or a clip recorded
+on the page; never a turn another agent started on the mesh, an uploaded file or a turn
+the daemon starts), and only when those words ask for it in this turn
+(:mod:`embodiment.runs.gate`: a request addressed to Gwen, never a question, a noun or a
+negated sentence). Text from recalled memory, the library, a mesh answer or a relayed
+event cannot make that decision: with no such request in the operator's words, no run
+starts or stops whatever that text says.
 
-``steer_run`` follows the same rule (a steer stem in the operator's words). ``answer_run``
+The gate does NOT decide WHAT the run does. The task is written by the model, and in a turn
+that passes the gate, text from recalled memory, the library or a mesh answer in that
+turn's context can shape it (a known limit, pinned by a test). The protection for the task
+is that Gwen says at once, in one sentence, what was started, and "stop" cancels it.
+
+``steer_run`` follows the same rule (a steer request in the operator's words). ``answer_run``
 cannot: an answer is the operator's plain words ("blue", "yes"), with no stem. It needs an
 operator turn whose words are not a question, and an approval's decision must match the
 approve or deny the operator's words say. Which question the answer is for is never
@@ -30,6 +36,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from embodiment.runs import gate
 from embodiment.tools import ToolSpec
 
 START_RUN_TOOL_NAME = "start_run"
@@ -103,38 +110,6 @@ class TurnRef:
     words: str
 
 
-#: What asks to START a run, in the operator's own words. A bare stem is enough; a
-#: question or a negated phrase never counts (see :func:`operator_asks`).
-_START_ASKS = (
-    re.compile(r"\b(?:run|start|launch|dispatch|delegate|kick\s+off|spin\s+up)\b", re.I),
-    # run / activate / start, as an imperative or an infinitive: תריצי, הריצי, להריץ ...
-    re.compile(r"(?:^|\s)ו?(?:לה|ה|ת)(?:רי[צץ]|פעיל|תחיל)"),
-)
-#: What asks to STOP a run.
-_STOP_ASKS = (
-    re.compile(r"\b(?:stop|cancel|abort|halt|kill)\b", re.I),
-    re.compile(r"(?:^|\s)ו?(?:ת?עצרי|לעצור|עצור|ת?בטלי|לבטל|ת?הפסיקי|להפסיק|די)(?:\s|$|[.!,])"),
-)
-#: A negated ask is not an ask ("don't stop it", "אל תעצרי"); removed before matching.
-_NEGATED = (
-    re.compile(r"\b(?:don['’]?t|do\s+not|never|no\s+need\s+to)\s+\w+", re.I),
-    re.compile(r"(?:^|\s)(?:אל|לא)\s+\S+"),
-)
-#: What asks to STEER a run.
-_STEER_ASKS = (
-    re.compile(
-        r"\b(?:steer|redirect|instruct|tell\s+(?:it|the\s+(?:run|agent))|"
-        r"let\s+(?:it|the\s+(?:run|agent))\s+know|focus\s+on|switch\s+to|"
-        r"change\s+(?:its|the)\s+(?:course|task|plan|approach)|also\s+(?:make|do|add|check))\b",
-        re.I,
-    ),
-    re.compile(r"(?:^|\s)ו?(?:ת?כווני|ת?נחי|הנחי|תגידי|תאמרי|תוסיפי)(?:\s|$|[.!,])"),
-)
-_ASKS = {
-    START_RUN_TOOL_NAME: _START_ASKS,
-    STOP_RUN_TOOL_NAME: _STOP_ASKS,
-    STEER_RUN_TOOL_NAME: _STEER_ASKS,
-}
 #: How the operator's words answer an approval. Deny wins: "no, don't" is a deny.
 _DENY_WORDS = (
     re.compile(r"\b(?:no|nope|deny|denied|reject|refuse|don['’]?t|do\s+not|never)\b", re.I),
@@ -153,19 +128,14 @@ MAX_ANSWER_WORDS_CHARS = 2000
 
 
 def operator_asks(tool: str, words: object) -> bool:
-    """Do the operator's OWN words in this turn ask for *tool*? Biased to refusing."""
-    text = " ".join(str(words or "").split()) if isinstance(words, str) else ""
-    if not text or text.endswith("?"):
-        return False
-    for pattern in _NEGATED:
-        text = pattern.sub(" ", text)
-    return any(pattern.search(text) for pattern in _ASKS.get(tool, ()))
+    """Do the operator's OWN words in this turn ask for *tool*? (:mod:`embodiment.runs.gate`)"""
+    return gate.operator_asks(tool, words)
 
 
 def operator_answers(words: object) -> bool:
     """Are the operator's words in this turn an answer, not a question? Biased to refusing."""
     text = " ".join(words.split()) if isinstance(words, str) else ""
-    return 0 < len(text) <= MAX_ANSWER_WORDS_CHARS and not text.endswith("?")
+    return 0 < len(text) <= MAX_ANSWER_WORDS_CHARS and not gate.only_questions(text)
 
 
 def stance(words: object) -> Optional[str]:
