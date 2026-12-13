@@ -52,6 +52,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { PLACEHOLDER, VERSION_RE } from "./worker-version.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -182,8 +183,52 @@ export function checkDist(distDir = DIST_DIR) {
   return findings;
 }
 
+/** The page's service worker and web manifest (task t24): both must be in the built output, the
+ *  worker stamped with a version and free of any external origin (it fetches nothing), the
+ *  manifest scoped to this origin's root with icons that exist, and index.html linking it. */
+export function checkPushDist(distDir = DIST_DIR) {
+  const findings = [];
+  const workerPath = join(distDir, "sw.js");
+  if (!existsSync(workerPath)) {
+    findings.push(`${workerPath}: missing -- the service worker (web/public/sw.js) did not land in dist/`);
+  } else {
+    const worker = readFileSync(workerPath, "utf8");
+    findings.push(...checkJsText(worker, workerPath));
+    if (worker.includes(PLACEHOLDER)) findings.push(`${workerPath}: the version was never stamped`);
+    const version = /const VERSION = "([^"]*)"/.exec(worker)?.[1] ?? "";
+    if (!VERSION_RE.test(version)) findings.push(`${workerPath}: VERSION "${version}" is not <schema>.<8 hex>`);
+  }
+  const manifestPath = join(distDir, "manifest.webmanifest");
+  if (!existsSync(manifestPath)) {
+    findings.push(`${manifestPath}: missing -- the web manifest did not land in dist/`);
+    return findings;
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch {
+    return [...findings, `${manifestPath}: is not JSON`];
+  }
+  for (const key of ["start_url", "scope"]) {
+    if (manifest[key] !== "/") findings.push(`${manifestPath}: ${key} must be "/" (this origin's root)`);
+  }
+  for (const icon of Array.isArray(manifest.icons) ? manifest.icons : []) {
+    const src = String(icon.src ?? "");
+    if (EXTERNAL_RE.test(src)) findings.push(`${manifestPath}: icon ${src} is an external origin`);
+    else if (!existsSync(join(distDir, src))) findings.push(`${manifestPath}: icon ${src} is missing from dist/`);
+  }
+  if (!Array.isArray(manifest.icons) || manifest.icons.length === 0) {
+    findings.push(`${manifestPath}: has no icons`);
+  }
+  const indexPath = join(distDir, "index.html");
+  if (existsSync(indexPath) && !readFileSync(indexPath, "utf8").includes('rel="manifest"')) {
+    findings.push(`${indexPath}: does not link the web manifest`);
+  }
+  return findings;
+}
+
 function main() {
-  const findings = checkDist();
+  const findings = [...checkDist(), ...checkPushDist()];
   if (findings.length > 0) {
     console.error("FAIL - external origin(s) referenced by dist/:");
     for (const f of findings) console.error(`  ${f}`);
@@ -191,7 +236,8 @@ function main() {
   }
   console.log(
     "ok   - dist/index.html, dist/assets/*.css, dist/assets/*.js and " +
-      "dist/worklets/pcm-capture-processor.js reference no external origin",
+      "dist/worklets/pcm-capture-processor.js reference no external origin; " +
+      "dist/sw.js and dist/manifest.webmanifest are present, stamped and local",
   );
   console.log("check-no-external-origin: PASS");
 }

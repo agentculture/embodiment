@@ -875,6 +875,25 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
   border-inline-start: 3px solid var(--rule); background: var(--well); border-radius: var(--radius-s);
 }
 
+/* The Push switch and its legend (D5 t24; docs/d5/design/PhonePush.dc.html). The switch is a
+   real button with role="switch", 44px tall; the track and thumb are drawn inside it. */
+.push { display: flex; flex-direction: column; gap: 0.6rem; }
+.push__row { display: flex; align-items: center; gap: 0.6rem; }
+.push__name { font-size: 1rem; }
+.push__note { font-size: var(--step--1); color: var(--quiet); }
+.push__switch { margin-inline-start: auto; flex: none; width: 56px; min-width: 44px; height: 44px; min-height: 44px; border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; cursor: pointer; }
+.push__switch[aria-disabled="true"] { cursor: default; opacity: 0.55; }
+.push__switch:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; border-radius: 999px; }
+.push__track { width: 56px; height: 32px; border-radius: 999px; background: var(--rule); display: inline-flex; align-items: center; justify-content: flex-start; padding: 3px; box-sizing: border-box; }
+.push__switch[aria-checked="true"] .push__track { background: var(--cobalt); justify-content: flex-end; }
+.push__thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--on-cobalt); }
+.push__status { margin: 0; font-size: var(--step--1); color: var(--quiet); }
+.push__legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: var(--step--1); }
+.push__level { display: inline-flex; align-items: center; gap: 0.4rem; }
+.push__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink); box-sizing: border-box; }
+.push__dot[data-level="urgent"] { background: var(--st-waiting); }
+.push__dot[data-level="quiet"] { background: transparent; border: 2px solid var(--muted); }
+
 /* ---------- states and arrivals (D5 t21; docs/d5/design/Arrivals.dc.html) ----------
    One state is one word with a dot. The dot alone carries the colour: no card, band or
    button is filled with a state colour. The unread mark on an entry is the ink border. */

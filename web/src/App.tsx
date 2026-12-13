@@ -32,6 +32,7 @@ import { openAskCount } from "./api/mesh";
 import { PastConversation } from "./components/PastConversation";
 import { ArrivalEntries } from "./components/ArrivalEntry";
 import { StateDot } from "./components/StateDot";
+import { PushSwitch } from "./components/PushSwitch";
 import { arrivalsFor, unreadByConversation } from "./api/arrivals";
 import { useArrivals } from "./hooks/useArrivals";
 import { useRuns } from "./hooks/useRuns";
@@ -937,6 +938,9 @@ export default function App({
               refused ({ACTION_LABEL[controlRefusal.action]}): {controlRefusal.code}
             </p>
           )}
+        </section>
+        <section className="drawer__section">
+          <PushSwitch secret={appliedSecret} />
         </section>
         <section className="drawer__section">
           <h3 className="drawer__title">Recall</h3>

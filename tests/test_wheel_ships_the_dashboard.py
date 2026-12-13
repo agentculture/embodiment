@@ -21,6 +21,7 @@ brief.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv, no shell, builds this repo's own wheel
@@ -127,6 +128,30 @@ def test_wheel_contains_dashboard_index_and_hashed_assets(tmp_path: Path) -> Non
     with zipfile.ZipFile(wheel_path) as archive:
         index_html = archive.read("embodiment/web/dist/index.html").decode("utf-8")
     assert index_html.strip(), "embodiment/web/dist/index.html is present but empty"
+    _assert_push_files_shipped(wheel_path, names)
+
+
+#: What the page needs to be installed and to receive a push (D5 t24), at the root of dist/.
+_PUSH_FILES = (
+    "sw.js",
+    "manifest.webmanifest",
+    "icon-192.png",
+    "icon-512.png",
+    "apple-touch-icon.png",
+)
+_WORKER_VERSION_RE = re.compile(r'const VERSION = "(\d+\.[0-9a-f]{8})"')
+
+
+def _assert_push_files_shipped(wheel_path: Path, names: list[str]) -> None:
+    """The wheel ships the service worker (stamped with a version), the manifest and its icons."""
+    for name in _PUSH_FILES:
+        assert f"embodiment/web/dist/{name}" in names, f"wheel is missing dist/{name}"
+    with zipfile.ZipFile(wheel_path) as archive:
+        worker = archive.read("embodiment/web/dist/sw.js").decode("utf-8")
+        manifest = json.loads(archive.read("embodiment/web/dist/manifest.webmanifest"))
+    assert _WORKER_VERSION_RE.search(worker), "the shipped worker has no stamped version"
+    assert manifest["scope"] == "/"
+    assert manifest["start_url"] == "/"
 
 
 def _build_fake_web_tree(root: Path) -> tuple[Path, Path]:
@@ -146,10 +171,11 @@ def _build_fake_web_tree(root: Path) -> tuple[Path, Path]:
 
 
 def _staleness_sources_for(web_dir: Path) -> tuple[Path, ...]:
-    """The same four inputs ``hatch_build._STALENESS_SOURCES`` names, rooted
+    """The same inputs ``hatch_build._STALENESS_SOURCES`` names, rooted
     at a test's throwaway ``web_dir`` instead of the real ``web/``."""
     return (
         web_dir / "src",
+        web_dir / "public",
         web_dir / "index.html",
         web_dir / "package.json",
         web_dir / "vite.config.ts",
@@ -232,3 +258,9 @@ def test_hook_rebuilds_npm_when_a_source_is_newer_than_dist(
     assert calls == [["/fake/bin/npm"]], "the stubbed npm build was not invoked exactly once"
     assert "rebuilt" in dist_index.read_text(encoding="utf-8")
     assert "rebuilding web/dist" in capsys.readouterr().out
+
+
+def test_the_hook_treats_a_change_to_public_as_a_stale_dashboard() -> None:
+    """The worker, the manifest and the icons live in ``web/public``: editing one must rebuild."""
+    module = _load_hatch_build()
+    assert module._WEB_DIR / "public" in module._STALENESS_SOURCES
