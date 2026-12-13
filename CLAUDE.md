@@ -455,6 +455,13 @@ embodiment/
                         + stay_silent) + bind_tools; the additive tool seam
   silence.py            stay_silent(reason) (issue 90): the one way a turn may end silent;
                         no fallback, no degradation, its own counter and `silence` event
+  runs/                 the D5 run path, on disk and unwired (nothing imports it but tests):
+    client.py           the control client, CITED from culture-agents' reference client
+                        (`reference/python-client/control_client.py`, commit 28495b2): stdlib
+                        only, Unix socket only, routes AST-pinned; the cited part is hash-pinned
+                        (`tests/test_runs_client_cited.py`), change it upstream first
+    client_events.py    the event follow and resume, cited with it (`control_events.py`); the
+                        two files do not import each other
   library/              the optional library read path (gwen-is-pocketchat, 0.18.0):
     client.py           GET-only by construction (AST-pinned), `gets` counter, deadline,
                         redirects refused; EMBODIMENT_LIBRARY_URL / _KEY from the env only
