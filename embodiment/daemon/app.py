@@ -3320,15 +3320,7 @@ class DaemonApp:
         never a token."""
         lane = self._runs
         if lane is None:
-            config = self._runs_config
-            return (
-                runs_lane_module.off_status(config)
-                if config is not None
-                else {
-                    "enabled": False,
-                    "error": None,
-                }
-            )
+            return runs_lane_module.off_status(self._runs_config or RunsConfig())
         return lane.status()
 
     def _init_mesh(self, lane: Optional[MeshLane]) -> None:
