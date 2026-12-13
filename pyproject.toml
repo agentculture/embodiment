@@ -78,6 +78,13 @@ classifiers = [
 # default, non-legacy implementations. lobes ships no importable client, and
 # `lobes-cli` must NEVER appear here: the gateway is reached over the network.
 #
+# pywebpush>=2 and cryptography>=43 (D5 task t12, approved by the owner 2026-12-12, "as
+# needed" for web push): the one push sender (embodiment/push/, imported lazily) and the
+# VAPID signing key. pywebpush pulls py-vapid, http-ece, requests (urllib3, certifi,
+# charset-normalizer, idna) and aiohttp (aiohappyeyeballs, aiosignal, frozenlist,
+# multidict, propcache, yarl, attrs); cryptography pulls cffi (pycparser). Compiled
+# wheels are among them (cryptography, cffi, aiohttp, multidict, frozenlist, yarl).
+#
 # headspace-cli left in 0.15.0 with its only consumer (the archived
 # workspace.py), taking the docker SDK with it.
 dependencies = [
@@ -85,6 +92,8 @@ dependencies = [
     "coherence-cli>=0.6",
     "events-cli>=0.10",
     "websockets>=15",
+    "pywebpush>=2",
+    "cryptography>=43",
 ]
 
 # Deviation d4 (operator decision, round 4 of plan task t7): the `audio` extra

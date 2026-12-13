@@ -82,7 +82,33 @@ _APPROVED_DEPENDENCIES: dict[str, str] = {
     #    No module imports it yet, so it is absent from the runtime set below;
     #    the task that adds the first import (t6) adds it there, with an owner.
     "websockets>=15": "pulls nothing (zero Requires-Dist)",
+    # Web push (D5 task t12), owner-approved 2026-12-12 "as needed", one of the two.
+    # -> py-vapid, http-ece, requests (urllib3, charset-normalizer; certifi and idna
+    #    were already here via httpx) and aiohttp (aiohappyeyeballs, aiosignal, attrs,
+    #    frozenlist, multidict, propcache, yarl). aiohttp is a compiled async HTTP
+    #    stack that embodiment's one synchronous send never uses; pywebpush imports it
+    #    at its own import time, so embodiment imports pywebpush lazily, inside the sender.
+    "pywebpush>=2": "pulls py-vapid, http-ece, requests and aiohttp (see _PUSH_CLOSURE)",
+    # -> cffi (pycparser). Compiled; signs the VAPID token and makes the key.
+    "cryptography>=43": "pulls cffi (pycparser)",
 }
+
+#: The whole install closure of the two web push dependencies, read from ``uv.lock`` by
+#: :func:`test_the_web_push_closure_is_the_approved_one`. Which of the two pulls each in:
+#: pywebpush -> aiohttp (aiohappyeyeballs, aiosignal, attrs, frozenlist, multidict,
+#: propcache, yarl), http-ece, py-vapid, requests (certifi, charset-normalizer, idna,
+#: urllib3), cryptography; cryptography -> cffi (pycparser). certifi and idna were
+#: already installed through httpx, and typing-extensions (pulled by aiohttp and
+#: cryptography) is a pure-Python single file; the other 17 (the two and 15 transitive) are new
+#: with this task.
+_PUSH_CLOSURE: frozenset[str] = frozenset(
+    {
+        "pywebpush", "cryptography", "aiohttp", "aiohappyeyeballs", "aiosignal", "attrs",
+        "frozenlist", "multidict", "propcache", "yarl", "http-ece", "py-vapid", "requests",
+        "certifi", "charset-normalizer", "idna", "urllib3", "cffi", "pycparser",
+        "typing-extensions",
+    }
+)  # fmt: skip
 
 #: Optional extras, pinned as exactly as the base set and for the same reason:
 #: an extra is still a supply-chain decision, it is just one a host opts into.
@@ -319,6 +345,30 @@ def _declared_extras() -> dict[str, list[str]]:
     with open(REPO_ROOT / "pyproject.toml", "rb") as handle:
         data = tomllib.load(handle)
     return data.get("project", {}).get("optional-dependencies", {})
+
+
+def _lock_closure(roots: set[str]) -> set[str]:
+    """Every package reachable from *roots* in ``uv.lock``."""
+    with open(REPO_ROOT / "uv.lock", "rb") as handle:
+        packages = {p["name"]: p for p in tomllib.load(handle)["package"]}
+    seen: set[str] = set()
+    todo = list(roots)
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        todo.extend(d["name"] for d in packages[name].get("dependencies", []))
+    return seen
+
+
+def test_the_web_push_closure_is_the_approved_one():
+    """What pywebpush and cryptography pull in is exactly the pinned closure, both ways."""
+    closure = _lock_closure({"pywebpush", "cryptography"})
+    assert closure == set(_PUSH_CLOSURE), (
+        f"added: {sorted(closure - _PUSH_CLOSURE)}; removed: {sorted(_PUSH_CLOSURE - closure)}. "
+        "A package here is a human decision: record why, then update _PUSH_CLOSURE."
+    )
 
 
 def test_declared_extras_match_the_approved_set():
