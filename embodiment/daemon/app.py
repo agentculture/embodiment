@@ -157,6 +157,7 @@ from embodiment.bus import MESH_EVENTS, Bus, fold_degradation
 from embodiment.capabilities import CapabilitiesPoller
 from embodiment.contract import ModelResponse
 from embodiment.daemon import arrival_turns as arrival_turns_module
+from embodiment.daemon import arrival_voice as arrival_voice_module
 from embodiment.daemon import drain as drain_module
 from embodiment.daemon import inlet_host
 from embodiment.daemon import reading as daemon_reading
@@ -1612,6 +1613,9 @@ class AppConfig:
     #: configuration; ``EMBODIMENT_PROACTIVE_TURNS=off`` turns them off. Arrivals are
     #: still stored and still enter the operator's next completion either way.
     proactive_turns: bool = True
+    #: Which arrival levels are heard (D5 t19, c44): ``normal`` (normal and urgent, the
+    #: default) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it. Quiet is never heard.
+    speech_level: str = arrival_voice_module.DEFAULT_SPEECH_LEVEL
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT
@@ -3334,6 +3338,18 @@ class DaemonApp:
             record=lambda code, reason: self._record(code, reason, source=ARRIVALS_SOURCE),
             silent=self._arrival_silent,
         )
+        # An arrival in the audio (D5 t19): the tone, then her words at a gap.
+        self._arrival_voice = arrival_voice_module.ArrivalVoice(
+            arrival_voice_module.AudioHost(
+                play=self._arrival_play,
+                speak=self._voice_speak,
+                live=self._live_voice_on,
+                floor_held=self._arrival_floor_held,
+                busy=self._arrival_speaking,
+                record=lambda code, reason: self._record(code, reason, source=ARRIVALS_SOURCE),
+            ),
+            level=self._config.speech_level,
+        )
         if self._runs is not None:
             self._runs.bind(
                 publish=self._publish_and_kick,
@@ -3417,14 +3433,47 @@ class DaemonApp:
         """The runs lane's publish: a new ``arrival`` also wakes the arrival worker."""
         self._publish(kind, data)
         if kind == runs_lane_module.ARRIVAL_EVENT:
+            self._arrival_voice.arrived(data)
             self._arrival_turns.kick()
 
     def _start_arrival_turns(self) -> None:
         if self._arrival_turns.has_store:
             self._arrival_turns.start(self._arrival_host, self._arrival_stop)
+            self._arrival_voice.start(self._arrival_stop)
 
     def _stop_arrival_turns(self, deadline: float) -> bool:
-        return self._arrival_turns.stop(self._arrival_stop, deadline)
+        turns = self._arrival_turns.stop(self._arrival_stop, deadline)
+        return self._arrival_voice.stop(self._arrival_stop, deadline) & turns
+
+    # -- an arrival in the audio (D5 t19; arrival_voice.py) ---------------------------
+
+    def _live_voice_on(self) -> bool:
+        """Live voice is on: an ear and a voice, and the daemon is not stopping."""
+        return not (self._voice is None or self._ear_endpoint is None or self._stopping)
+
+    def _arrival_floor_held(self) -> bool:
+        """Someone holds the floor, or a spoken turn is in flight or waiting: on any
+        thread (the arrival audio never runs on a voice turn's own)."""
+        with self._lock:
+            return bool(
+                self._floor_taken
+                or self._stopping
+                or self._turns_in_flight > 0
+                or self._turn_queue.qsize() > 0
+            )
+
+    def _arrival_speaking(self) -> bool:
+        """Gwen is speaking: a spoken reply in flight, or the voice busy with any."""
+        return self._voice_turn is not None or bool(getattr(self._voice, "speaking", False))
+
+    def _arrival_play(self, pcm: bytes) -> bool:
+        """The tone through the playback path the warm-up silence takes."""
+        endpoint = self._ear_endpoint
+        if endpoint is None:
+            return False
+        return self._safely(
+            lambda: endpoint.play(pcm), arrival_voice_module.ARRIVAL_TONE_FAILED, "arrival tone"
+        )
 
     def _tick_arrivals(self) -> str:
         """One look at the arrivals waiting; at most one turn started (what it did)."""
@@ -3559,6 +3608,7 @@ class DaemonApp:
         finally:
             self._conversation.release()
         self._publish("reply", {"text": reply, "conversation": turn.conversation, **marker})
+        self._arrival_voice.say(turn.arrivals, reply)
         return True
 
     def _turn_conversation(self, turn: Any) -> str:
@@ -9778,6 +9828,7 @@ class DaemonApp:
             "mesh": self._mesh_status(),
             "runs": self._runs_status(),
             "proactive": self._arrival_turns.status(),
+            "arrival_audio": self._arrival_voice.status(),
             "inlet": self._inlet.status(),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
@@ -11093,6 +11144,7 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         proactive_turns=arrival_turns_module.proactive_switch(
             os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
         ),
+        speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",
     )
 
 
