@@ -56,6 +56,7 @@
 .run-line--error { color: var(--ink); font-weight: 650; }
 
 .run-history h3 { margin: 0 0 0.5rem; font-size: var(--step-0); }
+.run-history__partial { margin: 0 0 0.5rem; font-size: 0.8125rem; color: var(--quiet); }
 .run-history ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .run-history li {
   display: grid; grid-template-columns: 10px 3.5rem 6rem minmax(0, 1fr); gap: 0 0.75rem; align-items: center;

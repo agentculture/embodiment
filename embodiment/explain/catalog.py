@@ -70,7 +70,11 @@ request never waits for the embedding: while it runs the answer says `updating` 
 `context-strip-embed-failed`.
 Runs (D5, when the runs lane is configured; behind the same guard as every route): the page
 reads and controls a run only through the daemon: `GET /api/runs`, `GET /api/runs/{id}`
-(with the run's pending questions), `POST /api/runs/{id}/steer`, `/stop` and `/answer`, and
+(with the run's pending questions), `GET /api/runs/{id}/events` (the run's History: its newest
+events from the control plane, each only a cursor, a time, a kind from a closed list (started,
+question, answered, steered, stop-asked, finished, other), a short clipped text where the event
+has one safe to show and the final state; never a token or a payload; a core down is a declared
+refusal), `POST /api/runs/{id}/steer`, `/stop` and `/answer`, and
 `GET /api/arrivals?after=&since=&unseen=` with `POST /api/arrivals/seen`. The run's token
 never leaves the run book, and no response holds it; an answer goes once, and a second one
 is reported as answered. In a turn, `steer_run` and `answer_run` follow the operator's own
@@ -299,7 +303,7 @@ Both are in 0.26.0 (D5), and both are narrow.
   `agents runs list` lists the runs (the caller reference names Gwen's conversation and
   turn), and `agents runs cancel <run id> --without-token` stops one whose token is not
   at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
-  routes (`/api/runs`, `/api/runs/{id}/steer|stop|answer`, `/api/arrivals`) are behind
+  routes (`/api/runs`, `/api/runs/{id}/events|steer|stop|answer`, `/api/arrivals`) are behind
   the dashboard's guard. Not built yet: the page's runs view.
 - **Push to a phone.** With a public hostname set, an arrival of level normal or urgent
   sends one web push to each subscribed browser: the level word and the count of unseen

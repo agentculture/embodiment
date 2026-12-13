@@ -43,6 +43,7 @@ QUESTION_TEXT = "Which colour?"
 ROUTES_BY_METHOD = [
     ("GET", RUNS, None),
     ("GET", RUN_ONE, None),
+    ("GET", RUN_ONE + "/events", None),
     ("POST", RUN_ONE + "/steer", {"message": "go"}),
     ("POST", RUN_ONE + "/stop", {}),
     ("POST", RUN_ONE + "/answer", {"question_id": "q", "answer": "x"}),
@@ -106,8 +107,8 @@ class TestTheGuard:
             return {"ok": True}
 
         controls = s.Controls(
-            runs_list=spy, run_show=spy, run_steer=spy, run_stop=spy, run_answer=spy,
-            arrivals_after=spy, arrivals_seen=spy,
+            runs_list=spy, run_show=spy, run_events=spy, run_steer=spy, run_stop=spy,
+            run_answer=spy, arrivals_after=spy, arrivals_seen=spy,
         )  # fmt: skip
         made = Rig(tmp_path, controls)
         try:
@@ -180,6 +181,7 @@ class TestReadingRuns:
         [
             ("POST", RUNS),
             ("POST", RUN_ONE),
+            ("POST", RUN_ONE + "/events"),
             ("GET", RUN_ONE + "/steer"),
             ("GET", RUN_ONE + "/stop"),
             ("GET", RUN_ONE + "/answer"),

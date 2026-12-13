@@ -11,6 +11,8 @@ route                                   method  answers
 ======================================  ======  ==========================================
 ``/api/runs``                           GET     ``{"ok", "core", "runs": [...]}``
 ``/api/runs/{id}``                      GET     ``{"ok", "core", "run": {...}}``
+``/api/runs/{id}/events``               GET     ``{"ok", "core", "run_id", "events": [{"cursor",
+                                                "at", "kind", "text", "state"}], "truncated"}``
 ``/api/runs/{id}/steer``                POST    ``{"message", "idempotency_key"?}``
 ``/api/runs/{id}/stop``                 POST    ``{}``
 ``/api/runs/{id}/answer``               POST    ``{"question_id", "answer"?, "choice_ids"?,
@@ -124,6 +126,8 @@ class RunRoutes:
             self._refuse_unread(404, UNKNOWN_RUN_ROUTE_CODE, NO_SUCH_ROUTE)
         elif len(parts) == 1:
             self._runs_read(method, "api.runs.show", controls.run_show, run_id)
+        elif parts[1] == "events":
+            self._runs_read(method, "api.runs.events", controls.run_events, run_id)
         elif parts[1] == "steer":
             self._run_post(method, "api.runs.steer", run_id, self._steer_args)
         elif parts[1] == "stop":

@@ -3,6 +3,8 @@
 // The runs routes of `embodiment/http/run_routes.py` (D5 t22), as the page uses them:
 //
 //   GET  /api/runs                 -> {"ok", "core": "ok"|"unavailable", "runs": [row...]}
+//   GET  /api/runs/{id}/events     -> {"ok", "core", "run_id", "events": [{"cursor", "at", "kind",
+//                                      "text", "state"}], "truncated"}   (the run's History)
 //   POST /api/runs/{id}/steer      {"message", "idempotency_key"?}
 //   POST /api/runs/{id}/stop       {}
 //   POST /api/runs/{id}/answer     {"question_id", "answer"?, "choice_ids"?, "decision"?,
@@ -161,6 +163,15 @@ export async function fetchRuns(secret: string, options: RunsClientOptions = {})
 const runPath = (runId: string, verb: string) => `/runs/${encodeURIComponent(runId)}/${verb}`;
 const done = (out: RunsOutcome<Record<string, unknown>>): RunsOutcome<null> =>
   out.ok ? { ok: true, value: null } : out;
+
+/** `GET /api/runs/{id}/events`: the raw body of a run's History (parsed by runHistory.ts). */
+export async function fetchRunEvents(
+  runId: string,
+  secret: string,
+  options: RunsClientOptions = {},
+): Promise<RunsOutcome<Record<string, unknown>>> {
+  return call("GET", runPath(runId, "events"), secret, options);
+}
 
 /** `POST /api/runs/{id}/steer`: an instruction that lands in the running turn (not preemption). */
 export async function steerRun(

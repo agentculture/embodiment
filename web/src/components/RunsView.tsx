@@ -6,9 +6,10 @@
 // dot (app.css, runs.css). A run's task, harness and words are untrusted: text with dir="auto".
 import { useState } from "react";
 import { arrivalTime, shortRunId, STATE_WORDS, type Arrival, type StateId } from "../api/arrivals";
-import { runHistory } from "../api/runHistory";
+import { mergeHistory } from "../api/runHistory";
 import { isFinished, runState, runWord, sortRuns, type Run, type RunsClientOptions } from "../api/runs";
 import type { RunsView as RunsData } from "../hooks/useRuns";
+import { useRunHistory } from "../hooks/useRunHistory";
 import { RunQuestions, SteerForm, StopControl } from "./RunControls";
 import { StateDot } from "./StateDot";
 import "../styles/runs.css";
@@ -52,11 +53,28 @@ function RunItem({ run, current, now, onSelect }: { run: Run; current: boolean; 
   );
 }
 
-function History({ run, arrivals, notes }: { run: Run; arrivals: readonly Arrival[]; notes: RunsData["notes"] }) {
-  const rows = runHistory(run, arrivals, notes[run.runId]);
+const PARTIAL_LINE = "Partial: the run's events could not be read.";
+
+function History({
+  run,
+  arrivals,
+  notes,
+  secret,
+  clientOptions,
+}: { run: Run; arrivals: readonly Arrival[]; notes: RunsData["notes"] } & Pick<RunsViewProps, "secret" | "clientOptions">) {
+  const mine = notes[run.runId];
+  const named = arrivals.filter((a) => a.runId === run.runId).length;
+  const { served, partial } = useRunHistory({
+    runId: run.runId,
+    secret,
+    clientOptions,
+    version: `${run.updatedAt}|${run.coreState ?? run.state}|${named}|${mine?.length ?? 0}`,
+  });
+  const rows = mergeHistory(run, served, arrivals, mine);
   return (
     <section className="run-history" aria-label="History">
       <h3>History</h3>
+      {partial && <p className="run-history__partial">{PARTIAL_LINE}</p>}
       <ol>
         {rows.map((r) => (
           <li key={r.key}>
@@ -91,7 +109,7 @@ function Detail({ run, arrivals, data, secret, clientOptions }: { run: Run } & P
       </div>
       {!finished && <RunQuestions {...props} />}
       {!finished && <SteerForm {...props} />}
-      <History run={run} arrivals={arrivals} notes={data.notes} />
+      <History run={run} arrivals={arrivals} notes={data.notes} secret={secret} clientOptions={clientOptions} />
     </section>
   );
 }

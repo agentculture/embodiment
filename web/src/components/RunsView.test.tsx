@@ -28,9 +28,15 @@ const reply = (status: number, body: unknown) => vi.fn<typeof fetch>(async () =>
 const refused = (code: string, status = 409) => reply(status, { ok: false, code, error: { code } });
 const body = (fn: ReturnType<typeof reply>) => JSON.parse(String(fn.mock.calls[0][1]?.body));
 
+/** The History read goes to its own route: these tests watch the controls' calls only. */
+const apart = (fetchFn: RunsClientOptions["fetchFn"]): typeof fetch => (input, init) =>
+  String(input).endsWith("/events")
+    ? Promise.resolve(new Response(JSON.stringify({ ok: false, code: "run-refused-core-unavailable" }), { status: 503 }))
+    : (fetchFn as typeof fetch)(input, init);
+
 function view(runs: Run[], fetchFn: RunsClientOptions["fetchFn"], extra: Partial<RunsData> = {}, arrivals: Arrival[] = []) {
   const d = data(runs, extra);
-  render(<RunsView data={d} arrivals={arrivals} secret="s" clientOptions={{ fetchFn }} selectedId={null} onSelect={vi.fn()} now={1000} />);
+  render(<RunsView data={d} arrivals={arrivals} secret="s" clientOptions={{ fetchFn: apart(fetchFn) }} selectedId={null} onSelect={vi.fn()} now={1000} />);
   return d;
 }
 

@@ -25,6 +25,7 @@ route                   guarded   what it is
 ``POST /api/todos/{id}``   **yes**   ``{"done": true|false}``: mark one to-do (d16)
 ``GET /api/runs``          **yes**   ``{"runs": [...]}``: the runs lane's runs (D5 t16)
 ``GET /api/runs/{id}``     **yes**   one run with its pending questions
+``GET /api/runs/{id}/events``  **yes**  a run's History, projected (D5 t22)
 ``POST /api/runs/{id}/steer|stop|answer``  **yes**  steer, stop or answer a run
 ``GET /api/arrivals?after=&since=&unseen=``  **yes**  arrivals after an id or a time
 ``POST /api/arrivals/seen``  **yes**  ``{"ids": [...]}``: mark arrivals seen
@@ -713,6 +714,8 @@ class Controls:
     push_unsubscribe: Optional[Callable[[Any], dict[str, Any]]] = None
     runs_list: Optional[Callable[[], dict[str, Any]]] = None
     run_show: Optional[Callable[[str], dict[str, Any]]] = None
+    #: ``run_events(run_id)``: a run's History, projected (``GET /api/runs/{id}/events``).
+    run_events: Optional[Callable[[str], dict[str, Any]]] = None
     run_steer: Optional[Callable[..., dict[str, Any]]] = None
     run_stop: Optional[Callable[[str], dict[str, Any]]] = None
     run_answer: Optional[Callable[..., dict[str, Any]]] = None

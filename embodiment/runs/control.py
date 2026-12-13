@@ -37,6 +37,7 @@ from collections import OrderedDict
 from typing import Any, Callable, Optional
 
 from embodiment.runs import book as book_module
+from embodiment.runs import history
 from embodiment.runs.client import CoreRefused
 from embodiment.runs.lane import (
     ARRIVAL_EVENT,
@@ -313,6 +314,35 @@ class RunControl:
         elif core_run is not None:
             core = "ok"
         return {"ok": True, "core": core, "run": self._row(run, core_run)}
+
+    def events(self, run_id: str) -> dict[str, Any]:
+        """One run's History: its newest events, projected (:mod:`embodiment.runs.history`).
+
+        One bounded read on the lane's deadline: the run's cursor, then the window after it.
+        Unknown to the book: ``run-refused-no-run``; the core down or slow, a declared
+        refusal; the core without the run, its own refusal."""
+        run = self._book.get(run_id) if isinstance(run_id, str) else None
+        if run is None or not run.run_id:
+            return refusal(REFUSE_NO_RUN, 404)
+
+        def read(client: Any) -> Any:
+            shown = client.show(run.run_id)
+            after = history.window_start(shown.get("cursor") if isinstance(shown, dict) else None)
+            return client.read_events(run.run_id, after, history.WINDOW)
+
+        call = self._lane.call_core(read, reader=True)
+        failed = _failed(call)
+        if failed is not None:
+            return failed
+        page = call.value if isinstance(call.value, dict) else {}
+        events, truncated = history.project_events(page.get("events"))
+        return {
+            "ok": True,
+            "core": "ok",
+            "run_id": run.run_id,
+            "events": events,
+            "truncated": truncated,
+        }
 
     # -- the shared start of steer, stop and answer ------------------------------------------
     def _unfinished(self, run_id: object) -> tuple[Optional[Any], Optional[dict[str, Any]]]:
@@ -604,6 +634,7 @@ def runs_controls(control: Optional[RunControl]) -> dict[str, Any]:
     return {
         "runs_list": control.list_runs,
         "run_show": control.show,
+        "run_events": control.events,
         "run_steer": control.steer,
         "run_stop": control.stop,
         "run_answer": lambda run_id, question_id, body, key=None: control.answer(
