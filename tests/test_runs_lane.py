@@ -451,6 +451,14 @@ class TestCancel:
         assert lane.cancel(None, TURN).startswith(lane_module.REFUSE_UNAVAILABLE)
         assert hooks.codes() == [lane_module.DEGRADED_CANCEL]
 
+    def test_a_core_that_refuses_the_stop_is_refused_by_core(self, tmp_path: Path) -> None:
+        core = FakeCore()
+        lane, hooks = make(tmp_path, core)
+        run_id = submitted(lane, core)
+        core.tokens[run_id] = "-".join(("other", "t0ken"))  # the core holds another token
+        assert lane.cancel(None, TURN).startswith(f"{lane_module.REFUSE_CORE} (denied)")
+        assert hooks.codes() == [lane_module.DEGRADED_CANCEL]
+
 
 class TestStatus:
     def test_counts_by_state_and_never_a_token(self, tmp_path: Path) -> None:
