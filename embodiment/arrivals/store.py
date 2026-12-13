@@ -294,12 +294,13 @@ class ArrivalStore:
         the two never meet. ``at`` is the event's own time. A relayed event older than
         the age bound, or about a run in the run book, is dropped and counted; an arrival
         from the run reader itself (``origin`` run) is never dropped for its age or its run
-        id. A repeated ``event_id`` is a :data:`DUPLICATE` and changes nothing but the
-        count, which is kept in memory only and reaches disk with the next save made for
-        another reason: a relay that retries must not rewrite the file each time, and the
-        duplicate counter can lose its last increments in a crash. A duplicate whose prune
-        removed arrivals does save, so what a crash can lose is only that count; a
-        duplicate that prunes nothing writes nothing. An ``event_id``, ``run_id`` or
+        id. A repeated ``event_id`` is a :data:`DUPLICATE`, and a dropped event
+        (:data:`DROPPED_OLD`, :data:`DROPPED_RUN_KNOWN`) changes nothing but its count,
+        which is kept in memory only and reaches disk with the next save made for another
+        reason: a relay that retries, or a replayed history, must not rewrite the file each
+        time, and these counters can lose their last increments in a crash. One whose
+        prune removed arrivals does save, so what a crash can lose is only the count; one
+        that prunes nothing writes nothing. An ``event_id``, ``run_id`` or
         ``conversation_id`` longer than :data:`MAX_FIELD_CHARS` is :data:`INVALID`
         (truncating would let two different ids collide); only free text (``text``,
         ``source``, ``kind``) is capped."""
@@ -331,10 +332,13 @@ class ArrivalStore:
             # The age drop is for relayed events (a replayed history); an arrival from
             # Gwen's own run reader is never dropped for age, only pruned later by the
             # arrivals' own bound.
+            # A dropped event writes nothing: its count is kept in memory and reaches disk
+            # with the next save (as a duplicate's does), so a replayed history does not
+            # rewrite the whole file once per event (review of t18, finding 4).
             if origin == ORIGIN_RELAY and now - at > self._max_event_age_s:
-                return self._count(arrivals, "dropped_old", DROPPED_OLD)
+                return self._dropped(arrivals, pruned, "dropped_old", DROPPED_OLD)
             if origin == ORIGIN_RELAY and run_id and self._run_known(run_id):
-                return self._count(arrivals, "dropped_run_known", DROPPED_RUN_KNOWN)
+                return self._dropped(arrivals, pruned, "dropped_run_known", DROPPED_RUN_KNOWN)
             rec = {
                 "arrival_id": key,
                 "level": level,
@@ -356,16 +360,14 @@ class ArrivalStore:
                 return AddResult(SAVE_FAILED)
             return AddResult(STORED, dict(rec))
 
-    def _count(
-        self,
-        arrivals: dict[str, dict[str, Any]],
-        counter: str,
-        status: str,
-        existing: Optional[dict[str, Any]] = None,
+    def _dropped(
+        self, arrivals: dict[str, dict[str, Any]], pruned: int, counter: str, status: str
     ) -> AddResult:
+        """Count a dropped event in memory; save only when the prune changed the file."""
         self._counters[counter] += 1
-        self._save(arrivals)
-        return AddResult(status, dict(existing) if existing else None)
+        if pruned:
+            self._save(arrivals)
+        return AddResult(status)
 
     def mark_seen(self, arrival_ids: Iterable[str]) -> int:
         """Mark arrivals seen; how many changed. Unknown ids are ignored."""

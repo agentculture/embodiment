@@ -84,7 +84,7 @@ def test_event_older_than_the_age_is_dropped_and_counted(tmp_path):
     res = add(s, at=START - st.MAX_EVENT_AGE_S - 1)
     assert res.status == st.DROPPED_OLD
     assert s.list() == []
-    assert make(tmp_path).status()["dropped_old"] == 1
+    assert s.status()["dropped_old"] == 1
 
 
 def test_event_at_the_age_is_kept(tmp_path):
@@ -380,3 +380,47 @@ def test_a_note_that_is_not_a_boolean_reads_as_not_entered(tmp_path):
     body["arrivals"][E1]["entered"] = "yes"
     path.write_text(json.dumps(body))
     assert make(tmp_path, clock).get(E1)["entered"] is False
+
+
+# -- a dropped event writes nothing (review of t18, finding 4) -------------------------
+
+
+def test_stale_drops_do_not_save_the_file(tmp_path, monkeypatch):
+    s = make(tmp_path)
+    add(s)
+    writes = _write_count(s, monkeypatch)
+    for n in range(20):
+        assert add(s, event_id=f"old{n}", at=START - 2 * DAY).status == st.DROPPED_OLD
+    assert writes == []
+    assert s.status()["dropped_old"] == 20
+
+
+def test_run_known_drops_do_not_save_the_file(tmp_path, monkeypatch):
+    s = make(tmp_path, known={RUN_ID})
+    add(s)
+    writes = _write_count(s, monkeypatch)
+    for n in range(20):
+        assert add(s, event_id=f"k{n}", run_id=RUN_ID).status == st.DROPPED_RUN_KNOWN
+    assert writes == []
+    assert s.status()["dropped_run_known"] == 20
+
+
+def test_the_drop_counts_reach_disk_with_the_next_save(tmp_path):
+    s = make(tmp_path, known={RUN_ID})
+    add(s, event_id="old", at=START - 2 * DAY)
+    add(s, event_id="k", run_id=RUN_ID)
+    add(s, event_id="e2")
+    status = make(tmp_path).status()
+    assert status["dropped_old"] == 1
+    assert status["dropped_run_known"] == 1
+
+
+def test_a_drop_whose_prune_removed_something_saves_once(tmp_path, monkeypatch):
+    clock = Clock()
+    s = make(tmp_path, clock)
+    add(s, event_id="old", at=clock.t)
+    clock.t += 31 * DAY
+    writes = _write_count(s, monkeypatch)
+    assert add(s, event_id="late", at=clock.t - 2 * DAY).status == st.DROPPED_OLD
+    assert writes == [1]
+    assert make(tmp_path, clock).status()["dropped_old"] == 1
