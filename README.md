@@ -373,6 +373,10 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
   `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
   not); the payload is a level and a count, never content.
+- **The switches.** `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_WEB_PUSH` and
+  `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
+  `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
+  too.
 - **The default conversation for events** (owner decision, 2026-12-15). An event that names no
   conversation, one Gwen does not have, or one another agent holds over the mesh, goes to one
   default conversation, made by the first such event (one first row); an event that names a

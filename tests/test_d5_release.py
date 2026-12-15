@@ -469,6 +469,26 @@ class TestTheRolloutDocument:
             assert words == set(push_relay._ON_WORDS), name
             assert words == set(run_claims.ON_WORDS), name
 
+    def test_the_words_that_keep_a_switch_off_are_the_codes(self, text: str) -> None:
+        """Review S11 of PR 133: `0`, `off`, `false` and `no` are valid and off; only a value
+        in neither list reads ``switch_valid`` false."""
+        from embodiment.daemon import arrival_turns, push_relay
+
+        for name in (ENV_PROACTIVE, push_relay.ENV_WEB_PUSH, run_claims.ENV_RUN_CLAIM_CHECK):
+            words = _off_words(_effect(text, name))
+            assert words == set(arrival_turns._OFF_WORDS), name
+            assert words == set(push_relay._OFF_WORDS), name
+            assert words == set(run_claims.OFF_WORDS), name
+
+    def test_an_off_word_is_valid_in_the_code(self) -> None:
+        from embodiment.daemon import arrival_turns, push_relay
+
+        for word in run_claims.OFF_WORDS:
+            assert arrival_turns.proactive_switch_valid(word) is True, word
+            assert push_relay.push_switch_valid(word) is True, word
+            assert run_claims.claim_check_switch_valid(word) is True, word
+        assert run_claims.claim_check_switch_valid("maybe") is False
+
     def test_the_speech_levels_it_names_are_the_codes(self, text: str) -> None:
         from embodiment.daemon import arrival_voice
 
@@ -592,6 +612,43 @@ def _on_words(effect: str) -> set[str]:
     found = re.search(r"`on` \(also ((?:`[a-z0-9]+`(?:, )?)+)\)", effect)
     assert found is not None, effect
     return {"on", *re.findall(r"`([a-z0-9]+)`", found.group(1))}
+
+
+#: The sentence the documents use for a switch's off words (review S11 of PR 133).
+_OFF_SENTENCE = re.compile(
+    r"((?:`[a-z0-9]+`(?:, | and )?)+) are valid and off; only a value in neither list reads"
+)
+#: What the documents said before S11: every value but an on word read ``switch_valid`` false.
+_WRONG_OFF = re.compile(
+    r"any other value is (?:also )?off(?: and| with)[^.;]{0,60}switch_valid", re.I
+)
+_SWITCH_DOCUMENTS = (
+    "docs/rollout-d5.md",
+    "README.md",
+    "CLAUDE.md",
+    "embodiment/explain/catalog.py",
+)
+
+
+def _off_words(effect: str) -> set[str]:
+    found = _OFF_SENTENCE.search(effect)
+    assert found is not None, effect
+    return set(re.findall(r"`([a-z0-9]+)`", found.group(1)))
+
+
+def test_no_document_says_an_off_word_reads_switch_valid_false() -> None:
+    """Review S11 of PR 133: the code reads `0`, `off`, `false` and `no` as valid and off."""
+    for path in _SWITCH_DOCUMENTS:
+        flat = " ".join((_ROOT / path).read_text(encoding="utf-8").split())
+        assert _WRONG_OFF.search(flat) is None, path
+
+
+def test_the_changelog_entry_says_the_off_words() -> None:
+    text = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    entry = text.split("## [0.27.0]", 1)[1].split("\n## [", 1)[0]
+    flat = " ".join(entry.split())
+    assert _WRONG_OFF.search(flat) is None
+    assert _OFF_SENTENCE.search(flat) is not None
 
 
 def _statuses(harness: Any, tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:

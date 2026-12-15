@@ -136,8 +136,8 @@ Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, 
 urgent arrival with no turn running starts one completion with no operator words, the arrival
 inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked
 `started_by: "arrival"` or a chosen silence, gives way to the operator, is capped at 6 per 10
-minutes, and is OFF unless `EMBODIMENT_PROACTIVE_TURNS=on` (also `1`, `true`, `yes`; any other value is off and
-`status()["proactive"]["switch_valid"]` reads false; `status()["proactive"]`); an arrival
+minutes, and is OFF unless `EMBODIMENT_PROACTIVE_TURNS=on` (also `1`, `true`, `yes`; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`status()["proactive"]["switch_valid"]` false, and is off too; `status()["proactive"]`); an arrival
 during the operator's turn enters that conversation's next completion once. One turn answers one
 conversation's arrivals, in that conversation; any turn that takes the conversation supersedes it
 (the superseded completion is not cancelled). An unseen urgent arrival is shown again in the
@@ -188,8 +188,8 @@ with `cap_valid` false), `normal` (normal and urgent are heard) or `urgent`; qui
 Words whose arrivals were all seen before the gap are dropped (counted as `seen` under `words`). It
 leaves the ears thread, barge-in and the recall head start as they are.
 Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
-and cryptography): OFF unless `EMBODIMENT_WEB_PUSH=on` (also `1`, `true`, `yes`; any other value is
-off with `switch_valid` false) AND `EMBODIMENT_PUBLIC_HOSTNAME` is set (the hostname alone, which
+and cryptography): OFF unless `EMBODIMENT_WEB_PUSH=on` (also `1`, `true`, `yes`; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`switch_valid` false, and is off too) AND `EMBODIMENT_PUBLIC_HOSTNAME` is set (the hostname alone, which
 the live unit sets for the page, does not arm it; `status()["push"]` says why it is off and
 names what is `missing`); on, a normal or urgent arrival sends one
 content-free push (a level and a count) to each subscribed browser; the page has the manifest,
@@ -216,8 +216,8 @@ turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL
 the runs lane (its three names) and web push (`EMBODIMENT_WEB_PUSH=on`). The inlet has no switch: its credential must be handed to a
 relay by hand before anything arrives (see `docs/rollout-d5.md`).
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
-`EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; any other value is off with
-`switch_valid` false) and only with the runs lane on. After a reply of the operator's own typed,
+`EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
 recorded or spoken turn (never a mesh or daemon-started turn) in which no run tool was called,
 not empty, not a chosen silence, not a failed turn's fixed text and not a spoken reply superseded
 before a word of it was voiced, its worker thread asks the gateway's decider one question

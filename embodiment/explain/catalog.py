@@ -381,7 +381,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   conversations; one the cap holds back stays stored and unread. The cap, the two
   attempts and the urgent repeats are counted in memory: a restart starts them again.
   Off by default; `EMBODIMENT_PROACTIVE_TURNS=on` (or `1`, `true`, `yes`) turns these turns on,
-  and any other value is off and shows as `switch_valid` false in `status()["proactive"]`
+  and `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+  `switch_valid` false in `status()["proactive"]`, and is off too
   (arrivals are stored and enter the operator's next turn either way). Nothing here speaks through
   the speaker yet: the reply is text, like a typed one.
 
@@ -413,7 +414,8 @@ the written rollout and roll back, for the operator, and runs nothing.
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.
 - **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
-  turns it on, and any other value is off with `switch_valid` false in `status()["run_claims"]`. It
+  turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in neither list
+  reads `switch_valid` false in `status()["run_claims"]`, and is off too. It
   needs the runs lane. After a reply of the operator's own typed, recorded or spoken turn in which
   no run tool was called (when one was called, acted or refused, the fixed honest replies already
   speak), and which is not empty, not a chosen silence, not a failed turn's fixed text and not a
