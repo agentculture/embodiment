@@ -189,3 +189,23 @@ class TestTheGateNeverJudgesAPrefix:
     def test_the_fixed_sentence_differs_from_say_it_again(self) -> None:
         sentences = replies_module.SENTENCES["en"]
         assert sentences[replies_module.TOO_LONG] != sentences[replies_module.NOT_CONFIRMED]
+
+
+# ── S5: no decider has its own honest sentence ──────────────────────────────────────
+
+
+class TestNoDeciderHasItsOwnSentence:
+    @pytest.mark.parametrize("language", ["he", "en"])
+    def test_it_is_not_say_it_again(self, language: str) -> None:
+        reply = replies_module.honest_reply(gate_module.REFUSE_NO_DECIDER, language)
+        assert reply != replies_module.SENTENCES[language][replies_module.NOT_CONFIRMED]
+
+    @pytest.mark.parametrize("language", ["he", "en"])
+    def test_it_is_the_no_decider_sentence(self, language: str) -> None:
+        reply = replies_module.honest_reply(gate_module.REFUSE_NO_DECIDER, language)
+        assert reply == replies_module.SENTENCES[language][replies_module.NO_DECIDER]
+
+    def test_the_english_says_run_control_is_off(self) -> None:
+        reply = str(replies_module.honest_reply(gate_module.REFUSE_NO_DECIDER, "en"))
+        assert "run control is off" in reply.lower()
+        assert "again" not in reply

@@ -229,7 +229,7 @@ class TestTheHonestReply:
         ("code", "kind"),
         [
             (gate_module.REFUSE_NOT_CONFIRMED, replies_module.NOT_CONFIRMED),
-            (gate_module.REFUSE_NO_DECIDER, replies_module.NOT_CONFIRMED),
+            (gate_module.REFUSE_NO_DECIDER, replies_module.NO_DECIDER),
             (tool_module.REFUSE_NOT_ASKED, replies_module.NOT_CONFIRMED),
             (tool_module.REFUSE_UNKNOWN_RUN, replies_module.WHICH),
             (control_module.REFUSE_WHICH_RUN, replies_module.WHICH),

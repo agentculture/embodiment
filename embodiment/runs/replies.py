@@ -32,6 +32,9 @@ RUN_BOOK = "run-book"
 FAILED_HERE = "failed-here"
 #: Too long for the decision model to be shown whole: nothing was sent (review M2, PR 133).
 TOO_LONG = "too-long"
+#: No decision model is available, so run control is off: saying it again cannot help
+#: (review S5 of PR 133).
+NO_DECIDER = "no-decider"
 KINDS = (
     NOT_CONFIRMED,
     WHICH,
@@ -42,6 +45,7 @@ KINDS = (
     RUN_BOOK,
     FAILED_HERE,
     TOO_LONG,
+    NO_DECIDER,
 )
 
 #: A refusal code -> its class. A code not listed is DID_NOT_FIT. Only a code for a request
@@ -49,7 +53,7 @@ KINDS = (
 #: walks every declared code).
 _KIND_OF = {
     "run-refused-not-confirmed": NOT_CONFIRMED,
-    "run-refused-no-decider": NOT_CONFIRMED,
+    "run-refused-no-decider": NO_DECIDER,
     "run-refused-not-asked": NOT_CONFIRMED,
     "run-refused-not-operator-turn": NOT_CONFIRMED,
     "run-refused-too-long": TOO_LONG,
@@ -100,6 +104,7 @@ SENTENCES = {
         RUN_BOOK: "לא שלחתי, כי ספר ההרצות שלי לא נשמר או חסר בו מה שצריך.",
         FAILED_HERE: "לא שלחתי, כי משהו נכשל אצלי.",
         TOO_LONG: "לא שלחתי, כי הבקשה ארוכה מכדי שאוכל לוודא את כולה. אפשר לומר אותה בקצרה?",
+        NO_DECIDER: "לא שלחתי: השליטה בריצות כבויה, כי אין עכשיו מודל החלטה שיאשר בקשות.",
     },
     _ENGLISH: {
         NOT_CONFIRMED: (
@@ -115,6 +120,10 @@ SENTENCES = {
         TOO_LONG: (
             "I didn't send it: it was too long for me to confirm in full. "
             "Could you say it more briefly?"
+        ),
+        NO_DECIDER: (
+            "I didn't send it: run control is off because no decision model is available "
+            "to confirm requests."
         ),
     },
 }

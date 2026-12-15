@@ -251,7 +251,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   `runs-gate-not-matching`, or `runs-gate-decider-*` when the decider is unavailable,
   slow or answers in another shape). It fails closed: there is no fallback and no
   ungated mode; a gateway without a decider, or without this domain, or no gateway URL
-  at all, turns run control off (`run-refused-no-decider`). It never judges a prefix: an
+  at all, turns run control off (`run-refused-no-decider`; Gwen says run control is off
+  because no decision model is available, not "say it again"). It never judges a prefix: an
   action longer than the decider is shown (2000 characters, spaces folded), or an answer
   with a part longer than 500, is refused before the decider is asked and nothing is sent
   (`run-refused-too-long`, degradation `runs-gate-too-long`); only the operator's own words
@@ -476,8 +477,9 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
 
 - **Runs lane, refusals a tool call or a route answers**, by the fixed sentence each class
   gets. Not the operator's own turn, or no words in it: `run-refused-not-operator-turn`,
-  `run-refused-not-asked`. Not confirmed by the decision model: `run-refused-not-confirmed`,
-  `run-refused-no-decider`. Too long for the decision model to be shown whole:
+  `run-refused-not-asked`. Not confirmed by the decision model: `run-refused-not-confirmed`.
+  Run control off, no decision model available: `run-refused-no-decider`. Too long for the decision
+  model to be shown whole:
   `run-refused-too-long`. Not clear which run or question, or none to act on:
   `run-refused-unknown-run`, `run-refused-which-run`, `run-refused-no-question`,
   `run-refused-no-run`, `run-refused-finished`. The request did not fit:
