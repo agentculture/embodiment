@@ -35,8 +35,9 @@ default in the second column. **Every lane is off by default.**
 | `EMBODIMENT_RUNS_DECIDER_DOMAIN` | `general` | The domain of the gateway's `decider` role that gates every run tool call. The gate is on whenever the lane is; with no decider on the gateway, or not this domain, run control is off (`run-refused-no-decider`). There is no ungated mode. |
 | The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` is served from this machine's loopback, but it refuses every caller that does not present the contents of the file `inlet-credential` (mode 0600) in the state directory, which the daemon mints at the first start. Nothing shows or sends that file: **no event can arrive until the operator hands it to a relay by hand** (a relay is configured in culture-rules, not here). That is the operator step; the inlet has no further switch. Status shows its counters at zero until then. |
 | `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns it on: a normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). Any other value is off and `status()["proactive"]["switch_valid"]` reads false. Off, `status()["proactive"]["enabled"]` is false and `turn_on_with` names the setting; arrivals are still stored and still enter the operator's next turn. |
-| `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
-| `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no push | Web push needs a public hostname (a service worker needs a secure origin) and the arrivals store. Unset, `status()["push"]` reads `{"enabled": false, "reason": "off"}`. |
+| `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. To turn arrival audio fully off, unset it or set it to `off`: `urgent` is not off, it still plays the tone and words for an urgent arrival. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
+| `EMBODIMENT_WEB_PUSH` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns web push on, together with the public hostname below. Any other value is off and `status()["push"]["switch_valid"]` reads false. Off, `status()["push"]["enabled"]` is false, `reason` says why (`switch-off`, `switch-invalid`, `no-public-hostname`), `missing` names each setting still unset and `turn_on_with` says what turns it on; the three push routes answer `push-not-configured`, and no push key or subscription file is made. |
+| `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no public name | The page's public name. The live unit already sets it for the page, so it does **not** turn push on by itself: push needs it and `EMBODIMENT_WEB_PUSH=on` (a service worker needs a secure origin). With the switch on and no hostname, `status()["push"]["reason"]` reads `no-public-hostname`. |
 
 Turn proactive turns and arrival audio on only after the first two steps below have been
 watched: set `EMBODIMENT_PROACTIVE_TURNS=on` first, then `EMBODIMENT_SPEECH_LEVEL=urgent` (the
@@ -79,7 +80,9 @@ that does not read as stated and roll back.
    carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
    `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]` and
    `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
-   is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false; no new code in
+   is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false and
+   `status["push"]["reason"]` reads `switch-off` (the public hostname the unit already sets
+   does not turn it on); no new code in
    `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
    and the Runs view load (what the Runs view shows with the lane off was not checked for
    this document).
@@ -99,19 +102,25 @@ that does not read as stated and roll back.
    real speaker is the check; no counter is a substitute.
 4. **The runs lane.** Set the three `EMBODIMENT_RUNS_*` names (and, if the gateway's decider
    domain is not `general`, the domain), then start. Check: `status["runs"]["enabled"]`
-   true, `lane` `running`, `core` `up`, `gate["decider"]` `served` after the first decision
+   true, `lane` `running`, `core` `up`, `status["runs"]["gate"]["decider"]` `served` after the first decision
    (`not-served` or `not-configured` means the decider is missing and run control is
    off). Ask for one small run and stop it; check `status["runs"]["submits"]`, the run's
    state in `status["runs"]["runs"]`, and `agents runs list` on the core's machine.
-5. **Push.** Set the public hostname, start, subscribe from the phone with the page's Push
+5. **Push.** Set `EMBODIMENT_WEB_PUSH=on` (the public hostname must be set too; the unit
+   already sets it for the page), start, subscribe from the phone with the page's Push
    switch (on an iPhone only from the page added to the home screen). Check
    `status["push"]["enabled"]` true and `subscriptions` 1, send one normal event, and look at
    the phone: `sent` moving is not the check, the notification is. A push to a phone has been
    probed once with a throwaway page and not yet with this daemon (NOT VERIFIED).
 
-The strip: `status["context_strip"]` counts the points route's reads and failures; with no
-embedding backend it reads `enabled: false` and the route answers `unavailable`. The picture
-is not built.
+The strip: `status["context_strip"]` counts the points route's reads and failures. The daemon
+always binds the gateway's embedding role, so `status["context_strip"]["enabled"]` is true even
+when the gateway serves no embedding backend. Then the first read answers `updating` and
+starts a refresh; once that refresh has failed, the strip reads `state: "unavailable"`,
+`status["context_strip"]["embed_failures"]` moves, `failures` counts
+`context-strip-embed-failed`, and the route answers the state `unavailable` with that failure
+and no points.
+The picture is not built.
 
 ## What each status key counts
 
@@ -124,11 +133,14 @@ never moves is not evidence that a lane works; a counter that moves is.
 - `proactive`: `started`, `replied`, `silent`, `empty`, `superseded`, `failed`, `skipped_off`,
   `capped`, `given_up`, `waiting`.
 - `arrival_audio`: `tones`, `words` (by outcome), `waiting`, `faults`.
-- `push`: `sent`, `failed`, `removed`, `skipped`, `queued`, `dropped_full`, `worker_failures`.
-- `runs`: the run book's count per state (`planned`, `active`, `succeeded`, `failed`,
-  `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code and the
-  gate's counts.
-- `context_strip`: `reads`, `refreshes`, `embed_failures` and `failures` by code.
+- `push`: `enabled`, `switch_valid`, and while off `reason` and `missing`; while on
+  `subscriptions`, `sent`, `failed`, `removed`, `skipped`, `queued`, `dropped_full`,
+  `worker_failures`.
+- `runs`: the run book's count per state under `runs` (`planned`, `active`, `succeeded`,
+  `failed`, `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code
+  and the `gate`'s counts.
+- `context_strip`: `enabled`, `state`, `reads`, `refreshes`, `embed_failures` and `failures`
+  by code.
 
 Every refusal and failure has a declared code; `embodiment explain` lists the codes D5 adds.
 

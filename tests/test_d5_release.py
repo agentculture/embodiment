@@ -317,7 +317,7 @@ class TestTheRolloutDocument:
         return _ROLLOUT.read_text(encoding="utf-8")
 
     def test_it_names_every_setting_d5_reads(self, text: str) -> None:
-        from embodiment.daemon import arrival_turns, arrival_voice
+        from embodiment.daemon import arrival_turns, arrival_voice, push_relay
         from embodiment.runs import config
 
         for name in (
@@ -328,24 +328,74 @@ class TestTheRolloutDocument:
             config.ENV_DECIDER_DOMAIN,
             arrival_turns.ENV_PROACTIVE_TURNS,
             arrival_voice.ENV_SPEECH_LEVEL,
-            "EMBODIMENT_PUBLIC_HOSTNAME",
+            push_relay.ENV_WEB_PUSH,
+            push_relay.ENV_PUBLIC_HOSTNAME,
         ):
             assert f"`{name}`" in text, name
 
-    def test_it_states_the_defaults_the_code_has(self, text: str) -> None:
+    def test_each_default_it_states_is_the_codes(self, text: str) -> None:
+        """The second column of the settings table, read against the code's own default."""
         from embodiment.daemon import arrival_voice
+        from embodiment.daemon import push_relay
         from embodiment.daemon.app import AppConfig
         from embodiment.runs import config
 
+        code = AppConfig()
+        assert _default(text, ENV_PROACTIVE).startswith(_bold_switch(code.proactive_turns))
+        assert _default(text, push_relay.ENV_WEB_PUSH).startswith(_bold_switch(code.web_push))
+        speech = _default(text, arrival_voice.ENV_SPEECH_LEVEL)
+        assert speech.startswith(f"**{arrival_voice.DEFAULT_SPEECH_LEVEL}**")
+        assert code.speech_level == arrival_voice.DEFAULT_SPEECH_LEVEL
+        domain = _default(text, config.ENV_DECIDER_DOMAIN)
+        assert domain == f"`{config.DEFAULT_DECIDER_DOMAIN}`"
+        assert config.RunsConfig.from_env({}).decider_domain == config.DEFAULT_DECIDER_DOMAIN
+
+    def test_the_settings_left_unset_are_off_as_it_says(self, text: str) -> None:
+        from embodiment.daemon import push_relay
+        from embodiment.daemon.app import AppConfig
+        from embodiment.runs import config
+
+        assert config.RunsConfig.from_env({}).enabled is False
+        assert "the runs lane is off" in _default(text, config.ENV_AGENT)
+        assert config.RunsConfig.from_env({}).socket is None
+        assert _default(text, config.ENV_SOCKET).startswith("unset")
+        assert AppConfig().public_hostname is None
+        assert _default(text, push_relay.ENV_PUBLIC_HOSTNAME).startswith("unset")
         flat = " ".join(text.split())
-        assert AppConfig().proactive_turns is False
-        assert AppConfig().speech_level == arrival_voice.DEFAULT_SPEECH_LEVEL == "off"
-        assert "| `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset)" in flat
-        assert "| `EMBODIMENT_SPEECH_LEVEL` | **off** (unset" in flat
         assert "Every lane is off by default" in flat
-        assert f"| `{config.DEFAULT_DECIDER_DOMAIN}` |" in text.replace("**", "") or (
-            f"`{config.DEFAULT_DECIDER_DOMAIN}`" in text
-        )
+
+    def test_the_words_that_turn_a_switch_on_are_the_codes(self, text: str) -> None:
+        from embodiment.daemon import arrival_turns, push_relay
+
+        for name in (ENV_PROACTIVE, push_relay.ENV_WEB_PUSH):
+            words = _on_words(_effect(text, name))
+            assert words == set(arrival_turns._ON_WORDS), name
+            assert words == set(push_relay._ON_WORDS), name
+
+    def test_the_speech_levels_it_names_are_the_codes(self, text: str) -> None:
+        from embodiment.daemon import arrival_voice
+
+        effect = _effect(text, arrival_voice.ENV_SPEECH_LEVEL)
+        for level in arrival_voice._CAPS:
+            assert f"`{level}`" in effect, level
+        assert arrival_voice.speech_level_cap("off").levels == frozenset()
+        assert arrival_voice.speech_level_cap("loud").levels == frozenset()
+
+    def test_the_proactive_cap_it_states_is_the_codes(self, text: str) -> None:
+        from embodiment.daemon import arrival_turns
+
+        minutes = int(arrival_turns.ARRIVAL_TURN_WINDOW_S // 60)
+        cap = f"at most {arrival_turns.MAX_ARRIVAL_TURNS} per {minutes} minutes"
+        assert cap in _effect(text, ENV_PROACTIVE)
+
+    def test_the_strip_paragraph_says_what_main_reads_with_no_backend(self, text: str) -> None:
+        """``main()`` always binds the embedder client, so with no embedding backend the
+        strip is enabled and reads unavailable, counting embed failures."""
+        flat = " ".join(text.split())
+        assert f'`state: "{cs.STATE_UNAVAILABLE}"`' in flat
+        assert "`embed_failures`" in flat
+        assert f"`{cs.STRIP_EMBED_FAILED}`" in flat
+        assert "enabled: false" not in flat
 
     def test_it_covers_rollout_rollback_and_never(self, text: str) -> None:
         for heading in (
@@ -368,10 +418,111 @@ class TestTheRolloutDocument:
         assert not re.search(r"[A-Za-z0-9_-]{32,}", text)
         assert "thor" in text
 
-    def test_every_status_key_it_tells_the_operator_to_read_exists(
+    def test_every_status_path_it_tells_the_operator_to_read_exists(
         self, harness: Any, tmp_path: Path, text: str
     ) -> None:
-        status = base._world(harness, tmp_path).app.status()
-        keys = set(re.findall(r'status\["([a-z_]+)"\]', text))
-        assert keys
-        assert sorted(keys - set(status)) == []
+        """Each ``status["a"]["b"]...`` chain in the document, nested keys included, is a
+        path in a daemon's status (push read once on and once off)."""
+        on, off = _statuses(harness, tmp_path)
+        paths = {tuple(re.findall(r'\["([a-z_]+)"\]', m)) for m in _STATUS_CHAIN.findall(text)}
+        assert len(paths) > 10
+        missing = [p for p in sorted(paths) if not (_has(on, p) or _has(off, p))]
+        assert missing == []
+
+    def test_every_counter_it_lists_under_a_status_key_exists(
+        self, harness: Any, tmp_path: Path, text: str
+    ) -> None:
+        """Each backticked name in "What each status key counts" is a key of that block or
+        of a dict inside it."""
+        on, off = _statuses(harness, tmp_path)
+        section = text.split("## What each status key counts", 1)[1].split("\n## ", 1)[0]
+        listed = _listed_counters(section)
+        assert set(listed) >= {"inlet", "arrivals", "proactive", "push", "runs"}
+        missing = [
+            f"{block}.{name}"
+            for block, names in listed.items()
+            for name in names
+            if name not in _keys_within(on[block]) | _keys_within(off[block])
+        ]
+        assert missing == []
+
+    def test_a_released_daemon_with_the_public_hostname_reads_as_step_one_says(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """The live unit sets the public hostname for the page: with no D5 setting, every
+        lane step 1 checks reads off."""
+        status = base._world(
+            harness, tmp_path, released_defaults=True, public_hostname=_HOST
+        ).app.status()
+        assert status["proactive"]["enabled"] is False
+        assert status["arrival_audio"]["enabled"] is False
+        assert status["push"]["enabled"] is False
+
+
+ENV_PROACTIVE = "EMBODIMENT_PROACTIVE_TURNS"
+_HOST = "gwen.example.test"
+_STATUS_CHAIN = re.compile(r'status(?:\(\))?((?:\["[a-z_]+"\])+)')
+
+
+def _row(text: str, name: str) -> list[str]:
+    """The cells of the settings table's row whose first cell names *name*."""
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+        if line.startswith("| ") and len(cells) == 3 and f"`{name}`" in cells[0]:
+            return cells
+    raise AssertionError(f"no settings row for {name}")
+
+
+def _default(text: str, name: str) -> str:
+    return _row(text, name)[1]
+
+
+def _effect(text: str, name: str) -> str:
+    return _row(text, name)[2]
+
+
+def _bold_switch(on: bool) -> str:
+    return "**on**" if on else "**off**"
+
+
+def _on_words(effect: str) -> set[str]:
+    found = re.search(r"`on` \(also ((?:`[a-z0-9]+`(?:, )?)+)\)", effect)
+    assert found is not None, effect
+    return {"on", *re.findall(r"`([a-z0-9]+)`", found.group(1))}
+
+
+def _statuses(harness: Any, tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A daemon's status with push on (a fake sender, nothing sent) and one with it off."""
+    from tests.test_http_push_fakes import FakeSender
+
+    w = base._world(harness, tmp_path / "on", public_hostname=_HOST, web_push=True)
+    w.app._push.service._sender = FakeSender()
+    off = base._world(harness, tmp_path / "off").app.status()
+    return w.app.status(), off
+
+
+def _has(status: Any, path: tuple[str, ...]) -> bool:
+    node = status
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return False
+        node = node[key]
+    return True
+
+
+def _keys_within(block: Any) -> set[str]:
+    """A block's keys and the keys of each dict directly inside it."""
+    if not isinstance(block, dict):
+        return set()
+    inner = {k for v in block.values() if isinstance(v, dict) for k in v}
+    return set(block) | inner
+
+
+def _listed_counters(section: str) -> dict[str, list[str]]:
+    """``- `block`: `a`, `b` ...`` bullets, each a block and the names listed after it."""
+    listed: dict[str, list[str]] = {}
+    for bullet in re.split(r"\n- ", "\n" + section)[1:]:
+        head = re.match(r"`([a-z_]+)`: ", bullet)
+        if head:
+            listed[head.group(1)] = re.findall(r"`([a-z_]+)`", bullet[head.end():])
+    return listed
