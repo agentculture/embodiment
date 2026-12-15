@@ -97,6 +97,28 @@ describe("useArrivals", () => {
     expect(d.reads).toHaveLength(before + 1);
   });
 
+  it("reads a live arrival after the daemon restarted and its sequence began again at 1", async () => {
+    const store = [wire("a1")];
+    const d = daemon(store);
+    const at = (id: string, n: number): EventEnvelope<"arrival"> => ({ ...event(id), seq: n });
+    const { result, rerender } = renderHook(
+      (p: { events: EventEnvelope<"arrival">[]; connected: boolean }) => useArrivals({ events: p.events, connected: p.connected, clientOptions: { fetchFn: d.fetchFn } }),
+      { initialProps: { events: [] as EventEnvelope<"arrival">[], connected: true } },
+    );
+    await waitFor(() => expect(result.current.arrivals).toHaveLength(1));
+    store.push(wire("a2"));
+    const old = [at("a2", 40)];
+    rerender({ events: old, connected: true });
+    await waitFor(() => expect(result.current.arrivals).toHaveLength(2));
+    rerender({ events: old, connected: false }); // the daemon restarts
+    const before = d.reads.length;
+    rerender({ events: old, connected: true });
+    await waitFor(() => expect(d.reads.length).toBeGreaterThan(before)); // the catch-up on connect
+    store.push(wire("a3"));
+    rerender({ events: [...old, at("a3", 2)], connected: true }); // its sequence is 2 now
+    await waitFor(() => expect(result.current.arrivals).toHaveLength(3));
+  });
+
   it("marks one seen when the stream says another device saw it", async () => {
     const d = daemon([wire("a1")]);
     const { result, rerender } = renderHook((p: { events: EventEnvelope<"arrival">[] }) => useArrivals({ events: p.events, connected: true, clientOptions: { fetchFn: d.fetchFn } }), {
