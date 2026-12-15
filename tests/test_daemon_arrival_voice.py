@@ -186,7 +186,15 @@ class TestTheWords:
 
 
 class TestTheCap:
-    def test_the_default_hears_normal_and_urgent(self, harness: Any, tmp_path: Path) -> None:
+    def test_the_default_hears_nothing_and_status_says_how_to_turn_it_on(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path, released_defaults=True)
+        assert _audio(w)["speaks"] == []
+        assert _audio(w)["enabled"] is False
+        assert av.ENV_SPEECH_LEVEL in _audio(w)["state"]
+
+    def test_normal_hears_normal_and_urgent(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(harness, tmp_path)
         assert _audio(w)["speaks"] == [st.NORMAL, st.URGENT]
 
@@ -216,7 +224,7 @@ class TestTheCap:
         assert app_module._config_from_env(realtime, None, None).speech_level == st.URGENT
         monkeypatch.delenv(av.ENV_SPEECH_LEVEL)
         unset = app_module._config_from_env(realtime, None, None).speech_level
-        assert av.speech_level_cap(unset).name == st.NORMAL
+        assert av.speech_level_cap(unset).name == av.OFF
 
 
 # ── barge-in: the daemon's own path stops the words within 0.2 s (o10) ───────────

@@ -96,6 +96,7 @@ def _turns(tmp_path: Any, **kw: Any) -> tuple[at.ArrivalTurns, st.ArrivalStore, 
     wall = Clock()
     store = _store(tmp_path, wall)
     clock = Clock(100.0)
+    kw.setdefault("enabled", True)  # the lane is off unless it is turned on
     return at.ArrivalTurns(store, wall=wall, clock=clock, **kw), store, clock
 
 
@@ -456,10 +457,23 @@ class TestTheCap:
 
 
 class TestTheSwitch:
-    def test_on_by_default(self) -> None:
-        assert at.proactive_switch(None) is True
-        assert at.proactive_switch("") is True
-        assert at.proactive_switch("1") is True
+    def test_off_by_default(self) -> None:
+        assert at.proactive_switch(None) is False
+        assert at.proactive_switch("") is False
+        assert at.ArrivalTurns(None).enabled is False
+
+    def test_on_words(self) -> None:
+        for word in ("1", "true", "yes", "on", " ON "):
+            assert at.proactive_switch(word) is True
+
+    def test_an_unknown_value_is_off_and_invalid(self) -> None:
+        for word in ("sure", "enable", "2", "onn"):
+            assert at.proactive_switch(word) is False
+            assert at.proactive_switch_valid(word) is False
+
+    def test_known_values_and_unset_are_valid(self) -> None:
+        for word in (None, "", "on", "off", "1", "0", "yes", "no", "true", "false"):
+            assert at.proactive_switch_valid(word) is True
 
     def test_off_words(self) -> None:
         for word in ("0", "off", "false", "no", " OFF "):

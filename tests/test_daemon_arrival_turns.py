@@ -28,6 +28,7 @@ from embodiment.arrivals import store as st
 from embodiment.contract import ModelResponse, ToolCall
 from embodiment.daemon import app as app_module
 from embodiment.daemon import arrival_turns as at
+from embodiment.daemon import arrival_voice as arrival_voice_module
 from embodiment.daemon.app import AppConfig
 from embodiment.memory import MemorySeams, RoomMemory, SemanticRecall
 from embodiment.mesh_client import MeshMessage
@@ -142,7 +143,14 @@ class World:
         self.store = st.ArrivalStore(store_dir / st.ARRIVALS_NAME)
         lane = _runs_lane(tmp_path, self.core, self.store)
         self.lane = lane
-        config = AppConfig(poll_interval_s=0.01, proactive_turns=kw.pop("proactive", True))
+        # Both lanes are switched on here, explicitly: they are off in a default AppConfig.
+        config = AppConfig(
+            poll_interval_s=0.01,
+            proactive_turns=kw.pop("proactive", True),
+            speech_level=kw.pop("speech_level", st.NORMAL),
+        )
+        if kw.pop("released_defaults", False):  # no D5 setting at all
+            config = AppConfig(poll_interval_s=0.01)
         extra = {"summarise": kw.pop("summarise")} if "summarise" in kw else {}
         self.h = harness(
             complete=script,
@@ -501,11 +509,30 @@ class TestTheCapAndTheSwitch:
             "in_window": at.MAX_ARRIVAL_TURNS,
         }
 
-    def test_the_switch_is_on_by_default_and_status_shows_it(self, harness: Any) -> None:
-        assert AppConfig().proactive_turns is True
+    def test_the_switch_is_off_by_default_and_status_shows_it(self, harness: Any) -> None:
+        assert AppConfig().proactive_turns is False
         h = harness()
-        assert h.app.status()["proactive"]["enabled"] is True
-        assert h.app.status()["proactive"]["switch"] == at.ENV_PROACTIVE_TURNS
+        status = h.app.status()["proactive"]
+        assert status["enabled"] is False
+        assert status["switch"] == at.ENV_PROACTIVE_TURNS
+        assert status["switch_valid"] is True
+        assert status["turn_on_with"] == f"{at.ENV_PROACTIVE_TURNS}=on"
+
+    def test_a_daemon_with_no_d5_setting_starts_no_turn_plays_no_tone_speaks_no_words(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = _world(harness, tmp_path, released_defaults=True)
+        w.arrive(level=st.URGENT)
+        before = len(w.script.calls)
+        assert w.tick() == at.SKIPPED_OFF
+        w.app._arrival_voice.pump()
+        status = w.app.status()
+        assert len(w.script.calls) == before
+        assert status["proactive"]["started"] == 0
+        assert status["arrival_audio"]["enabled"] is False
+        assert status["arrival_audio"]["tones"].get("played", 0) == 0
+        assert status["arrival_audio"]["words"] == {}
+        assert arrival_voice_module.tone_pcm() not in w.app._ear_endpoint.played
 
     def test_off_starts_nothing_and_status_shows_it(self, harness: Any, tmp_path: Path) -> None:
         w = _world(harness, tmp_path, proactive=False)
@@ -524,12 +551,26 @@ class TestTheCapAndTheSwitch:
         w.app.controls().chat("anything new?")
         assert RUN_TEXT in w.script.system(len(w.script.calls) - 1)
 
-    def test_the_environment_turns_it_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_the_environment_turns_it_on_and_unset_is_off(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         realtime = app_module.RealtimeConfig()
-        monkeypatch.setenv(at.ENV_PROACTIVE_TURNS, "off")
-        assert app_module._config_from_env(realtime, None, None).proactive_turns is False
-        monkeypatch.delenv(at.ENV_PROACTIVE_TURNS)
+        monkeypatch.setenv(at.ENV_PROACTIVE_TURNS, "on")
         assert app_module._config_from_env(realtime, None, None).proactive_turns is True
+        monkeypatch.delenv(at.ENV_PROACTIVE_TURNS)
+        assert app_module._config_from_env(realtime, None, None).proactive_turns is False
+
+    def test_an_unknown_value_is_off_and_status_says_it_is_invalid(
+        self, monkeypatch: pytest.MonkeyPatch, harness: Any
+    ) -> None:
+        realtime = app_module.RealtimeConfig()
+        monkeypatch.setenv(at.ENV_PROACTIVE_TURNS, "sure")
+        config = app_module._config_from_env(realtime, None, None)
+        assert config.proactive_turns is False
+        assert config.proactive_turns_valid is False
+        h = harness(config=AppConfig(poll_interval_s=0.01, proactive_turns_valid=False))
+        assert h.app.status()["proactive"]["switch_valid"] is False
+        assert h.app.status()["proactive"]["enabled"] is False
 
 
 # ── a restart (c24, h15) ────────────────────────────────────────────────────────────

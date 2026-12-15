@@ -337,8 +337,12 @@ class TestTheRolloutDocument:
         from embodiment.daemon.app import AppConfig
         from embodiment.runs import config
 
-        assert AppConfig().proactive_turns is True
-        assert AppConfig().speech_level == arrival_voice.DEFAULT_SPEECH_LEVEL == "normal"
+        flat = " ".join(text.split())
+        assert AppConfig().proactive_turns is False
+        assert AppConfig().speech_level == arrival_voice.DEFAULT_SPEECH_LEVEL == "off"
+        assert "| `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset)" in flat
+        assert "| `EMBODIMENT_SPEECH_LEVEL` | **off** (unset" in flat
+        assert "Every lane is off by default" in flat
         assert f"| `{config.DEFAULT_DECIDER_DOMAIN}` |" in text.replace("**", "") or (
             f"`{config.DEFAULT_DECIDER_DOMAIN}`" in text
         )

@@ -134,7 +134,8 @@ Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, 
 urgent arrival with no turn running starts one completion with no operator words, the arrival
 inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked
 `started_by: "arrival"` or a chosen silence, gives way to the operator, is capped at 6 per 10
-minutes, and is on unless `EMBODIMENT_PROACTIVE_TURNS=off` (`status()["proactive"]`); an arrival
+minutes, and is OFF unless `EMBODIMENT_PROACTIVE_TURNS=on` (also `1`, `true`, `yes`; any other value is off and
+`status()["proactive"]["switch_valid"]` reads false; `status()["proactive"]`); an arrival
 during the operator's turn enters that conversation's next completion once. One turn answers one
 conversation's arrivals, in that conversation; any turn that takes the conversation supersedes it
 (the superseded completion is not cancelled). An unseen urgent arrival is shown again in the
@@ -164,7 +165,9 @@ Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).
 Also wired (t19): an arrival in the audio (`daemon/arrival_voice.py`): a short tone, then her
 words at a gap, only while live voice is on and nobody holds the floor; `EMBODIMENT_SPEECH_LEVEL`
-is `normal` (normal and urgent are heard, the default) or `urgent`; quiet is never heard. It
+is `off` (nothing is heard, the default: no tone and no words; any other value than the two below is also `off`,
+with `cap_valid` false), `normal` (normal and urgent are heard) or `urgent`; quiet is never heard.
+`status()["arrival_audio"]["state"]` says plainly that it is off and which setting turns it on. It
 leaves the ears thread, barge-in and the recall head start as they are.
 Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
 and cryptography): with `EMBODIMENT_PUBLIC_HOSTNAME` set, a normal or urgent arrival sends one
@@ -187,9 +190,10 @@ backend, the page's Push switch on a phone after the probe, a real `arrivals.jso
 unit through the format 2 migration, the rollout and the roll back on the live unit, and the rig.
 A long-waiting question (46 minutes) was answered through Gwen and the core's run did not
 continue: the harness had stopped waiting after about 10 minutes; culture-agents 0.22.1 fixes
-it (a core older than that cannot take an answer after about 10 minutes). Not defaults-off: proactive
-turns and `normal` speech are on unless set otherwise, the inlet works from loopback once its
-credential file exists, and the runs lane is off until its three names are set.
+it (a core older than that cannot take an answer after about 10 minutes). Off by default (owner decision, 2026-12-15): proactive
+turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
+and the runs lane (its three names). The inlet has no switch: its credential must be handed to a
+relay by hand before anything arrives (see `docs/rollout-d5.md`).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -601,7 +605,7 @@ embodiment/
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
                         operator words, one conversation's arrivals in the one fence,
                         stay_silent only; gives way to the operator; capped;
-                        EMBODIMENT_PROACTIVE_TURNS (on by default)
+                        EMBODIMENT_PROACTIVE_TURNS (off by default)
   daemon/arrival_fence.py  the fence: what an operator turn's completions take (oldest first,
                         8 at most, only what was shown marked read) and the urgent repeats
   daemon/arrival_voice.py  an arrival in the audio (t19): a tone, then her words at a gap

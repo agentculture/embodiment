@@ -64,7 +64,7 @@ class Room:
         )
 
 
-def _voice(room: Room, level: str = "", **kw: Any) -> av.ArrivalVoice:
+def _voice(room: Room, level: str = NORMAL, **kw: Any) -> av.ArrivalVoice:
     return av.ArrivalVoice(room.host(), level=level, wall=lambda: room.now, **kw)
 
 
@@ -80,10 +80,15 @@ def _event(arrival_id: str = "a1", level: str = NORMAL, seen: bool = False) -> d
 
 
 class TestTheLevelCap:
-    def test_unset_is_normal_and_urgent(self) -> None:
-        cap = av.speech_level_cap(None)
-        assert cap.levels == frozenset({NORMAL, URGENT})
-        assert cap.valid is True
+    def test_unset_is_off_and_hears_nothing(self) -> None:
+        for value in (None, "", " ", "off", " OFF "):
+            cap = av.speech_level_cap(value)
+            assert cap.levels == frozenset()
+            assert cap.name == av.OFF
+            assert cap.valid is True
+
+    def test_the_default_is_off(self) -> None:
+        assert av.DEFAULT_SPEECH_LEVEL == av.OFF
 
     def test_normal_speaks_normal_and_urgent(self) -> None:
         assert av.speech_level_cap(" Normal ").levels == frozenset({NORMAL, URGENT})
@@ -95,9 +100,10 @@ class TestTheLevelCap:
         for value in (None, "", NORMAL, URGENT, QUIET, "loud"):
             assert QUIET not in av.speech_level_cap(value).levels
 
-    def test_an_unknown_value_speaks_less_and_says_so(self) -> None:
+    def test_an_unknown_value_never_widens_what_is_heard_and_says_so(self) -> None:
         cap = av.speech_level_cap("loud")
-        assert cap.levels == frozenset({URGENT})
+        assert cap.levels == frozenset()
+        assert cap.name == av.OFF
         assert cap.valid is False
 
     def test_quiet_as_a_setting_is_unknown(self) -> None:
@@ -109,6 +115,24 @@ class TestTheLevelCap:
         assert status["speaks"] == [URGENT]
         assert status["setting"] == av.ENV_SPEECH_LEVEL
         assert status["cap_valid"] is True
+        assert status["enabled"] is True
+
+    def test_status_says_plainly_that_it_is_off_and_which_setting_turns_it_on(self) -> None:
+        status = _voice(Room(), level="").status()
+        assert status["enabled"] is False
+        assert status["level_cap"] == av.OFF
+        assert status["speaks"] == []
+        assert status["state"].startswith("off")
+        assert av.ENV_SPEECH_LEVEL in status["state"]
+
+    def test_off_plays_no_tone_and_speaks_no_words(self) -> None:
+        room = Room()
+        voice = _voice(room, level="")
+        assert voice.arrived(_event(level=URGENT)) is False
+        assert voice.say([_arrival(level=URGENT)], WORDS) == av.SKIPPED_LEVEL
+        voice.pump()
+        assert room.played == []
+        assert room.said == []
 
 
 # ── the tone ───────────────────────────────────────────────────────────────────────
@@ -362,6 +386,7 @@ class TestTheWords:
                 busy=lambda: False,
                 record=lambda code, reason: None,
             ),
+            level=NORMAL,
             wall=lambda: room.now,
         )
         voice.say([_arrival()], WORDS)
@@ -462,5 +487,10 @@ class TestTheWorker:
 
 
 @pytest.mark.parametrize("level", [NORMAL, URGENT])
-def test_the_default_cap_speaks(level: str) -> None:
-    assert _voice(Room()).speaks(level) is True
+def test_the_chosen_normal_cap_speaks(level: str) -> None:
+    assert _voice(Room(), level=NORMAL).speaks(level) is True
+
+
+@pytest.mark.parametrize("level", [NORMAL, URGENT, QUIET])
+def test_the_default_cap_speaks_nothing(level: str) -> None:
+    assert _voice(Room(), level="").speaks(level) is False

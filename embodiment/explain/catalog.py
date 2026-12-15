@@ -352,8 +352,9 @@ Both are in 0.26.0 (D5), and both are narrow.
 - **The cap and the switch.** At most 6 such turns start per 10 minutes, across all
   conversations; one the cap holds back stays stored and unread. The cap, the two
   attempts and the urgent repeats are counted in memory: a restart starts them again.
-  On by default; `EMBODIMENT_PROACTIVE_TURNS=off` turns these turns off (arrivals are
-  still stored and still enter the operator's next turn). Nothing here speaks through
+  Off by default; `EMBODIMENT_PROACTIVE_TURNS=on` (or `1`, `true`, `yes`) turns these turns on,
+  and any other value is off and shows as `switch_valid` false in `status()["proactive"]`
+  (arrivals are stored and enter the operator's next turn either way). Nothing here speaks through
   the speaker yet: the reply is text, like a typed one.
 
 ## D5, released in 0.27.0: runs, arrivals, push and the strip's points
@@ -368,9 +369,10 @@ the written rollout and roll back, for the operator, and runs nothing.
   closed. The run routes, a run's History and the page's Runs view with its controls.
 - **Arrivals.** What runs and relays report back: the event inlet (`POST /api/inlet/event`,
   its own credential), `arrivals.json` (format 2), arrivals in the chat with the unread mark
-  and the catch-up on connect, a turn the daemon starts for an arrival (on by default;
-  `EMBODIMENT_PROACTIVE_TURNS=off` stops it), and an arrival in the audio (a tone, then her
-  words at a gap, only while live voice is on; `EMBODIMENT_SPEECH_LEVEL`, `normal` by default).
+  and the catch-up on connect, a turn the daemon starts for an arrival (off by default;
+  `EMBODIMENT_PROACTIVE_TURNS=on` turns it on), and an arrival in the audio (a tone, then her
+  words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
+  or `urgent` turns it on).
 - **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
   switch; the payload is a level and a count, never content.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
@@ -874,8 +876,10 @@ counts `allowed`,
 `refused_asked`, `refused_matches` and `undecided`, `last_latency_s`, `last_code` and the
 two thresholds. It never holds a token, the operator's words or a task.
 
-`proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch,
-`EMBODIMENT_PROACTIVE_TURNS`, named in `switch`), the counters `started`, `replied`,
+`proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch, off
+by default, `EMBODIMENT_PROACTIVE_TURNS=on` turns it on; named in `switch`, with `switch_valid`
+false for a value it does not know, which reads as off, and `turn_on_with`), the counters
+`started`, `replied`,
 `silent`, `empty`, `superseded`, `failed`, `skipped_off` and `capped` (each arrival
 counted once), `given_up` (arrivals no longer tried after two empty endings),
 `entered_in_operator_turns` and `faults` (kept in memory: they start at zero),
@@ -886,8 +890,11 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 `inlet` counts what became of each relayed event: `accepted`, `duplicate`, `refused`, `stale`,
 `capped` and `run_known`, with the cap and its use. `arrivals` is the store: `enabled`, `kept`,
 `unseen`, the drops and prunings since its file began, `save_failures` and `unreadable`.
-`arrival_audio` is an arrival in the audio: the level cap in effect and whether its setting was
-valid, `tones` and `words` by outcome, `waiting` and `faults`. `push` is web push: `enabled` (or
+`arrival_audio` is an arrival in the audio: `enabled` (false by default: the cap is `off`, nothing
+is heard, and `state` names `EMBODIMENT_SPEECH_LEVEL` as the setting that turns it on with `normal`
+or `urgent`), the level cap in effect and whether its setting was valid (a value it does not know
+reads as `off`), `tones` and `words` by outcome, `waiting` and `faults`. `push` is web push:
+`enabled` (or
 `reason` when off), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
 queue's drops. `context_strip` is the strip's points route: `enabled` (an embedder is bound),
 the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.

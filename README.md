@@ -365,9 +365,11 @@ the written rollout and roll back, for the operator, and runs nothing.
   closed. The run routes, a run's History and the page's Runs view with its controls.
 - **Arrivals.** What runs and relays report back: the event inlet (`POST /api/inlet/event`,
   its own credential), `arrivals.json` (format 2), arrivals in the chat with the unread mark
-  and the catch-up on connect, a turn the daemon starts for an arrival (on by default;
-  `EMBODIMENT_PROACTIVE_TURNS=off` stops it), and an arrival in the audio (a tone, then her
-  words at a gap, only while live voice is on; `EMBODIMENT_SPEECH_LEVEL`, `normal` by default).
+  and the catch-up on connect, a turn the daemon starts for an arrival (off by default;
+  `EMBODIMENT_PROACTIVE_TURNS=on` turns it on), and an arrival in the audio (a tone, then her
+  words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
+  or `urgent` turns it on). With no D5 setting an upgrade changes nothing Gwen does; `status()`
+  shows `proactive.enabled` false and `arrival_audio.enabled` false.
 - **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
   switch; the payload is a level and a count, never content.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live

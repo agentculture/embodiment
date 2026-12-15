@@ -3,7 +3,7 @@
 This is the written procedure for moving the live Gwen unit from the previous release
 (0.26.0) to the D5 release (0.27.0), and back. It is for the operator. The document runs
 nothing: every step is taken by hand, on the live machine, by the person who owns it, and
-nothing here is a script to paste. It names no machine and holds no secret: the example
+nothing here is a script to paste. **With no D5 setting an upgrade to 0.27.0 changes nothing Gwen does** (owner decision, 2026-12-15): every lane below is off until the operator turns it on. It names no machine and holds no secret: the example
 node name used where one is needed is `thor`.
 
 **What has been run, and what has not.** The D5 parts were exercised on a development
@@ -26,25 +26,21 @@ another repository); only the route that serves its points is.
 
 Nothing below is read from a file. The names are set in the environment of the daemon's
 process (`embodiment start` passes the environment on). A name that is unset takes the
-default in the second column. **Not every lane is off by default**: the third column says
-which are on.
+default in the second column. **Every lane is off by default.**
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS`, `EMBODIMENT_RUNS_REPOS` | unset: the runs lane is off | The three turn the lane on and are set together or not at all (a partial or malformed set leaves it off with `runs-config-incomplete` or `runs-config-invalid`). Off: no run tool is offered on any turn, nothing is sent to the core, `/api/runs` answers `runs-not-configured`. |
 | `EMBODIMENT_RUNS_SOCKET` | unset: the control client finds the core's socket as the `agents` command does | The core's control socket. |
 | `EMBODIMENT_RUNS_DECIDER_DOMAIN` | `general` | The domain of the gateway's `decider` role that gates every run tool call. The gate is on whenever the lane is; with no decider on the gateway, or not this domain, run control is off (`run-refused-no-decider`). There is no ungated mode. |
-| The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` works from this machine's loopback as soon as the daemon has made the file `inlet-credential` (mode 0600) in its state directory. The route is therefore **reachable by default**; it opens only for a caller who holds that file's contents. Nothing relays to it until someone configures a relay (in culture-rules, not here). |
-| `EMBODIMENT_PROACTIVE_TURNS` | **on** (anything but `off`) | A normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). `off` stops those turns; arrivals are still stored and still enter the operator's next turn. |
-| `EMBODIMENT_SPEECH_LEVEL` | `normal` (normal and urgent arrivals are heard) | `urgent` narrows it to urgent only; a value that is neither is read as `urgent`. Quiet is never heard. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
+| The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` is served from this machine's loopback, but it refuses every caller that does not present the contents of the file `inlet-credential` (mode 0600) in the state directory, which the daemon mints at the first start. Nothing shows or sends that file: **no event can arrive until the operator hands it to a relay by hand** (a relay is configured in culture-rules, not here). That is the operator step; the inlet has no further switch. Status shows its counters at zero until then. |
+| `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns it on: a normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). Any other value is off and `status()["proactive"]["switch_valid"]` reads false. Off, `status()["proactive"]["enabled"]` is false and `turn_on_with` names the setting; arrivals are still stored and still enter the operator's next turn. |
+| `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
 | `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no push | Web push needs a public hostname (a service worker needs a secure origin) and the arrivals store. Unset, `status()["push"]` reads `{"enabled": false, "reason": "off"}`. |
 
-The first of the two on-by-default rows is the one to decide before you start: with the
-runs lane and the inlet unused there are no arrivals, so proactive turns and arrival audio
-have nothing to act on; they are armed from the first start. If you want them off until you
-have watched the counters, set `EMBODIMENT_PROACTIVE_TURNS=off` and
-`EMBODIMENT_SPEECH_LEVEL=urgent` before the first start of 0.27.0 and remove them one at a
-time later.
+Turn proactive turns and arrival audio on only after the first two steps below have been
+watched: set `EMBODIMENT_PROACTIVE_TURNS=on` first, then `EMBODIMENT_SPEECH_LEVEL=urgent` (the
+narrower level), then `normal` if you want it, one per start.
 
 ## The state files
 
@@ -83,7 +79,7 @@ that does not read as stated and roll back.
    carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
    `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]` and
    `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
-   is true with `waiting` 0; `status["push"]["enabled"]` is false; no new code in
+   is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false; no new code in
    `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
    and the Runs view load (what the Runs view shows with the lane off was not checked for
    this document).
@@ -92,10 +88,14 @@ that does not read as stated and roll back.
    the contents of `inlet-credential`). Check: the answer's `outcome` is `accepted`;
    `status["inlet"]["accepted"]` is 1; `status["arrivals"]["kept"]` is 1; the arrival shows
    in the chat with the unread mark. Send the same `id` again: `duplicate` is 1.
-3. **Proactive turns and the speech level.** With the default settings a normal or urgent
-   event starts one turn: `status["proactive"]["started"]` moves and the reply carries
+3. **Proactive turns and the speech level.** With no setting, a normal or urgent event starts
+   no turn and plays nothing: `status["proactive"]["started"]` stays 0 and
+   `status["arrival_audio"]["tones"]` stays empty. Set `EMBODIMENT_PROACTIVE_TURNS=on` and
+   restart: `status["proactive"]["enabled"]` is true and a normal or urgent event starts one turn: `status["proactive"]["started"]` moves and the reply carries
    `started_by: "arrival"` (or `silent` moves). Then, with live voice on, one urgent event
-   speaks once: `status["arrival_audio"]["tones"]` and `["words"]` move. Hearing it on the
+   speaks once, after `EMBODIMENT_SPEECH_LEVEL=urgent` (or `normal`) is set and the daemon
+   restarted so that `status["arrival_audio"]["enabled"]` is true:
+   `status["arrival_audio"]["tones"]` and `["words"]` move. Hearing it on the
    real speaker is the check; no counter is a substitute.
 4. **The runs lane.** Set the three `EMBODIMENT_RUNS_*` names (and, if the gateway's decider
    domain is not `general`, the domain), then start. Check: `status["runs"]["enabled"]`

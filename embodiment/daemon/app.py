@@ -1611,12 +1611,15 @@ class AppConfig:
     #: daemon pattern-matches. One flag for both: a Gwen who can remember but
     #: not forget is the live failure this replaced.
     remember_tool: bool = True
-    #: Turns the daemon starts for an arrival (D5 t17, c46): on in the released
-    #: configuration; ``EMBODIMENT_PROACTIVE_TURNS=off`` turns them off. Arrivals are
+    #: Turns the daemon starts for an arrival (D5 t17, c46): OFF unless
+    #: ``EMBODIMENT_PROACTIVE_TURNS=on`` (the owner's decision, 2026-12-15). Arrivals are
     #: still stored and still enter the operator's next completion either way.
-    proactive_turns: bool = True
-    #: Which arrival levels are heard (D5 t19, c44): ``normal`` (normal and urgent, the
-    #: default) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it. Quiet is never heard.
+    proactive_turns: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    proactive_turns_valid: bool = True
+    #: Which arrival levels are heard (D5 t19, c44): ``off`` (none, the default),
+    #: ``normal`` (normal and urgent) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it.
+    #: Quiet is never heard.
     speech_level: str = arrival_voice_module.DEFAULT_SPEECH_LEVEL
     http_enabled: bool = True
     bind: str = "127.0.0.1"
@@ -3321,6 +3324,7 @@ class DaemonApp:
         self._arrival_turns = arrival_turns_module.ArrivalTurns(
             lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None),
             enabled=self._config.proactive_turns,
+            switch_valid=self._config.proactive_turns_valid,
             clock=self._clock,
             still_waiting=self._arrival_still_waiting,
         )
@@ -11183,6 +11187,9 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         s2s_role=(os.environ.get(ENV_S2S_ROLE) or "").strip() or None,
         listen_on_start=_env_flag(os.environ.get(ENV_LISTEN_ON_START)),
         proactive_turns=arrival_turns_module.proactive_switch(
+            os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
+        ),
+        proactive_turns_valid=arrival_turns_module.proactive_switch_valid(
             os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
         ),
         speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",

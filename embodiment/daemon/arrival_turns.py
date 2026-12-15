@@ -25,7 +25,7 @@ conversation's next completion. The superseded completion itself is not cancelle
 model seam has no cancel, so for a moment the gateway carries two completions. Turns
 started this way are capped (:data:`MAX_ARRIVAL_TURNS` per :data:`ARRIVAL_TURN_WINDOW_S`),
 and a switch
-(:data:`ENV_PROACTIVE_TURNS`, on by default) turns them off. The cap, the attempts and
+(:data:`ENV_PROACTIVE_TURNS`, off by default) turns them on. The cap, the attempts and
 the urgent repeats are counted in memory: a restart starts them again.
 
 ``seen`` is the operator's (the page marks it); ``entered`` is Gwen's: an arrival that
@@ -66,6 +66,8 @@ from embodiment.silence import STAY_SILENT_TOOL_NAME
 #: operator's next completion: only the turns Gwen starts herself stop (c46, h34).
 ENV_PROACTIVE_TURNS = "EMBODIMENT_PROACTIVE_TURNS"
 _OFF_WORDS = frozenset({"0", "off", "false", "no"})
+#: The words that turn it on: those of the daemon's other flags (``_env_flag``).
+_ON_WORDS = frozenset({"1", "true", "yes", "on"})
 
 #: The cap on daemon-started turns, modelled on the mesh's (``MAX_MESH_TURNS`` = 6 per
 #: 600 s, embodiment/mesh_asks.py: "a looping peer must not drive Gwen's model at its own
@@ -136,8 +138,16 @@ _COUNTERS = (
 
 
 def proactive_switch(value: Optional[str]) -> bool:
-    """:data:`ENV_PROACTIVE_TURNS` read as the switch: on unless it says off."""
-    return str(value or "").strip().lower() not in _OFF_WORDS
+    """:data:`ENV_PROACTIVE_TURNS` read as the switch: off unless it says on (the same
+    words the daemon's other flags take). An unknown value is off, never on."""
+    return str(value or "").strip().lower() in _ON_WORDS
+
+
+def proactive_switch_valid(value: Optional[str]) -> bool:
+    """Whether the setting is unset or one of the words it knows (on or off). An invalid
+    one reads as off and ``status()["proactive"]["switch_valid"]`` says so."""
+    word = str(value or "").strip().lower()
+    return not word or word in _ON_WORDS or word in _OFF_WORDS
 
 
 @dataclass(frozen=True)
@@ -224,13 +234,15 @@ class ArrivalTurns:
         self,
         store: Any,
         *,
-        enabled: bool = True,
+        enabled: bool = False,
+        switch_valid: bool = True,
         wall: Callable[[], float] = time.time,
         clock: Callable[[], float] = time.monotonic,
         still_waiting: Optional[Callable[[dict[str, Any]], bool]] = None,
     ) -> None:
         self._store = store
         self._enabled = bool(enabled)
+        self._switch_valid = bool(switch_valid)
         self._wall = wall
         self._clock = clock
         self._fence = ArrivalFence(store, wall=wall, still_waiting=still_waiting)
@@ -471,6 +483,9 @@ class ArrivalTurns:
         return {
             "enabled": self._enabled,
             "switch": ENV_PROACTIVE_TURNS,
+            "switch_valid": self._switch_valid,
+            "default": "off",
+            "turn_on_with": f"{ENV_PROACTIVE_TURNS}=on",
             **counts,
             "waiting": waiting,
             "cap": {

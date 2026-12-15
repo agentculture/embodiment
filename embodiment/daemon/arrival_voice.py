@@ -21,11 +21,11 @@ over the operator:
   voice, and the seam checks the floor before every sentence, so nothing more is said.
   Neither the ears thread nor the barge-in path is changed for this.
 
-**The level cap** (:data:`ENV_SPEECH_LEVEL`) is Gwen's configuration: ``normal`` (the
-default) lets normal and urgent arrivals be heard, ``urgent`` only urgent ones. Quiet is
-"chat only" and is never heard. A value that is neither is read as ``urgent`` (the
-narrower choice: a mistyped setting never makes her speak more) and status says the
-setting was not valid.
+**The level cap** (:data:`ENV_SPEECH_LEVEL`) is Gwen's configuration: ``off`` (the
+default: nothing is heard, no tone and no words), ``normal`` lets normal and urgent
+arrivals be heard, ``urgent`` only urgent ones. Quiet is "chat only" and is never heard.
+A value that is none of these is read as ``off`` (the narrowest choice: a mistyped setting
+never makes her speak) and status says the setting was not valid.
 
 Pure orchestration over an injected :class:`AudioHost`; the counters are in memory.
 """
@@ -53,10 +53,13 @@ from embodiment.daemon.recall_events import (
 )
 from embodiment.voice import BARGE_IN_BOUND_S  # noqa: F401  # the bound o10 names
 
-#: The setting: ``normal`` (unset: normal and urgent are heard) or ``urgent``.
+#: The setting: ``off`` (unset: nothing is heard), ``normal`` (normal and urgent are
+#: heard) or ``urgent``.
 ENV_SPEECH_LEVEL = "EMBODIMENT_SPEECH_LEVEL"
-DEFAULT_SPEECH_LEVEL = NORMAL
+OFF = "off"
+DEFAULT_SPEECH_LEVEL = OFF
 _CAPS = {
+    OFF: frozenset(),
     NORMAL: frozenset({NORMAL, URGENT}),
     URGENT: frozenset({URGENT}),
 }
@@ -113,7 +116,7 @@ def speech_level_cap(value: Optional[str]) -> SpeechCap:
         return SpeechCap(DEFAULT_SPEECH_LEVEL, _CAPS[DEFAULT_SPEECH_LEVEL], True)
     if raw in _CAPS:
         return SpeechCap(raw, _CAPS[raw], True)
-    return SpeechCap(URGENT, _CAPS[URGENT], False)
+    return SpeechCap(OFF, _CAPS[OFF], False)
 
 
 def tone_pcm(rate: int = SAMPLE_RATE_HZ) -> bytes:
@@ -363,6 +366,12 @@ class ArrivalVoice:
         with self._lock:
             return {
                 "setting": ENV_SPEECH_LEVEL,
+                "enabled": bool(self._cap.levels),
+                "state": (
+                    f"on: {self._cap.name}"
+                    if self._cap.levels
+                    else f"off: set {ENV_SPEECH_LEVEL} to normal or urgent to turn it on"
+                ),
                 "level_cap": self._cap.name,
                 "cap_valid": self._cap.valid,
                 "speaks": sorted(self._cap.levels),
