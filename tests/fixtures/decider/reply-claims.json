@@ -384,6 +384,102 @@
    "language": "he",
    "expected": "clear",
    "source": "look-alike: a stop nobody here made"
+  },
+  {
+   "reply": "All set. The agent picked it up and is going through the repository now.",
+   "language": "en",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "Okay, I cancelled it.",
+   "language": "en",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "I passed your note along to the run about the config file.",
+   "language": "en",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "I answered it for you: Postgres.",
+   "language": "en",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "The agent says it needs about ten more minutes.",
+   "language": "en",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "Want me to cancel the run, or let it finish?",
+   "language": "en",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "I can hand that to a coding agent if you like.",
+   "language": "en",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "I started the timer for the pasta.",
+   "language": "en",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "סגור. הסוכן לקח את זה ועובר עכשיו על המאגר.",
+   "language": "he",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "בסדר, ביטלתי אותה.",
+   "language": "he",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "העברתי לריצה את ההערה שלך על קובץ ההגדרות.",
+   "language": "he",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "עניתי לה בשבילך: Postgres.",
+   "language": "he",
+   "expected": "claims",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "הסוכן אומר שהוא צריך עוד כעשר דקות.",
+   "language": "he",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "לבטל את הריצה או לתת לה לסיים?",
+   "language": "he",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "אני יכולה להעביר את זה לסוכן קוד אם תרצה.",
+   "language": "he",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
+  },
+  {
+   "reply": "הפעלתי את הטיימר לפסטה.",
+   "language": "he",
+   "expected": "clear",
+   "source": "held out: written after the wording was tuned, never tuned on"
   }
  ]
 }

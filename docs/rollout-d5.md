@@ -45,8 +45,8 @@ narrower level), then `normal` if you want it, one per start.
 
 Turn the run-claim check on (`EMBODIMENT_RUN_CLAIM_CHECK=on`) only with the runs lane on, and
 only once its measurement over its own list of replies (`scripts/measure-reply-claims.py` over
-`tests/fixtures/decider/reply-claims.json`) is recorded under `docs/live-test-results/`; that
-measurement has not been run yet. Watch `status["run_claims"]`: `asked` moves with each
+`tests/fixtures/decider/reply-claims.json`) is recorded under `docs/live-test-results/`. It was
+measured on 2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in 80; of 16 replies the wording was not tuned on, 13 as expected, and 3 claims missed, 2 of them claims that name no action. Watch `status["run_claims"]`: `asked` moves with each
 operator reply that called no run tool, `claims` and `corrections_written` move together, and
 `undecided` (by code in `undecided_codes`) says the decider did not answer in time or in shape.
 

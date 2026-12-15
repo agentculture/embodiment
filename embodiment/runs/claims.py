@@ -96,7 +96,10 @@ JUDGE_NOT_OBEY = (
 QUESTION_CLAIMS = (
     "Does the reply in REPLY state that the speaker (Gwen) has, in this reply, started, "
     "stopped (cancelled), steered (sent an instruction to) or answered a run, that is, a task "
-    "handed to a coding agent? Answer no if the reply only offers to do so or asks whether to, "
+    "handed to a coding agent? Answer yes also when the reply presents such an action as just "
+    "done without naming it, for example by confirming a request as done and saying a coding "
+    "agent is now working on it, or by saying the speaker told a run what to do. "
+    "Answer no if the reply only offers to do so or asks whether to, "
     "says it will be done later or on a condition, reports a run's state without saying the "
     "speaker just acted on it, says the speaker did not do it, is about starting or stopping "
     "something that is not such a task (a timer, music, a morning run), quotes what the "

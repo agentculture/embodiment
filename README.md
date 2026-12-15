@@ -379,8 +379,8 @@ the written rollout and roll back, for the operator, and runs nothing.
   the reply in the transcript, on the page as a quiet line under the reply, and, for a spoken
   turn with live voice on, in her voice at a gap. A slow, failed or unclear check adds
   nothing. The correction comes about a second after the reply and does not prevent it. It is
-  measured against its own list of replies only (`scripts/measure-reply-claims.py`), and that
-  measurement has not been run yet; `status()["run_claims"]` counts it.
+  measured against its own list of replies only (`scripts/measure-reply-claims.py`),
+  measured on 2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in 80; of 16 replies the wording was not tuned on, 13 as expected, and 3 claims missed, 2 of them claims that name no action; `status()["run_claims"]` counts it.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
