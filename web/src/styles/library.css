@@ -231,7 +231,12 @@
 }
 .conv-events:hover, .conv-events:focus-visible { border-color: var(--ink); color: var(--ink); }
 .conv-events:disabled, .conv-new-events:disabled { opacity: 0.55; }
-.conv-new-events { inline-size: 100%; justify-content: center; min-block-size: 44px; margin-block-end: 0.5rem; }
+/* the quieter control: no border, no fill, the muted ink the page uses for secondary text */
+.conv-new-events {
+  justify-content: flex-start; min-block-size: 44px; margin-block-end: 0.25rem;
+  border-color: transparent; background: transparent; color: var(--quiet); font-weight: 600;
+}
+.conv-new-events:hover:not(:disabled), .conv-new-events:focus-visible { border-color: transparent; background: var(--well); color: var(--ink); }
 
 /* ---------- library and sources (right) ---------- */
 
