@@ -205,10 +205,13 @@ describe("a page opened with a subscription", () => {
     let release: (r: Response) => void = () => {};
     const r = rig({
       existing: sub(),
-      server: () => new Promise<Response>((resolve) => (release = resolve)),
+      server: (url) =>
+        url.endsWith("/key")
+          ? new Response(JSON.stringify({ ok: true, public_key: KEY }), { status: 200 })
+          : new Promise<Response>((resolve) => (release = resolve)),
     });
     show(r);
-    await waitFor(() => expect(r.fetchFn).toHaveBeenCalled());
+    await waitFor(() => expect(r.fetchFn).toHaveBeenCalledWith("/api/push/subscribe", expect.anything()));
     expect(sw()).toHaveAttribute("aria-checked", "false");
     release(new Response(JSON.stringify({ ok: true, id: "i" }), { status: 200 }));
     await waitFor(() => expect(sw()).toHaveAttribute("aria-checked", "true"));

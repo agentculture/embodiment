@@ -71,7 +71,10 @@ export function useArrivals({ events, connected, secret = "", clientOptions }: U
   const reading = useRef(false);
   const again = useRef(false);
   const marking = useRef<Set<string>>(new Set());
-  const processed = useRef(-1);
+  // The envelopes already handled. Not a highest sequence number: the daemon's sequence begins
+  // again at 1 when the daemon restarts, so a number kept across a reconnect would hide every
+  // live arrival until the new sequence passed the old one.
+  const processed = useRef(new WeakSet<EventEnvelope<"arrival">>());
 
   const read = useCallback(async () => {
     if (reading.current) {
@@ -108,9 +111,9 @@ export function useArrivals({ events, connected, secret = "", clientOptions }: U
 
   // A live arrival, or another device's "seen".
   useEffect(() => {
-    const fresh = events.filter((e) => e.seq > processed.current);
+    const fresh = events.filter((e) => !processed.current.has(e));
     if (fresh.length === 0) return;
-    processed.current = Math.max(...fresh.map((e) => e.seq));
+    fresh.forEach((e) => processed.current.add(e));
     const known = new Set(held.current.map((a) => a.id));
     const seen = fresh.map((e) => e.data as ArrivalData).filter((d) => d.seen === true);
     const seenElsewhere = new Set(seen.filter((d) => known.has(d.id)).map((d) => d.id));

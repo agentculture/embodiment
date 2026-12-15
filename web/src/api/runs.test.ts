@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   answerRun, fetchRuns, isFinished, parseRun, refusalLine, runState, runWord, sortRuns, steerRun, stopRun, waitingCount,
+  REFUSAL_CODES, UNKNOWN_REFUSAL_LINE,
   type Run,
 } from "./runs";
 
@@ -96,5 +97,27 @@ describe("the controls' requests", () => {
   it("has one short line for each declared refusal and a fallback", () => {
     expect(refusalLine("run-refused-finished")).toBe("That run has finished.");
     expect(refusalLine("anything-else")).toBe("It did not go through.");
+  });
+});
+
+describe("a line for every code the daemon's run routes answer with", () => {
+  // From embodiment/runs/control.py, lane.py and http/run_routes.py: what the run routes send.
+  const DAEMON_CODES = [
+    "run-refused-finished", "run-refused-no-token", "run-refused-bad-message", "run-refused-bad-answer",
+    "run-refused-no-question", "run-refused-which-run", "run-sent-unconfirmed", "run-refused-fault",
+    "run-refused-read-timeout", "run-refused-timeout", "run-refused-core-unavailable",
+    "run-refused-unconfirmed", "run-refused-by-core", "run-refused-book", "run-refused-no-run",
+    "runs-not-configured", "runs-bad-shape",
+  ];
+  it.each(DAEMON_CODES)("%s has a line of its own", (code) => {
+    expect(refusalLine(code)).not.toBe(UNKNOWN_REFUSAL_LINE);
+  });
+  it("says nothing was sent when a read timed out before the send", () => {
+    expect(refusalLine("run-refused-read-timeout")).toMatch(/nothing was sent/i);
+  });
+  it("lists no code the daemon does not send", () => {
+    for (const code of REFUSAL_CODES) {
+      if (code !== "network-error") expect(DAEMON_CODES).toContain(code);
+    }
   });
 });

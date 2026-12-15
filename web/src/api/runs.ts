@@ -260,11 +260,23 @@ const REFUSAL_LINES: Record<string, string> = {
   "run-refused-timeout": "The control plane did not answer in time.",
   "run-sent-unconfirmed": "Sent, but not confirmed in time.",
   "run-refused-core-unavailable": "The control plane is not reachable.",
+  "run-refused-read-timeout": "The control plane did not answer in time; nothing was sent.",
+  "run-refused-which-run": "It is not clear which run that is.",
+  "run-refused-unconfirmed": "Sent, but not confirmed in time.",
+  "run-refused-fault": "It failed here, not at the control plane.",
+  "run-refused-book": "The run could not be recorded here.",
+  "runs-bad-shape": "The control plane's answer could not be read.",
   "network-error": "The daemon is not reachable.",
   [RUNS_NOT_CONFIGURED]: "Runs are not set up here.",
 };
 
+/** Every code that has a line of its own. */
+export const REFUSAL_CODES: readonly string[] = Object.keys(REFUSAL_LINES);
+
+/** The line for a code that has none. */
+export const UNKNOWN_REFUSAL_LINE = "It did not go through.";
+
 /** One short line for a refusal or failure (the code is kept for the log, not the line). */
 export function refusalLine(code: string): string {
-  return REFUSAL_LINES[code] ?? "It did not go through.";
+  return REFUSAL_LINES[code] ?? UNKNOWN_REFUSAL_LINE;
 }

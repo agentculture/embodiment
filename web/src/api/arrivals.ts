@@ -186,6 +186,12 @@ export function mergeArrivals(prev: readonly Arrival[], incoming: readonly Arriv
   return all.length > ARRIVALS_KEPT ? all.slice(-ARRIVALS_KEPT) : all;
 }
 
+/** The id of the newest arrival, "" for none: a key that changes with every new arrival, also
+ *  once the list holds ARRIVALS_KEPT and its length no longer does. */
+export function newestArrivalId(list: readonly Arrival[]): string {
+  return list.length > 0 ? list[list.length - 1].id : "";
+}
+
 /** The same list with those ids marked seen; the same array when nothing changed. */
 export function withSeen(list: readonly Arrival[], ids: ReadonlySet<string>): Arrival[] {
   if (!list.some((a) => ids.has(a.id) && !a.seen)) return list as Arrival[];

@@ -40,6 +40,31 @@ describe("useRuns", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(RUNS_POLL_MS * 2); });
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
+  it("asks again on a new connection after runs were not configured, and not every poll", async () => {
+    let configured = false;
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      configured
+        ? new Response(JSON.stringify({ ok: true, core: "ok", runs: [row()] }), { status: 200 })
+        : new Response(JSON.stringify({ ok: false, code: "runs-not-configured" }), { status: 503 }),
+    );
+    const { result, rerender } = renderHook((p: { connected: boolean }) => useRuns({ connected: p.connected, clientOptions: { fetchFn } }), {
+      initialProps: { connected: true },
+    });
+    await waitFor(() => expect(result.current.status).toBe("off"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(RUNS_POLL_MS * 2); });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    configured = true; // the daemon restarted with the lane on
+    rerender({ connected: false });
+    rerender({ connected: true });
+    await waitFor(() => expect(result.current.status).toBe("ok"));
+  });
+  it("reads again when a string key changes", async () => {
+    const fetchFn = vi.fn<typeof fetch>(answer({ ok: true, core: "ok", runs: [] }));
+    const { rerender } = renderHook((p: { key: string }) => useRuns({ connected: true, refreshKey: p.key, clientOptions: { fetchFn } }), { initialProps: { key: "a1" } });
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    rerender({ key: "a2" });
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
+  });
   it("keeps what the operator did, per run", async () => {
     const fetchFn = vi.fn<typeof fetch>(answer({ ok: true, core: "ok", runs: [] }));
     const { result } = renderHook(() => useRuns({ connected: true, clientOptions: { fetchFn } }));

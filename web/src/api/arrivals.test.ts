@@ -7,6 +7,7 @@ import {
   arrivalTitle,
   arrivalsFor,
   fetchArrivals,
+  newestArrivalId,
   markArrivalsSeen,
   mergeArrivals,
   parseArrival,
@@ -155,5 +156,18 @@ describe("the legend", () => {
     expect(arrivalTime(100, 130)).toBe("now");
     expect(arrivalTime(100, 280)).toBe("3 min");
     expect(arrivalTime(100, 100 + 7200)).toMatch(/^\d\d:\d\d$/);
+  });
+});
+
+describe("newestArrivalId", () => {
+  it("is empty for no arrivals and names the newest one", () => {
+    expect(newestArrivalId([])).toBe("");
+    expect(newestArrivalId([arrival({ id: "a1", receivedAt: 1 }), arrival({ id: "a2", receivedAt: 2 })])).toBe("a2");
+  });
+  it("changes with a new arrival when the list is already full, where its length does not", () => {
+    const full = Array.from({ length: ARRIVALS_KEPT }, (_, i) => arrival({ id: `a${i}`, receivedAt: i }));
+    const next = mergeArrivals(full, [arrival({ id: "new", receivedAt: ARRIVALS_KEPT + 1 })]);
+    expect(next).toHaveLength(full.length);
+    expect(newestArrivalId(next)).not.toBe(newestArrivalId(full));
   });
 });
