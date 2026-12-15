@@ -1,0 +1,173 @@
+# Rolling D5 out, and rolling it back
+
+This is the written procedure for moving the live Gwen unit from the previous release
+(0.26.0) to the D5 release (0.27.0), and back. It is for the operator. The document runs
+nothing: every step is taken by hand, on the live machine, by the person who owns it, and
+nothing here is a script to paste. It names no machine and holds no secret: the example
+node name used where one is needed is `thor`.
+
+**What has been run, and what has not.** The D5 parts were exercised on a development
+machine's test instance (`docs/live-test-results/2026-12-13-*.md`), not on the live unit.
+The rollout and the roll back below have not been run on the live unit (NOT VERIFIED). The
+plan asks for each to be run once on the live machine and recorded; until that record
+exists, treat every step as unproven and watch the checks.
+
+## What D5 adds, in one paragraph
+
+A runs lane (Gwen starts, steers, stops and answers runs on the culture-agents core, each
+call gated by the gateway's decision model), the event inlet and the arrivals store (what
+runs and relays report back), turns the daemon starts for an arrival, an arrival in the
+audio, web push to a phone, the context's points for a strip (`GET /api/context/points`),
+and the page's arrivals, Runs view and Push switch. **The still strip itself, the picture on
+top of the chat that draws the points, is not built yet** (it waits for a release of
+another repository); only the route that serves its points is.
+
+## The settings, and what each one does by default
+
+Nothing below is read from a file. The names are set in the environment of the daemon's
+process (`embodiment start` passes the environment on). A name that is unset takes the
+default in the second column. **Not every lane is off by default**: the third column says
+which are on.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS`, `EMBODIMENT_RUNS_REPOS` | unset: the runs lane is off | The three turn the lane on and are set together or not at all (a partial or malformed set leaves it off with `runs-config-incomplete` or `runs-config-invalid`). Off: no run tool is offered on any turn, nothing is sent to the core, `/api/runs` answers `runs-not-configured`. |
+| `EMBODIMENT_RUNS_SOCKET` | unset: the control client finds the core's socket as the `agents` command does | The core's control socket. |
+| `EMBODIMENT_RUNS_DECIDER_DOMAIN` | `general` | The domain of the gateway's `decider` role that gates every run tool call. The gate is on whenever the lane is; with no decider on the gateway, or not this domain, run control is off (`run-refused-no-decider`). There is no ungated mode. |
+| The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` works from this machine's loopback as soon as the daemon has made the file `inlet-credential` (mode 0600) in its state directory. The route is therefore **reachable by default**; it opens only for a caller who holds that file's contents. Nothing relays to it until someone configures a relay (in culture-rules, not here). |
+| `EMBODIMENT_PROACTIVE_TURNS` | **on** (anything but `off`) | A normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). `off` stops those turns; arrivals are still stored and still enter the operator's next turn. |
+| `EMBODIMENT_SPEECH_LEVEL` | `normal` (normal and urgent arrivals are heard) | `urgent` narrows it to urgent only; a value that is neither is read as `urgent`. Quiet is never heard. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
+| `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no push | Web push needs a public hostname (a service worker needs a secure origin) and the arrivals store. Unset, `status()["push"]` reads `{"enabled": false, "reason": "off"}`. |
+
+The first of the two on-by-default rows is the one to decide before you start: with the
+runs lane and the inlet unused there are no arrivals, so proactive turns and arrival audio
+have nothing to act on; they are armed from the first start. If you want them off until you
+have watched the counters, set `EMBODIMENT_PROACTIVE_TURNS=off` and
+`EMBODIMENT_SPEECH_LEVEL=urgent` before the first start of 0.27.0 and remove them one at a
+time later.
+
+## The state files
+
+All are in the daemon's state directory (`embodiment status` prints it as `state dir`), mode
+0600, written atomically. Each carries a format version.
+
+| File | Format version | What | Written by |
+| --- | --- | --- | --- |
+| `runs.json` | 1 | The run book: a run's id, idempotency key, token, cursor, conversation and state. | the runs lane |
+| `arrivals.json` | 2 | The arrivals store. Version 2 keys a relayed event as `relay:<id>`, apart from a run's own arrival. A version 1 file is migrated when read. | the runs lane, the inlet |
+| `push-vapid.json` | 1 | The push signing key. | push |
+| `push-subscriptions.json` | 1 | The subscribed browsers' endpoints and keys. | push |
+| `inlet-credential` | none (one line) | The inlet's credential. | the guard, at the first start |
+
+A file of a format its reader does not know is never read and never overwritten: it is moved
+aside as `<name>.unreadable` and a fresh file is made when something next needs one.
+
+**What an older release does with them.** The 0.26.0 daemon does not open the run book, the
+arrivals store or the push files at all (the stores exist in its package and nothing binds
+them), so rolling back to it leaves all of them untouched on disk and unread. If anything
+older opens `arrivals.json` with the 0.26.0 store module, that module reads only format 1
+and sets a format 2 file aside as `arrivals.json.unreadable`. Either way **nothing is lost
+by rolling back**, but the older release starts with an **empty arrivals list**; the
+arrivals reappear only if you install 0.27.0 again and move `arrivals.json.unreadable`
+back to `arrivals.json` while the daemon is stopped. The run book is the same format in both
+and is never read by the older release; no run is touched in the core by rolling back, and
+the core keeps running every run it has.
+
+## The order to turn things on
+
+Take one step per start, and check the key in `embodiment status --json` (the daemon's
+snapshot, `GET /api/status`, holds the same keys) before the next. Stop at the first check
+that does not read as stated and roll back.
+
+1. **Install 0.27.0 with no D5 setting.** The release is built with the web app (the wheel
+   carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
+   `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]` and
+   `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
+   is true with `waiting` 0; `status["push"]["enabled"]` is false; no new code in
+   `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
+   and the Runs view load (what the Runs view shows with the lane off was not checked for
+   this document).
+2. **The inlet, with one test event from this machine.** Send one event as a relay would
+   (a JSON `POST` with a `Content-Length` and the header `Authorization: Bearer` followed by
+   the contents of `inlet-credential`). Check: the answer's `outcome` is `accepted`;
+   `status["inlet"]["accepted"]` is 1; `status["arrivals"]["kept"]` is 1; the arrival shows
+   in the chat with the unread mark. Send the same `id` again: `duplicate` is 1.
+3. **Proactive turns and the speech level.** With the default settings a normal or urgent
+   event starts one turn: `status["proactive"]["started"]` moves and the reply carries
+   `started_by: "arrival"` (or `silent` moves). Then, with live voice on, one urgent event
+   speaks once: `status["arrival_audio"]["tones"]` and `["words"]` move. Hearing it on the
+   real speaker is the check; no counter is a substitute.
+4. **The runs lane.** Set the three `EMBODIMENT_RUNS_*` names (and, if the gateway's decider
+   domain is not `general`, the domain), then start. Check: `status["runs"]["enabled"]`
+   true, `lane` `running`, `core` `up`, `gate["decider"]` `served` after the first decision
+   (`not-served` or `not-configured` means the decider is missing and run control is
+   off). Ask for one small run and stop it; check `status["runs"]["submits"]`, the run's
+   state in `status["runs"]["runs"]`, and `agents runs list` on the core's machine.
+5. **Push.** Set the public hostname, start, subscribe from the phone with the page's Push
+   switch (on an iPhone only from the page added to the home screen). Check
+   `status["push"]["enabled"]` true and `subscriptions` 1, send one normal event, and look at
+   the phone: `sent` moving is not the check, the notification is. A push to a phone has been
+   probed once with a throwaway page and not yet with this daemon (NOT VERIFIED).
+
+The strip: `status["context_strip"]` counts the points route's reads and failures; with no
+embedding backend it reads `enabled: false` and the route answers `unavailable`. The picture
+is not built.
+
+## What each status key counts
+
+All counters are kept in memory and start at zero at each start unless stated. A counter that
+never moves is not evidence that a lane works; a counter that moves is.
+
+- `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`, and the cap.
+- `arrivals`: the store's `kept`, `unseen`, the drops since the file began (kept in the file),
+  `save_failures` and `unreadable`.
+- `proactive`: `started`, `replied`, `silent`, `empty`, `superseded`, `failed`, `skipped_off`,
+  `capped`, `given_up`, `waiting`.
+- `arrival_audio`: `tones`, `words` (by outcome), `waiting`, `faults`.
+- `push`: `sent`, `failed`, `removed`, `skipped`, `queued`, `dropped_full`, `worker_failures`.
+- `runs`: the run book's count per state (`planned`, `active`, `succeeded`, `failed`,
+  `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code and the
+  gate's counts.
+- `context_strip`: `reads`, `refreshes`, `embed_failures` and `failures` by code.
+
+Every refusal and failure has a declared code; `embodiment explain` lists the codes D5 adds.
+
+## Rolling back
+
+Roll back at the first check that fails, or whenever the operator decides.
+
+1. **Stop the daemon** the way the unit is stopped (`embodiment stop` for a daemon started
+   by it). Do not delete any state file.
+2. **Install the previous release (0.26.0)** the way the unit was installed. There is no
+   switch back inside 0.27.0: the roll back is the install.
+3. **Start it** and check: `embodiment status` reads `running`; `status["turns"]` and the
+   chat work; the ledger holds no new unexpected code. The D5 keys (`runs`, `inlet`,
+   `arrivals`, `proactive`, `arrival_audio`, `push`, `context_strip`) are absent: that is
+   correct for 0.26.0.
+4. **On the core's machine, check that every run is where it was**: `agents runs list` lists
+   the runs Gwen started and none is cancelled by the roll back. A run that was waiting on a
+   question still waits; answer or cancel it with `agents runs` as its owner, by hand.
+5. **Leave the state files.** The run book keeps the tokens of the runs Gwen started, so
+   keep it (mode 0600): installing 0.27.0 again picks the runs up by their cursors. If
+   `arrivals.json` was set aside, see "What an older release does with them".
+
+The page of the old release does not know the Push switch: a phone that subscribed still
+holds its subscription until the old service worker is replaced or the browser's site data is
+cleared; no push is sent while 0.26.0 runs.
+
+## What an operator must never do
+
+- Never run a step of this document on a machine other than the one it was written for
+  without reading it again, and never start or stop the daemon while the operator is in a
+  turn with it.
+- Never edit, truncate or delete `runs.json`, `arrivals.json` or the push files by hand. A
+  hand edit of the run book can orphan a run (and its token) that the core still holds.
+- Never put the contents of `inlet-credential`, a run token, the install secret or the
+  gateway key in a ticket, a chat, a log or a document, and never write them to a command line
+  that a shell history keeps.
+- Never set the public hostname without Access in front of the page, or send the inlet's
+  credential to another machine: the inlet is for this machine's loopback.
+- Never turn the runs lane on by setting only some of its three names, and never point
+  `EMBODIMENT_RUNS_SOCKET` at a core that is not the operator's own.
+- Never restart, stop or reconfigure the culture-agents core to roll Gwen back: the core's
+  runs do not depend on her daemon.

@@ -3447,6 +3447,13 @@ class DaemonApp:
             return runs_lane_module.off_status(self._runs_config or RunsConfig())
         return lane.status()
 
+    def _arrivals_status(self) -> dict[str, Any]:
+        """``status()["arrivals"]``: the store's kept, unseen and drop counts, or why none."""
+        store = (
+            self._arrivals if self._arrivals is not None else getattr(self._runs, "arrivals", None)
+        )
+        return {"enabled": False} if store is None else {"enabled": True, **store.status()}
+
     # -- a turn the daemon starts for an arrival (D5 t17; arrival_turns.py) -----------
 
     def _publish_and_kick(self, kind: str, data: dict[str, Any]) -> None:
@@ -9859,6 +9866,8 @@ class DaemonApp:
             "proactive": self._arrival_turns.status(),
             "arrival_audio": self._arrival_voice.status(),
             "inlet": self._inlet.status(),
+            "arrivals": self._arrivals_status(),
+            "context_strip": self._context_strip.status(),
             "push": self._push.status() if self._push else push_relay_module.off_status("off"),
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),

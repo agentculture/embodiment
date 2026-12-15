@@ -304,7 +304,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   turn), and `agents runs cancel <run id> --without-token` stops one whose token is not
   at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
   routes (`/api/runs`, `/api/runs/{id}/events|steer|stop|answer`, `/api/arrivals`) are behind
-  the dashboard's guard. Not built yet: the page's runs view.
+  the dashboard's guard. The page's Runs view reads and controls them; the still strip that
+  draws the context's points is not built yet.
 - **Push to a phone.** With a public hostname set, an arrival of level normal or urgent
   sends one web push to each subscribed browser: the level word and the count of unseen
   arrivals, never any content; a quiet one sends none. The page subscribes through the
@@ -355,6 +356,103 @@ Both are in 0.26.0 (D5), and both are narrow.
   still stored and still enter the operator's next turn). Nothing here speaks through
   the speaker yet: the reply is text, like a typed one.
 
+## D5, released in 0.27.0: runs, arrivals, push and the strip's points
+
+Built in 0.27.0 (D5 of culture-agents issue 2; tracking issue 130 here); `docs/rollout-d5.md` is
+the written rollout and roll back, for the operator, and runs nothing.
+
+- **Runs.** Off unless `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS` and
+  `EMBODIMENT_RUNS_REPOS` are all set. The tools `start_run`, `stop_run`, `steer_run` and
+  `answer_run` are offered only on the operator's own spoken, typed and page-recorded turns,
+  and each call is decided by the gateway's `decider` role, never by word rules; it fails
+  closed. The run routes, a run's History and the page's Runs view with its controls.
+- **Arrivals.** What runs and relays report back: the event inlet (`POST /api/inlet/event`,
+  its own credential), `arrivals.json` (format 2), arrivals in the chat with the unread mark
+  and the catch-up on connect, a turn the daemon starts for an arrival (on by default;
+  `EMBODIMENT_PROACTIVE_TURNS=off` stops it), and an arrival in the audio (a tone, then her
+  words at a gap, only while live voice is on; `EMBODIMENT_SPEECH_LEVEL`, `normal` by default).
+- **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
+  switch; the payload is a level and a count, never content.
+- **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
+  context, no text. **The still strip itself, the picture on top of the chat, is not built
+  yet** (it waits for a release of another repository).
+- **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
+  `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
+  code (`embodiment explain` lists them).
+- **Left alone.** `mesh_client.py`, the ears thread, barge-in and the loop call in `turn.py`
+  are not changed, and a test pins their source. A turn another agent starts on the mesh is
+  offered no run tool.
+
+**What was run, and on what.** On a development machine's test instance, not the always-on
+unit: typed turns against a real gateway model and a private culture-agents core (runs started,
+stopped and answered; an answer sent 46 minutes after a run's question was accepted by the core
+and the run did not continue, a defect on the core's side that its own project was
+investigating, so a long-waiting question cannot yet be answered), relayed events through the
+inlet, the decision model's gate measured over 121 sentences (117 as expected, no wrong act in
+the last run; the questions were tuned on the same sentences, so that says how well it fits the
+list, not how it does on new ones), and one web push to an iPhone from a throwaway page
+(`docs/live-test-results/2026-12-13-*.md`).
+The gateway there has no local speech or embedding backend.
+
+**NOT VERIFIED:** an arrival heard through a real speaker and microphone; the strip's points
+against a real embedding backend; the page's Push switch on a phone after the probe (the probe
+used a throwaway page, not this daemon); a real `arrivals.json` from the live unit through the
+format 2 migration; the rollout and the roll back on the live unit; the rig (every D5 run above
+was a typed turn or a request, not the room).
+
+## The codes D5 adds
+
+Every refusal and failure D5 adds has a declared code: a named constant in its module, never
+a string typed at the call that records it (a test pins both). A code is a refusal (a reply
+or an HTTP answer says it), a degradation (the ledger and `status()["degradations"]`
+count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"]`,
+`["arrivals"]`, `["proactive"]`, `["arrival_audio"]`, `["push"]` and `["context_strip"]`.
+
+- **Runs lane, refusals a tool call or a route answers**, by the fixed sentence each class
+  gets. Not the operator's own turn, or no words in it: `run-refused-not-operator-turn`,
+  `run-refused-not-asked`. Not confirmed by the decision model: `run-refused-not-confirmed`,
+  `run-refused-no-decider`. Not clear which run or question, or none to act on:
+  `run-refused-unknown-run`, `run-refused-which-run`, `run-refused-no-question`,
+  `run-refused-no-run`, `run-refused-finished`. The request did not fit:
+  `run-refused-bad-task`, `run-refused-not-allowed`, `run-refused-bad-message`,
+  `run-refused-bad-answer`. The control plane did not answer: `run-refused-core-unavailable`,
+  `run-refused-timeout` (a submit that may still start), `run-refused-read-timeout` (a read
+  before anything was sent). Sent but not confirmed: `run-refused-unconfirmed` (a submit),
+  `run-sent-unconfirmed` (a steer, stop or answer). Refused by the control plane:
+  `run-refused-by-core`. The run book could not be saved or lacks the run's token:
+  `run-refused-book`, `run-refused-no-token`. Failed on Gwen's side: `run-refused-fault`.
+  The routes add `runs-not-configured` and `runs-bad-shape`.
+- **Run book refusals.** `run-refused-save-failed`, `run-refused-unknown`,
+  `run-refused-bad-state`, `run-refused-bad-value`, `run-refused-duplicate-key`.
+- **Gate.** `runs-gate-not-asked` and `runs-gate-not-matching` (the decision model's two
+  questions), and `runs-gate-decider-*` where the decider is unavailable, slow or answers in
+  another shape. The decider's own codes: `decider-not-served`, `decider-domain-unknown`,
+  `decider-not-configured`, `decider-unavailable`, `decider-timeout`, `decider-bad-answer`,
+  `decider-refused`.
+- **Runs lane degradations (ledger).** `runs-config-incomplete`, `runs-config-invalid`,
+  `runs-submit-unavailable`, `runs-submit-unconfirmed`, `runs-submit-refused`,
+  `runs-submit-timeout`, `runs-book-failed`, `runs-guarded`, `runs-cancel-failed`,
+  `runs-lane-core-unavailable`, `runs-resend-refused`, `runs-lane-fault`, `runs-call-fault`,
+  `runs-tool-refused`, `runs-event-gap`, `runs-arrival-not-stored`, `runs-run-gone`,
+  `runs-run-unreadable`.
+- **Run result words.** `run-started`, `run-steer-sent`, `run-answer-sent`,
+  `run-cancel-sent`, `run-cancel-pending`, `run-already-answered`.
+- **Inlet.** `inlet-bad-event`, `inlet-reserved-source`, `inlet-store-failed`,
+  `inlet-store-unavailable` (refusals, above) and `inlet-conversation-failed` (a degradation:
+  the arrival is stored, its new conversation could not be opened).
+- **Proactive turns and arrival audio.** `app-arrival-turn-failed`,
+  `app-arrival-turn-no-session`, `app-arrival-turn-fault`, `app-arrival-tone-failed` (the tone
+  could not be played) and `app-arrival-audio-fault`.
+- **Push.** Routes: `push-not-configured`, `push-no-key`, `push-bad-body`, `push-save-failed`,
+  and the subscription refusals `push-refused-bad-endpoint`, `push-refused-bad-keys`,
+  `push-refused-too-many`, `push-refused-save-failed`. Sending: `push-send-failed`,
+  `push-queue-full`, `push-worker-failed`. A send that did not happen, counted under
+  `status()["push"]["skipped"]`: `push-skipped-quiet`, `push-skipped-bad-level`,
+  `push-skipped-bad-count`, `push-skipped-bad-subject`, `push-skipped-no-key`,
+  `push-skipped-no-subscription`.
+- **The strip's points.** `context-strip-embed-failed`, `context-strip-no-embedder`,
+  `context-strip-refresh-failed`, each counted by code in `status()["context_strip"]`.
+
 ## Software presence, not a robot body
 
 "Embodiment" is an overloaded word in this mesh. This package is
@@ -381,11 +479,16 @@ absence, never an implication:
   items only, re-read every 30 s; a mark is Gwen's pending one until the library's
   line agrees, re-sent each check for up to an hour, then counted unconfirmed
   (`status.todos`). `ask_culture` posts one question to a listed mesh channel; the
-  answer arrives later. No shell, no files, no Qwen Code, nothing that writes to the
+  answer arrives later. `stay_silent` lets a turn end in chosen silence; `start_run`,
+  `stop_run`, `steer_run` and `answer_run` (only with the runs lane configured, only on the
+  operator's own turns, each decided by the gateway's decision model) dispatch runs on the
+  culture-agents core. No shell, no files, no Qwen Code, nothing that writes to the
   library.
 - **An English voice** — lobes `tts` is Hebrew-only; English is text-only.
 - **Vision** — the session is audio-only.
-- **A face** — the waveform is a compact strip beside the chat.
+- **A face** — the waveform is a compact strip beside the chat. **The still strip** (the
+  context's points drawn on top of the chat) is not built yet; only the route that serves its
+  points is.
 - **Live realtime voice and speech-to-speech** — the phone is control, text and
   uploaded or recorded clips; the Live button uses the rig's room microphone,
   not the phone's; the `BrowserEar` client and the inbound `/v1/realtime` endpoint
@@ -777,6 +880,18 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 `waiting` (arrivals that may start a turn now), `cap` (`turns` 6, `window_s` 600,
 `in_window`), `max_age_s` (an arrival older than 12 hours starts no turn) and
 `urgent_repeats` (3).
+
+`inlet` counts what became of each relayed event: `accepted`, `duplicate`, `refused`, `stale`,
+`capped` and `run_known`, with the cap and its use. `arrivals` is the store: `enabled`, `kept`,
+`unseen`, the drops and prunings since its file began, `save_failures` and `unreadable`.
+`arrival_audio` is an arrival in the audio: the level cap in effect and whether its setting was
+valid, `tones` and `words` by outcome, `waiting` and `faults`. `push` is web push: `enabled` (or
+`reason` when off), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
+queue's drops. `context_strip` is the strip's points route: `enabled` (an embedder is bound),
+the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.
+All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
+zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
+explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.
 
 ## Usage
 

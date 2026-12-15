@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-15
+
+### Added
+
+- D5, the rest (culture-agents issue 2, gate D5; tracking issue 130 here): Gwen starts, steers, stops and answers runs on the culture-agents core. The runs lane (`embodiment/runs/`, the control client cited from culture-agents) is off unless `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS` and `EMBODIMENT_RUNS_REPOS` are all set; the tools `start_run`, `stop_run`, `steer_run` and `answer_run` are offered on the operator's own spoken, typed and page-recorded turns only (never on a turn another agent starts on the mesh), and each call is decided by the gateway's `decider` role (`embodiment/decider.py`, `embodiment/runs/gate.py`), never by word rules, failing closed. Run routes, a run's History (`GET /api/runs/{id}/events`) and the arrivals read are behind the page's guard.
+- The event inlet is wired to the arrivals store (`arrivals.json` format 2: a relayed event is kept as `relay:<id>`, a format 1 file is migrated when read) and to the turns the daemon starts: a normal or urgent arrival with no turn running starts one completion with no operator words, `stay_silent` the only tool, at most 6 per 10 minutes, on unless `EMBODIMENT_PROACTIVE_TURNS=off`.
+- An arrival in the audio (`embodiment/daemon/arrival_voice.py`): a tone, then her words at a gap, only while live voice is on; `EMBODIMENT_SPEECH_LEVEL` is `normal` (default) or `urgent`.
+- Web push (`embodiment/push/`, `daemon/push_relay.py`, `http/push_routes.py`, the manifest and service worker; new dependencies `pywebpush` and `cryptography`, approved by the owner on 2026-12-12): with `EMBODIMENT_PUBLIC_HOSTNAME` set, one content-free push (a level and a count) per subscribed browser for each normal or urgent arrival.
+- The context's points for the strip (`GET /api/context/points`, `daemon/context_strip.py`): vectors and counts, no text, chunked off every turn's thread. The still strip that draws them is not built yet.
+- The page: arrivals in the chat with the unread mark and the catch-up on connect, the Runs view with its controls and history, the Push switch.
+- `status()` gains `arrivals` (the store's kept, unseen and drop counts) and `context_strip` (reads, refreshes, embed failures and failures by code) beside the D5 blocks already there (`runs`, `inlet`, `proactive`, `arrival_audio`, `push`). Every refusal and failure code D5 adds is a named constant and is listed in `embodiment explain`.
+- `docs/rollout-d5.md`: the written rollout and roll back for the live unit (the settings and their defaults, the state files and their format versions, the order to turn things on, what to check, how to roll back to the previous release, what an operator must never do). It is the operator's, it runs nothing, and neither step has been run on the live unit yet (NOT VERIFIED). `tests/test_d5_release.py` pins the counters, the declared codes, the format versions, the document, and the source of the ears thread, barge-in, the loop call in `turn.py` and `mesh_client.py`, none of which D5 changed.
+
+### Changed
+
+- The README, the explain root, `CLAUDE.md` and the pinned tool list say what D5 ships. NOT VERIFIED: an arrival through a real speaker and microphone, the points against a real embedding backend, the Push switch on a phone after the probe (the probe used a throwaway page), a real `arrivals.json` from the live unit through the format 2 migration, and the rig. D5 was run on a development machine's test instance (typed turns and requests, a gateway with no local speech or embedding backend), not on the live unit.
+- Rolling back to the previous release loses nothing: the older store module sets a format 2 `arrivals.json` aside as `arrivals.json.unreadable`, so the older release starts with an empty arrivals list, and the run book is not read by it; no run is touched in the core.
+
 ## [0.26.0] - 2026-12-13
 
 The first part of D5 (culture-agents issue 2, gate D5; tracking issue 130 here): parts that later

@@ -110,6 +110,9 @@ class ContextStrip:
         self._min_interval = max(0.0, float(min_interval_s))
         self._max_points = max(1, int(max_points))
         self._embed_failures = 0
+        self._reads = 0
+        self._refreshes = 0
+        self._failures: dict[str, int] = {}
         self._chunker = chunker or (ContextChunker(self._counted(embed)) if embed else None)
         self._key = os.urandom(16)
         self._lock = threading.Lock()
@@ -121,10 +124,11 @@ class ContextStrip:
 
     def read(self) -> dict[str, Any]:
         """The strip's points for the context as it is now. Never raises, never waits."""
+        self._reads += 1
         try:
             segments = [s for s in self._source() if isinstance(s, str)]
         except Exception as exc:  # noqa: BLE001  # the source is a seam
-            self._record(STRIP_REFRESH_FAILED, f"context: {type(exc).__name__}")
+            self._fail(STRIP_REFRESH_FAILED, f"context: {type(exc).__name__}")
             segments = []
         text = "\n".join(segments).strip()
         version = self._version(text)
@@ -133,7 +137,7 @@ class ContextStrip:
             self._store(snap)
             return _payload(snap, version, True, self._max_points)
         if self._chunker is None:
-            self._record(STRIP_NO_EMBEDDER, "no embedder is configured for the strip")
+            self._fail(STRIP_NO_EMBEDDER, "no embedder is configured for the strip")
             snap = _Snapshot(version, STATE_UNAVAILABLE, failure=STRIP_NO_EMBEDDER)
             return _payload(snap, version, True, self._max_points)
         launch = False
@@ -172,7 +176,7 @@ class ContextStrip:
         try:
             result = self._chunker.chunk(text) if self._chunker else None
         except Exception as exc:  # noqa: BLE001  # a worker thread must not die
-            self._record(STRIP_REFRESH_FAILED, f"chunk: {type(exc).__name__}")
+            self._fail(STRIP_REFRESH_FAILED, f"chunk: {type(exc).__name__}")
             result = None
         if result is None:
             snap = _Snapshot(version, STATE_UNAVAILABLE, failure=STRIP_REFRESH_FAILED)
@@ -180,8 +184,9 @@ class ContextStrip:
             failed = self._embed_failures - failures_before
             snap = self._snapshot(version, result.points, result.pending, failed)
             if snap.failure is not None:
-                self._record(STRIP_EMBED_FAILED, f"{failed} sentence embeddings gave no vector")
+                self._fail(STRIP_EMBED_FAILED, f"{failed} sentence embeddings gave no vector")
         with self._lock:
+            self._refreshes += 1
             self._snap = snap
             self._refreshing = False
 
@@ -211,7 +216,31 @@ class ContextStrip:
             truncated=len(kept) < len(points),
         )
 
-    # -- helpers -----------------------------------------------------------------------
+    # -- status and helpers --------------------------------------------------------------
+
+    def status(self) -> dict[str, Any]:
+        """``status()["context_strip"]``: counters only, never a point or a word of context.
+
+        ``enabled`` is whether an embedder is bound; ``state`` is the last snapshot's (``None``
+        before the first read); ``failures`` counts each declared code (in memory: zero at each
+        start); ``embed_failures`` counts the sentence embeddings that gave no vector."""
+        with self._lock:
+            snap = self._snap
+            return {
+                "enabled": self._chunker is not None,
+                "state": snap.state if snap is not None else None,
+                "refreshing": self._refreshing,
+                "reads": self._reads,
+                "refreshes": self._refreshes,
+                "embed_failures": self._embed_failures,
+                "failures": dict(self._failures),
+            }
+
+    def _fail(self, code: str, reason: str) -> None:
+        """Count a declared failure code, then record it through the daemon's ledger."""
+        with self._lock:
+            self._failures[code] = self._failures.get(code, 0) + 1
+        self._record(code, reason)
 
     def _store(self, snap: _Snapshot) -> None:
         with self._lock:

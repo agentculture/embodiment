@@ -116,9 +116,10 @@ with memory's 0.715. **gwen.culture.dev
 needs its own Cloudflare never-cache rule** (the culture.dev zone caches everything,
 overriding `no-store`); it has one since 2026-10-24.
 
-**D5 is being built (0.26.0 is its first part; culture-agents issue 2, tracking issue 130 here;
-spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integration.md`).** Wired
-(on the branch, not yet released): the `stay_silent` tool (`silence.py`), so a turn may end in
+**D5 is built and is released as 0.27.0 (0.26.0 was its first part; culture-agents issue 2,
+tracking issue 130 here; spec and plan in culture-agents,
+`docs/specs/2026-12-12-d5-embodiment-integration.md`; the written rollout and roll back for the
+live unit is `docs/rollout-d5.md`, the operator's steps, which run nothing).** Wired: the `stay_silent` tool (`silence.py`), so a turn may end in
 chosen silence, its `silence` event local only; the runs lane (`runs/`): the cited control client,
 the run book, the lane that submits and follows runs, the tools `start_run`, `stop_run`,
 `steer_run` and `answer_run` on spoken, typed and page-recorded turns, each call gated by a
@@ -140,7 +141,7 @@ conversation's arrivals, in that conversation; any turn that takes the conversat
 operator's next turns (at most 3, `daemon/arrival_fence.py`); while an arrival is in his turn,
 remember, forget, to-do marks, `ask_culture` and `fetch_source` act only on his own words. Gwen's
 replies about arrivals carry `started_by` in the window and are left out of the session summary.
-Its reply is text only: nothing speaks it yet.
+Its reply is text; an arrival is also heard (below).
 Also wired (t18): the event inlet. `POST /api/inlet/event` is opened by the inlet's own
 credential (the file `inlet-credential` in the state directory, mode 0600, minted at the first
 start; the guard is given it by `main()`), sent from this machine's loopback as
@@ -160,10 +161,34 @@ the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the
 turn when the operator's own words did not ask. The text limit is one number, `MAX_TEXT_CHARS`
 (4000), in `arrivals/store.py`. The relay's own rules in culture-rules are not here.
 Seen once on a private core with typed turns
-(`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`). On disk and unwired: web push
-(`push/`, with pywebpush and cryptography) and the context chunker (`context_chunks.py`). Not
-built (planned): arrivals in the audio, the page's runs view, the still strip. Web push to the
-operator's phone was probed once with a throwaway page (`docs/live-test-results/2026-12-13-web-push-probe.md`).
+(`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).
+Also wired (t19): an arrival in the audio (`daemon/arrival_voice.py`): a short tone, then her
+words at a gap, only while live voice is on and nobody holds the floor; `EMBODIMENT_SPEECH_LEVEL`
+is `normal` (normal and urgent are heard, the default) or `urgent`; quiet is never heard. It
+leaves the ears thread, barge-in and the recall head start as they are.
+Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
+and cryptography): with `EMBODIMENT_PUBLIC_HOSTNAME` set, a normal or urgent arrival sends one
+content-free push (a level and a count) to each subscribed browser; the page has the manifest,
+the service worker and the Push switch. Also wired (t20): the context's points for the strip
+(`daemon/context_strip.py`, `context_chunks.py`, `GET /api/context/points`): vectors and counts,
+off every turn's thread. The page (t21, t22): arrivals in the chat with the unread mark and the
+catch-up on connect, and the Runs view with its controls and history. `status()` counts it all:
+`runs`, `inlet`, `arrivals`, `proactive`, `arrival_audio`, `push`, `context_strip`, and every
+code D5 adds is a named constant listed in `embodiment explain` (`tests/test_d5_release.py` pins
+both). The state files carry format versions (`runs.json` 1, `arrivals.json` 2, the push key and
+subscriptions 1); an older store module sets a format 2 arrivals file aside, so a roll back loses
+nothing but starts with an empty arrivals list. **The still strip is not built yet** (task t23
+waits for a release of another repository): only the route that serves its points is.
+**What was run, and on what:** a development machine's test instance, not the always-on unit,
+typed turns and requests only (`docs/live-test-results/2026-12-13-*.md`); its gateway has no
+local speech or embedding backend; one web push to an iPhone from a throwaway page. **NOT
+VERIFIED:** an arrival through a real speaker and microphone, the points against a real embedding
+backend, the page's Push switch on a phone after the probe, a real `arrivals.json` from the live
+unit through the format 2 migration, the rollout and the roll back on the live unit, and the rig.
+A long-waiting question (46 minutes) was answered through Gwen and the core's run did not
+continue: recorded in the live record as a defect on the core's side. Not defaults-off: proactive
+turns and `normal` speech are on unless set otherwise, the inlet works from loopback once its
+credential file exists, and the runs lane is off until its three names are set.
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -578,7 +603,11 @@ embodiment/
                         EMBODIMENT_PROACTIVE_TURNS (on by default)
   daemon/arrival_fence.py  the fence: what an operator turn's completions take (oldest first,
                         8 at most, only what was shown marked read) and the urgent repeats
-  push/                 web push, on disk and unwired: keys.py (VAPID, 0600), subscriptions.py
+  daemon/arrival_voice.py  an arrival in the audio (t19): a tone, then her words at a gap
+  daemon/context_strip.py  the strip's points (t20): vectors and counts, chunked off the turn
+                        thread; `status()["context_strip"]`
+  daemon/push_relay.py  the push worker on an arrival; http/push_routes.py the guarded routes
+  push/                 web push (t24): keys.py (VAPID, 0600), subscriptions.py
                         (endpoints on an allow-list of push services), service.py (level and
                         count only; never raises), sender.py (pywebpush, the one outbound POST)
   daemon/state.py       state dir (0700), bounded log, crash-durable degradation ledger,
@@ -623,7 +652,7 @@ web/                    the dashboard (Vite/React/TS): live waveform, transcript
                         the wheel (t19)
 scripts/dual-review.sh  the local review harness: 35B worker drafts, 27B cortex
                         verifies cited lines; one review at a time (kept deliverable)
-tests/                  3889 tests
+tests/                  about 6500 tests
 .claude/skills/         19 skills, all vendored (cite-don't-import)
 docs/skill-sources.md   provenance ledger + re-sync procedure
 docs/live-test-results/ only senses-grounding{.md,-probe.py}: the measured
