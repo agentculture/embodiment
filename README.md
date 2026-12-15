@@ -370,8 +370,9 @@ the written rollout and roll back, for the operator, and runs nothing.
   words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
   or `urgent` turns it on). With no D5 setting an upgrade changes nothing Gwen does; `status()`
   shows `proactive.enabled` false and `arrival_audio.enabled` false.
-- **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
-  switch; the payload is a level and a count, never content.
+- **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
+  `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
+  not); the payload is a level and a count, never content.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).

@@ -13,8 +13,9 @@ route                          method  answers
 ``/api/push/unsubscribe``      POST    ``{"endpoint"}`` -> ``{"ok", "removed"}``
 =============================  ======  ==================================================
 
-Push is off (503 ``push-not-configured``) when the daemon has no public hostname: a service
-worker needs a secure origin. A refusal is ``{"ok": false, "code", "error": {...}}``. The
+Push is off (503 ``push-not-configured``) unless ``EMBODIMENT_WEB_PUSH=on`` and a public
+hostname are both set (a service worker needs a secure origin; the hostname alone does not
+turn push on). A refusal is ``{"ok": false, "code", "error": {...}}``. The
 endpoint is a capability to send to a browser: it is never echoed, logged or put in a status.
 """
 
@@ -34,7 +35,7 @@ PUSH_KEY_ROUTE = PUSH_ROUTE + "/key"
 PUSH_SUBSCRIBE_ROUTE = PUSH_ROUTE + "/subscribe"
 PUSH_UNSUBSCRIBE_ROUTE = PUSH_ROUTE + "/unsubscribe"
 
-#: The push controls are not bound (no public hostname): every push route says so.
+#: The push controls are not bound (push off): every push route says so.
 PUSH_NOT_CONFIGURED_CODE = "push-not-configured"
 #: A subscription is small: its endpoint (2048 characters) and two keys, as escaped JSON.
 PUSH_BODY_MAX_BYTES = 8192

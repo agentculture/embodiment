@@ -507,7 +507,7 @@ ENV_ALLOWED_HOSTS = "EMBODIMENT_ALLOWED_HOSTS"
 #: Host is public and nothing is asked — which is what a default install is.
 #: This is how ``--public-hostname`` reaches :class:`GuardConfig`; before it
 #: existed the documented refusal was unreachable (review finding 3).
-ENV_PUBLIC_HOSTNAME = "EMBODIMENT_PUBLIC_HOSTNAME"
+ENV_PUBLIC_HOSTNAME = push_relay_module.ENV_PUBLIC_HOSTNAME
 #: The recall mode, by name: ``semantic`` (the default — cached-vector recall
 #: through the ``gemma2-embed`` role, t12) or ``keyword`` (the one-flag
 #: rollback to keyword recall plus the d5 exact-substring fallback). Nothing
@@ -1621,6 +1621,11 @@ class AppConfig:
     #: ``normal`` (normal and urgent) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it.
     #: Quiet is never heard.
     speech_level: str = arrival_voice_module.DEFAULT_SPEECH_LEVEL
+    #: Web push (D5 t24): OFF unless ``EMBODIMENT_WEB_PUSH=on`` AND a public hostname is set
+    #: (owner decision, 2026-12-15). The public hostname alone does not arm it.
+    web_push: bool = False
+    #: Whether ``EMBODIMENT_WEB_PUSH`` was unset or a word it knows (status shows it).
+    web_push_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT
@@ -3352,7 +3357,9 @@ class DaemonApp:
             self._config.public_hostname,
             store.unseen_count if store is not None else None,
             lambda code, reason: self._record(code, reason, source="push", once=True),
+            switch_on=self._config.web_push,
         )
+        self._push_off = self._push_off_status(store is not None)
         self._arrival_stop = threading.Event()
         self._arrival_host = arrival_turns_module.ArrivalHost(
             busy=self._arrival_busy,
@@ -3459,6 +3466,18 @@ class DaemonApp:
         return {"enabled": False} if store is None else {"enabled": True, **store.status()}
 
     # -- a turn the daemon starts for an arrival (D5 t17; arrival_turns.py) -----------
+
+    def _push_off_status(self, has_store: bool) -> dict[str, Any]:
+        """``status()["push"]`` while push is off: why, and which setting is missing."""
+        config = self._config
+        reason = push_relay_module.off_reason(
+            config.web_push, config.web_push_valid, config.public_hostname, has_store
+        )
+        return push_relay_module.off_status(
+            reason or push_relay_module.OFF_NOT_OPENED,
+            switch_valid=config.web_push_valid,
+            missing=push_relay_module.missing_settings(config.web_push, config.public_hostname),
+        )
 
     def _publish_and_kick(self, kind: str, data: dict[str, Any]) -> None:
         """The runs lane's publish: a new ``arrival`` also wakes the arrival worker."""
@@ -9872,7 +9891,7 @@ class DaemonApp:
             "inlet": self._inlet.status(),
             "arrivals": self._arrivals_status(),
             "context_strip": self._context_strip.status(),
-            "push": self._push.status() if self._push else push_relay_module.off_status("off"),
+            "push": self._push.status() if self._push else self._push_off,
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),
             "voice": _probe(self._voice),
@@ -11193,6 +11212,10 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
             os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
         ),
         speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",
+        web_push=push_relay_module.push_switch(os.environ.get(push_relay_module.ENV_WEB_PUSH)),
+        web_push_valid=push_relay_module.push_switch_valid(
+            os.environ.get(push_relay_module.ENV_WEB_PUSH)
+        ),
     )
 
 

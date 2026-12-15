@@ -143,14 +143,20 @@ class World:
         self.store = st.ArrivalStore(store_dir / st.ARRIVALS_NAME)
         lane = _runs_lane(tmp_path, self.core, self.store)
         self.lane = lane
+        # The public hostname is not a D5 setting (the live unit sets it for the page).
+        host = kw.pop("public_hostname", None)
         # Both lanes are switched on here, explicitly: they are off in a default AppConfig.
+        # Push stays off unless a test asks for it.
         config = AppConfig(
             poll_interval_s=0.01,
             proactive_turns=kw.pop("proactive", True),
             speech_level=kw.pop("speech_level", st.NORMAL),
+            public_hostname=host,
+            web_push=kw.pop("web_push", False),
+            web_push_valid=kw.pop("web_push_valid", True),
         )
         if kw.pop("released_defaults", False):  # no D5 setting at all
-            config = AppConfig(poll_interval_s=0.01)
+            config = AppConfig(poll_interval_s=0.01, public_hostname=host)
         extra = {"summarise": kw.pop("summarise")} if "summarise" in kw else {}
         self.h = harness(
             complete=script,

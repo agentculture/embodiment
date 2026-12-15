@@ -13,6 +13,12 @@ not change:
   event in a bounded queue: the send runs on one worker thread of its own, so it never waits
   on a person's turn or on the inlet's request thread, and nothing it does raises into them.
 
+Push is off unless the operator turns it on (owner decision, 2026-12-15: every D5 lane is
+off until turned on). It needs both its own switch, :data:`ENV_WEB_PUSH`, and the public
+hostname (a service worker needs a secure origin). The public hostname alone does not arm it:
+the live unit sets that for the page. :func:`off_reason` says which is missing, and
+:func:`off_status` is ``status()["push"]`` while push is off.
+
 Degradations are recorded once per code through ``record(code, reason)``; the counters are in
 :meth:`ArrivalPush.status`. No endpoint, key or payload is ever in a reason or a status.
 """
@@ -26,6 +32,22 @@ from typing import Any, Callable, Optional
 
 from embodiment.push.service import NORMAL, URGENT, PushService
 from embodiment.push.subscriptions import REFUSE_FULL, REFUSE_SAVE
+
+#: The switch. Off when unset; ``on`` (also ``1``, ``true``, ``yes``) turns it on, the words
+#: of ``EMBODIMENT_PROACTIVE_TURNS``. Any other value is off and shows as ``switch_valid`` false.
+ENV_WEB_PUSH = "EMBODIMENT_WEB_PUSH"
+#: The public hostname push also needs (``--public-hostname`` sets the same).
+ENV_PUBLIC_HOSTNAME = "EMBODIMENT_PUBLIC_HOSTNAME"
+_ON_WORDS = frozenset({"1", "true", "yes", "on"})
+_OFF_WORDS = frozenset({"0", "off", "false", "no"})
+#: What turns push on, as ``status()["push"]["turn_on_with"]`` says it.
+TURN_ON_WITH = f"{ENV_WEB_PUSH}=on and {ENV_PUBLIC_HOSTNAME} set"
+#: Why push is off, in ``status()["push"]["reason"]``.
+OFF_SWITCH = "switch-off"
+OFF_SWITCH_INVALID = "switch-invalid"
+OFF_NO_HOSTNAME = "no-public-hostname"
+OFF_NO_STORE = "no-arrivals-store"
+OFF_NOT_OPENED = "not-opened"
 
 ARRIVAL_EVENT = "arrival"
 #: The queue holds this many arrivals waiting for the worker; a burst past it is counted.
@@ -184,6 +206,8 @@ class ArrivalPush:
         service = self._service
         return {
             "enabled": True,
+            "switch": ENV_WEB_PUSH,
+            "switch_valid": True,
             "subscriptions": len(service.subscriptions.all()),
             "queued": self.queued,
             "dropped_full": self.dropped_full,
@@ -198,9 +222,49 @@ class ArrivalPush:
         }
 
 
-def off_status(reason: str) -> dict[str, Any]:
-    """``status()["push"]`` when push is not on: say why, never raise."""
-    return {"enabled": False, "reason": reason}
+def push_switch(value: Optional[str]) -> bool:
+    """:data:`ENV_WEB_PUSH` read as the switch: off unless it says on. Unknown is off."""
+    return str(value or "").strip().lower() in _ON_WORDS
+
+
+def push_switch_valid(value: Optional[str]) -> bool:
+    """Whether the setting is unset or a word it knows (on or off)."""
+    word = str(value or "").strip().lower()
+    return not word or word in _ON_WORDS or word in _OFF_WORDS
+
+
+def missing_settings(switch_on: bool, public_hostname: Optional[str]) -> list[str]:
+    """The settings push still needs, by name; empty when both are set."""
+    missing = [] if switch_on else [ENV_WEB_PUSH]
+    if public_subject(public_hostname) is None:
+        missing.append(ENV_PUBLIC_HOSTNAME)
+    return missing
+
+
+def off_reason(
+    switch_on: bool, switch_valid: bool, public_hostname: Optional[str], has_store: bool
+) -> Optional[str]:
+    """Why push is off, or ``None`` when everything it needs is set."""
+    if not switch_on:
+        return OFF_SWITCH if switch_valid else OFF_SWITCH_INVALID
+    if public_subject(public_hostname) is None:
+        return OFF_NO_HOSTNAME
+    return None if has_store else OFF_NO_STORE
+
+
+def off_status(
+    reason: str, *, switch_valid: bool = True, missing: Optional[list[str]] = None
+) -> dict[str, Any]:
+    """``status()["push"]`` when push is not on: say plainly why, and what turns it on."""
+    return {
+        "enabled": False,
+        "reason": reason,
+        "switch": ENV_WEB_PUSH,
+        "switch_valid": switch_valid,
+        "default": "off",
+        "missing": list(missing or []),
+        "turn_on_with": TURN_ON_WITH,
+    }
 
 
 def public_subject(public_hostname: Optional[str]) -> Optional[str]:
@@ -214,12 +278,15 @@ def open_push(
     public_hostname: Optional[str],
     unseen: Optional[Callable[[], int]],
     record: Record,
+    *,
+    switch_on: bool,
 ) -> Optional[ArrivalPush]:
-    """The push seam for this daemon, or ``None`` (no public host, no arrivals store, or the
-    state could not be opened). A service worker needs a secure origin, so a daemon with no
-    public hostname has no push."""
+    """The push seam for this daemon, or ``None`` (the switch off, no public host, no arrivals
+    store, or the state could not be opened). Nothing is opened or written while the switch is
+    off. A service worker needs a secure origin, so a daemon with no public hostname has no
+    push."""
     subject = public_subject(public_hostname)
-    if subject is None or unseen is None or not state_dir:
+    if not switch_on or subject is None or unseen is None or not state_dir:
         return None
     try:
         service = PushService.open(Path(state_dir), subject)

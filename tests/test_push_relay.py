@@ -16,6 +16,7 @@ from embodiment.push.service import PushService
 from tests.test_push import subscription
 
 SUBJECT = "https://gwen.example.test"
+HOST = "gwen.example.test"
 LEVEL, COUNT, CODE = "level", "count", "code"
 
 
@@ -257,18 +258,66 @@ class TestTheControls:
 
 class TestOpening:
     def test_no_public_hostname_is_no_push(self, tmp_path: Path) -> None:
-        assert relay_module.open_push(tmp_path, None, lambda: 1, Ledger()) is None
+        assert relay_module.open_push(tmp_path, None, lambda: 1, Ledger(), switch_on=True) is None
 
     def test_no_arrivals_store_is_no_push(self, tmp_path: Path) -> None:
-        assert relay_module.open_push(tmp_path, "gwen.example.test", None, Ledger()) is None
+        opened = relay_module.open_push(tmp_path, HOST, None, Ledger(), switch_on=True)
+        assert opened is None
 
     def test_the_subject_is_the_page_origin(self) -> None:
         assert relay_module.public_subject(" Gwen.Example.Test ") == SUBJECT
 
-    def test_a_public_hostname_opens_it(self, tmp_path: Path) -> None:
-        opened = relay_module.open_push(tmp_path, "gwen.example.test", lambda: 1, Ledger())
+    def test_the_switch_and_a_public_hostname_open_it(self, tmp_path: Path) -> None:
+        opened = relay_module.open_push(tmp_path, HOST, lambda: 1, Ledger(), switch_on=True)
         assert opened is not None
         assert opened.status()["enabled"] is True
 
-    def test_off_status_says_why(self) -> None:
-        assert relay_module.off_status("off") == {"enabled": False, "reason": "off"}
+    def test_a_public_hostname_without_the_switch_opens_nothing(self, tmp_path: Path) -> None:
+        assert relay_module.open_push(tmp_path, HOST, lambda: 1, Ledger(), switch_on=False) is None
+        assert list(tmp_path.iterdir()) == []
+
+    def test_off_status_says_why_and_what_turns_it_on(self) -> None:
+        status = relay_module.off_status(relay_module.OFF_SWITCH, missing=["X"])
+        assert status["enabled"] is False
+        assert status["reason"] == relay_module.OFF_SWITCH
+        assert status["switch"] == relay_module.ENV_WEB_PUSH
+        assert status["default"] == "off"
+        assert status["missing"] == ["X"]
+        assert status["turn_on_with"] == relay_module.TURN_ON_WITH
+
+
+class TestTheSwitch:
+    @pytest.mark.parametrize("word", ["on", "1", "true", "yes", " ON "])
+    def test_the_words_that_turn_it_on(self, word: str) -> None:
+        assert relay_module.push_switch(word) is True
+
+    @pytest.mark.parametrize("word", [None, "", "off", "0", "false", "no", "maybe"])
+    def test_anything_else_is_off(self, word: str | None) -> None:
+        assert relay_module.push_switch(word) is False
+
+    @pytest.mark.parametrize("word", [None, "", "on", "off", "no", "1"])
+    def test_a_known_word_or_unset_is_valid(self, word: str | None) -> None:
+        assert relay_module.push_switch_valid(word) is True
+
+    def test_an_unknown_word_is_invalid(self) -> None:
+        assert relay_module.push_switch_valid("maybe") is False
+
+    def test_it_takes_the_words_of_the_proactive_switch(self) -> None:
+        from embodiment.daemon import arrival_turns as at
+
+        for word in ("on", "1", "true", "yes", "off", "maybe", ""):
+            assert relay_module.push_switch(word) is at.proactive_switch(word)
+
+    def test_the_reason_when_everything_is_set_is_none(self) -> None:
+        assert relay_module.off_reason(True, True, HOST, True) is None
+
+    def test_the_reasons_in_order(self) -> None:
+        assert relay_module.off_reason(False, False, HOST, True) == relay_module.OFF_SWITCH_INVALID
+        assert relay_module.off_reason(False, True, HOST, True) == relay_module.OFF_SWITCH
+        assert relay_module.off_reason(True, True, None, True) == relay_module.OFF_NO_HOSTNAME
+        assert relay_module.off_reason(True, True, HOST, False) == relay_module.OFF_NO_STORE
+
+    def test_missing_names_each_unset_setting(self) -> None:
+        both = [relay_module.ENV_WEB_PUSH, relay_module.ENV_PUBLIC_HOSTNAME]
+        assert relay_module.missing_settings(False, None) == both
+        assert relay_module.missing_settings(True, HOST) == []

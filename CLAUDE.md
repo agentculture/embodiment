@@ -170,7 +170,10 @@ with `cap_valid` false), `normal` (normal and urgent are heard) or `urgent`; qui
 `status()["arrival_audio"]["state"]` says plainly that it is off and which setting turns it on. It
 leaves the ears thread, barge-in and the recall head start as they are.
 Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
-and cryptography): with `EMBODIMENT_PUBLIC_HOSTNAME` set, a normal or urgent arrival sends one
+and cryptography): OFF unless `EMBODIMENT_WEB_PUSH=on` (also `1`, `true`, `yes`; any other value is
+off with `switch_valid` false) AND `EMBODIMENT_PUBLIC_HOSTNAME` is set (the hostname alone, which
+the live unit sets for the page, does not arm it; `status()["push"]` says why it is off and
+names what is `missing`); on, a normal or urgent arrival sends one
 content-free push (a level and a count) to each subscribed browser; the page has the manifest,
 the service worker and the Push switch. Also wired (t20): the context's points for the strip
 (`daemon/context_strip.py`, `context_chunks.py`, `GET /api/context/points`): vectors and counts,
@@ -192,7 +195,7 @@ A long-waiting question (46 minutes) was answered through Gwen and the core's ru
 continue: the harness had stopped waiting after about 10 minutes; culture-agents 0.22.1 fixes
 it (a core older than that cannot take an answer after about 10 minutes). Off by default (owner decision, 2026-12-15): proactive
 turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
-and the runs lane (its three names). The inlet has no switch: its credential must be handed to a
+the runs lane (its three names) and web push (`EMBODIMENT_WEB_PUSH=on`). The inlet has no switch: its credential must be handed to a
 relay by hand before anything arrives (see `docs/rollout-d5.md`).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;

@@ -306,8 +306,9 @@ Both are in 0.26.0 (D5), and both are narrow.
   routes (`/api/runs`, `/api/runs/{id}/events|steer|stop|answer`, `/api/arrivals`) are behind
   the dashboard's guard. The page's Runs view reads and controls them; the still strip that
   draws the context's points is not built yet.
-- **Push to a phone.** With a public hostname set, an arrival of level normal or urgent
-  sends one web push to each subscribed browser: the level word and the count of unseen
+- **Push to a phone.** Off by default: it needs `EMBODIMENT_WEB_PUSH=on` (or `1`, `true`,
+  `yes`) and a public hostname; the hostname alone does not turn it on. On, an arrival of
+  level normal or urgent sends one web push to each subscribed browser: the level word and the count of unseen
   arrivals, never any content; a quiet one sends none. The page subscribes through the
   guarded `/api/push/key`, `/api/push/subscribe` and `/api/push/unsubscribe`, and its
   service worker and manifest are served from the page's own origin. On an iPhone it works
@@ -373,8 +374,8 @@ the written rollout and roll back, for the operator, and runs nothing.
   `EMBODIMENT_PROACTIVE_TURNS=on` turns it on), and an arrival in the audio (a tone, then her
   words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
   or `urgent` turns it on).
-- **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
-  switch; the payload is a level and a count, never content.
+- **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
+  `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on; the payload is a level and a count, never content.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
@@ -453,7 +454,8 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
   `push-queue-full`, `push-worker-failed`. A send that did not happen, counted under
   `status()["push"]["skipped"]`: `push-skipped-quiet`, `push-skipped-bad-level`,
   `push-skipped-bad-count`, `push-skipped-bad-subject`, `push-skipped-no-key`,
-  `push-skipped-no-subscription`.
+  `push-skipped-no-subscription`. Why push is off, in `status()["push"]["reason"]`:
+  `switch-off`, `switch-invalid`, `no-public-hostname`, `no-arrivals-store`, `not-opened`.
 - **The strip's points.** `context-strip-embed-failed`, `context-strip-no-embedder`,
   `context-strip-refresh-failed`, each counted by code in `status()["context_strip"]`.
 
@@ -894,8 +896,10 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 is heard, and `state` names `EMBODIMENT_SPEECH_LEVEL` as the setting that turns it on with `normal`
 or `urgent`), the level cap in effect and whether its setting was valid (a value it does not know
 reads as `off`), `tones` and `words` by outcome, `waiting` and `faults`. `push` is web push:
-`enabled` (or
-`reason` when off), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
+`enabled` (false by default; off, `reason` says why: `switch-off`, `switch-invalid`,
+`no-public-hostname`, `no-arrivals-store` or `not-opened`, `missing` names each setting still
+unset, `switch` names `EMBODIMENT_WEB_PUSH` with `switch_valid`, and `turn_on_with` says what
+turns it on), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
 queue's drops. `context_strip` is the strip's points route: `enabled` (an embedder is bound),
 the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at

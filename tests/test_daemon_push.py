@@ -8,8 +8,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from embodiment.arrivals import store as st
+from embodiment.daemon import app as app_module
 from embodiment.daemon import push_relay as relay_module
+from embodiment.push.keys import VAPID_NAME
+from embodiment.push.subscriptions import SUBSCRIPTIONS_NAME
 from tests import test_daemon_arrival_turns as base
 from tests.test_http_push_fakes import FakeSender
 from tests.test_push import subscription
@@ -21,7 +26,9 @@ HOST = "gwen.example.test"
 def pushing(w: base.World, tmp_path: Path) -> FakeSender:
     """Give the world's daemon a push seam with a fake sender and one subscription."""
     fake = FakeSender()
-    relay = relay_module.open_push(tmp_path / "push", HOST, w.store.unseen_count, lambda c, r: None)
+    relay = relay_module.open_push(
+        tmp_path / "push", HOST, w.store.unseen_count, lambda c, r: None, switch_on=True
+    )
     assert relay is not None
     relay.service._sender = fake
     w.app._push = relay
@@ -94,11 +101,12 @@ class TestTheDaemonSends:
 
 
 class TestWithoutPush:
-    def test_a_daemon_with_no_public_hostname_has_no_push(
-        self, harness: Any, tmp_path: Path
-    ) -> None:
+    def test_a_daemon_with_no_setting_has_no_push(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(harness, tmp_path)
-        assert w.app.status()["push"] == {"enabled": False, "reason": "off"}
+        push = w.app.status()["push"]
+        assert push["enabled"] is False
+        assert push["reason"] == relay_module.OFF_SWITCH
+        assert push["missing"] == [relay_module.ENV_WEB_PUSH, relay_module.ENV_PUBLIC_HOSTNAME]
 
     def test_its_push_controls_are_unbound(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(harness, tmp_path)
@@ -110,3 +118,88 @@ class TestWithoutPush:
         w.app.controls().event_inlet(event("urgent"))
         assert w.app._push.drain()
         assert w.app.status()["push"]["sent"] == 1
+
+
+def _state_files(w: base.World) -> list[str]:
+    return sorted(p.name for p in Path(w.app._state.dir).iterdir())
+
+
+class TestThePushSwitch:
+    """Push has its own switch (owner decision, 2026-12-15): the public hostname, which the
+    live unit already sets for the page, does not arm it."""
+
+    def test_the_hostname_alone_sends_nothing_and_stores_no_subscription(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path, released_defaults=True, public_hostname=HOST)
+        assert w.app._push is None
+        assert w.app.controls().push_subscribe is None
+        w.app.controls().event_inlet(event("urgent"))
+        assert SUBSCRIPTIONS_NAME not in _state_files(w)
+        assert VAPID_NAME not in _state_files(w)
+
+    def test_the_hostname_alone_reads_off_and_names_the_switch(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path, released_defaults=True, public_hostname=HOST)
+        push = w.app.status()["push"]
+        assert push["enabled"] is False
+        assert push["reason"] == relay_module.OFF_SWITCH
+        assert push["switch"] == relay_module.ENV_WEB_PUSH
+        assert push["switch_valid"] is True
+        assert push["missing"] == [relay_module.ENV_WEB_PUSH]
+        assert push["turn_on_with"] == relay_module.TURN_ON_WITH
+
+    def test_the_switch_and_the_hostname_push_as_before(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path, public_hostname=HOST, web_push=True)
+        assert w.app._push is not None
+        fake = FakeSender()
+        w.app._push.service._sender = fake
+        assert w.app.controls().push_subscribe(subscription("one"))["ok"] is True
+        w.app.controls().event_inlet(event("normal"))
+        assert w.app._push.drain()
+        assert [json.loads(c[1]) for c in fake.calls] == [{"count": 1, "level": "normal"}]
+        assert w.app.status()["push"]["enabled"] is True
+        assert SUBSCRIPTIONS_NAME in _state_files(w)
+
+    def test_the_switch_without_a_hostname_says_the_hostname_is_missing(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path, web_push=True)
+        assert w.app.controls().push_key is None
+        push = w.app.status()["push"]
+        assert push["enabled"] is False
+        assert push["reason"] == relay_module.OFF_NO_HOSTNAME
+        assert push["missing"] == [relay_module.ENV_PUBLIC_HOSTNAME]
+
+    def test_an_unknown_value_is_off_and_shown_invalid(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(
+            harness, tmp_path, public_hostname=HOST, web_push=False, web_push_valid=False
+        )
+        assert w.app.controls().push_key is None
+        push = w.app.status()["push"]
+        assert push["enabled"] is False
+        assert push["reason"] == relay_module.OFF_SWITCH_INVALID
+        assert push["switch_valid"] is False
+
+
+class TestTheEnvironment:
+    def test_the_switch_is_read_from_the_environment_and_unset_is_off(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        realtime = app_module.RealtimeConfig()
+        monkeypatch.setenv(relay_module.ENV_WEB_PUSH, "on")
+        assert app_module._config_from_env(realtime, None, None).web_push is True
+        monkeypatch.delenv(relay_module.ENV_WEB_PUSH)
+        assert app_module._config_from_env(realtime, None, None).web_push is False
+        assert app_module.AppConfig().web_push is False
+
+    def test_an_unknown_word_is_off_and_invalid(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(relay_module.ENV_WEB_PUSH, "sure")
+        config = app_module._config_from_env(app_module.RealtimeConfig(), None, None)
+        assert config.web_push is False
+        assert config.web_push_valid is False
