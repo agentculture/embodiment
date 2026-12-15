@@ -4,8 +4,14 @@
 // pane"): the conversations Gwen's session logs hold, newest first, grouped by
 // day, the live one first as "Now". Picking a past one shows it read-only in the
 // middle; the live conversation is where questions go.
+//
+// The default conversation for events (owner decision, 2026-12-15): its row carries one word
+// with a neutral ink dot, "Events" (no state colour: it is not a state). Each other row, and
+// "Now", has one control, "Events here", that makes it the default; the list has "New for
+// events". The mark moves only on the daemon's answer (`eventsDefault` comes from
+// useArrivalsDefault); while a change is out the controls are disabled, and a refusal is one line.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { fetchConversations, type ConversationSummary, type HistoryClientOptions } from "../api/history";
 import { dayLabel } from "../api/kinds";
 import { StateDot } from "./StateDot";
@@ -28,6 +34,53 @@ export interface HistoryPaneProps {
   unread?: ReadonlyMap<string | null, number>;
   /** Called with each list the pane loads, so the page knows which conversation is live. */
   onItems?: (items: ConversationSummary[]) => void;
+  /** The default conversation for events, as the daemon last answered (null: not known yet). */
+  eventsDefault?: EventsDefaultProps | null;
+}
+
+export interface EventsDefaultProps {
+  /** The default's id (null: none yet). */
+  conversationId: string | null;
+  /** A change is out: the controls wait for the daemon's answer. */
+  busy: boolean;
+  /** The declared code of the last refused change, or null. */
+  error: string | null;
+  /** Make this conversation the default. */
+  onMove: (conversationId: string) => void;
+  /** Open a new conversation for events. */
+  onCreate: () => void;
+}
+
+/** The default's mark: one word with a neutral ink dot (not a state, so not StateDot). */
+function EventsMark() {
+  return (
+    <span className="events-mark">
+      <span className="events-mark__dot" aria-hidden="true" />
+      Events
+    </span>
+  );
+}
+
+interface EventsHereProps {
+  conversationId: string | null;
+  titleId: string;
+  events: EventsDefaultProps | null | undefined;
+}
+
+/** "Events here" beside a row that is not the default (none while the default is unknown). */
+function EventsHere({ conversationId, titleId, events }: EventsHereProps) {
+  if (!events || conversationId === null || conversationId === events.conversationId) return null;
+  return (
+    <button
+      type="button"
+      className="conv-events"
+      aria-describedby={titleId}
+      disabled={events.busy}
+      onClick={() => events.onMove(conversationId)}
+    >
+      Events here
+    </button>
+  );
 }
 
 function timeOf(ts: number | null): string {
@@ -39,8 +92,23 @@ function dayOf(ts: number | null): string {
   return ts === null ? "" : new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0, onOpen, onClose, onNew, newError, unread, onItems }: HistoryPaneProps) {
+export function HistoryPane({
+  secret = "",
+  clientOptions,
+  openId,
+  refreshKey = 0,
+  onOpen,
+  onClose,
+  onNew,
+  newError,
+  unread,
+  onItems,
+  eventsDefault,
+}: HistoryPaneProps) {
   const [items, setItems] = useState<ConversationSummary[]>([]);
+  const ids = useId();
+  const nowTitleId = `${ids}-now`;
+  const isDefault = (id: string | null) => id !== null && eventsDefault?.conversationId === id;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,19 +159,35 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
             A new conversation could not be started ({newError}). Try again.
           </p>
         )}
-        <button
-          type="button"
-          className="row conv conv--now"
-          aria-current={openId === null ? "true" : undefined}
-          onClick={() => onOpen(null)}
-        >
-          <span className="conv-dot" aria-hidden="true" />
-          <span className="row-title">Now</span>
-          <span className="row-side row-side--dot">
-            {nowUnread > 0 && <StateDot state="unread" />}
-            current
-          </span>
-        </button>
+        {eventsDefault && (
+          <button type="button" className="pill-btn conv-new-events" disabled={eventsDefault.busy} onClick={eventsDefault.onCreate}>
+            New for events
+          </button>
+        )}
+        {eventsDefault?.error && (
+          <p className="library-error" role="alert">
+            The events conversation was not changed ({eventsDefault.error}).
+          </p>
+        )}
+        <div className="conv-line">
+          <button
+            type="button"
+            className="row conv conv--now"
+            aria-current={openId === null ? "true" : undefined}
+            onClick={() => onOpen(null)}
+          >
+            <span className="conv-dot" aria-hidden="true" />
+            <span className="row-title" id={nowTitleId}>
+              Now
+            </span>
+            <span className="row-side row-side--dot">
+              {nowUnread > 0 && <StateDot state="unread" />}
+              {isDefault(liveId) && <EventsMark />}
+              current
+            </span>
+          </button>
+          <EventsHere conversationId={liveId} titleId={nowTitleId} events={eventsDefault} />
+        </div>
         {error && (
           <p className="library-error" role="alert">
             Past conversations could not be loaded ({error}).
@@ -114,22 +198,25 @@ export function HistoryPane({ secret = "", clientOptions, openId, refreshKey = 0
           <section key={day || "undated"} aria-label={dayLabel(day) || "Undated"}>
             <h3 className="day">{dayLabel(day) || "Undated"}</h3>
             {group.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={c.agent ? "row conv conv--agent" : "row conv"}
-                aria-current={openId === c.id ? "true" : undefined}
-                onClick={() => onOpen(c)}
-              >
-                {c.agent && <span className="nick">{c.agent}</span>}
-                <span className="row-title" dir="auto">
-                  {c.title || "Untitled"}
-                </span>
-                <span className="row-side row-side--dot">
-                  {(unread?.get(c.id) ?? 0) > 0 && <StateDot state="unread" />}
-                  {timeOf(c.last)}
-                </span>
-              </button>
+              <div className="conv-line" key={c.id}>
+                <button
+                  type="button"
+                  className={c.agent ? "row conv conv--agent" : "row conv"}
+                  aria-current={openId === c.id ? "true" : undefined}
+                  onClick={() => onOpen(c)}
+                >
+                  {c.agent && <span className="nick">{c.agent}</span>}
+                  <span className="row-title" dir="auto" id={`${ids}-${c.id}`}>
+                    {c.title || "Untitled"}
+                  </span>
+                  <span className="row-side row-side--dot">
+                    {(unread?.get(c.id) ?? 0) > 0 && <StateDot state="unread" />}
+                    {isDefault(c.id) && <EventsMark />}
+                    {timeOf(c.last)}
+                  </span>
+                </button>
+                <EventsHere conversationId={c.id} titleId={`${ids}-${c.id}`} events={eventsDefault} />
+              </div>
             ))}
           </section>
         ))}
