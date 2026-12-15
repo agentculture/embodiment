@@ -177,12 +177,14 @@ export async function markArrivalsSeen(
 
 // ---- folding ------------------------------------------------------------------------
 
-/** The arrivals of `prev` and `incoming` by id (incoming wins: the daemon is the record),
- *  oldest first, the newest ARRIVALS_KEPT kept. */
+/** The arrivals of `prev` and `incoming` by id (incoming wins: the daemon is the record,
+ *  except that a read never un-sets seen), oldest first, the newest ARRIVALS_KEPT kept. */
 export function mergeArrivals(prev: readonly Arrival[], incoming: readonly Arrival[]): Arrival[] {
   const byId = new Map<string, Arrival>();
   for (const a of prev) byId.set(a.id, a);
-  for (const a of incoming) byId.set(a.id, a);
+  // The daemon's copy wins, except that a read never un-sets "seen" (review of PR 133, S9):
+  // the daemon never un-sets it, so an unseen copy is an older read answering late.
+  for (const a of incoming) byId.set(a.id, byId.get(a.id)?.seen && !a.seen ? { ...a, seen: true } : a);
   const all = [...byId.values()].sort((x, y) => x.receivedAt - y.receivedAt || (x.id < y.id ? -1 : 1));
   return all.length > ARRIVALS_KEPT ? all.slice(-ARRIVALS_KEPT) : all;
 }

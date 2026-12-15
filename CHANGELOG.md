@@ -49,6 +49,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A run tool that raises is still recorded as called in its turn (review of PR 133, S6; `runs/tool.py` `counted`, in a `finally`): a raise after the core took the run would otherwise have let the run-claim check read that turn's reply as one with no run tool call and correct it after a real action. No raise that reaches it is known; the tools return their refusals as values.
 - The run-claim check writes no correction while the daemon is closing (review of PR 133, S7): `DaemonApp._run_claim_write` read `_stopping` only while it waited for the conversation's lock, so a lock that was free when the close began still let the row be written; it now reads it again once it holds the lock.
 - The page: a successful answer keeps its key (review of PR 133, S8; `web/src/components/RunControls.tsx`): the buttons come back before the answered question leaves the list, and a second press of the same answer sent a second answer under a new key; it now replays the first. A different answer still gets its own key; the steer field is unchanged.
+- The page: a read of arrivals never un-sets `seen` (review of PR 133, S9; `web/src/api/arrivals.ts` `mergeArrivals`, used by `useArrivals`): an older read that answered after a newer "seen" showed the arrival unread again until the next read, about 1.2 seconds later. The daemon's copy still wins for every other field.
 
 ## [0.26.0] - 2026-12-13
 
