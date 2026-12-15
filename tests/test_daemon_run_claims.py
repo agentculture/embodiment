@@ -256,6 +256,23 @@ class TestTheCorrection:
         assert C.CORRECTS_SERIAL_FIELD not in event
         assert _turns(h)[-1]["text"] == HEBREW
 
+    def test_a_spoken_correction_is_one_reply_event(self, harness: Any, tmp_path: Path) -> None:
+        """Its words are spoken without the voice publishing each sentence again (review
+        finding 1): the marked event is the only ``reply`` that carries them."""
+        h = _built(harness, tmp_path, _says(CLAIM))
+        assert h.app._live_voice_on()
+        h.app.run_turn(TYPED)
+        h.clear()
+        _drain(h)
+        for _ in range(20):
+            if _status(h)["spoken"]:
+                break
+            h.app._run_claims.pump()
+        assert _status(h)["spoken"] == {C.SPOKEN: 1}
+        (only,) = [e.data for e in h.events(REPLY)]  # the turn's own reply came before clear()
+        assert only["text"] == HEBREW
+        assert only[C.CORRECTION_FIELD] == C.CORRECTION_RUN_CLAIM
+
     @pytest.mark.parametrize(
         ("decider", "counter"),
         [

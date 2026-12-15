@@ -408,5 +408,5 @@ class TestQuietReplies:
         w.app._voice = None
         w.h.clear()
         with pytest.raises(RuntimeError):
-            w.app._arrival_speak("Hello.")
+            w.app._speak_unpublished("Hello.")
         assert _visible_replies(w) == []

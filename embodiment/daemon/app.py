@@ -3388,7 +3388,7 @@ class DaemonApp:
         self._arrival_voice = arrival_voice_module.ArrivalVoice(
             arrival_voice_module.AudioHost(
                 play=self._arrival_play,
-                speak=self._arrival_speak,
+                speak=self._speak_unpublished,
                 live=self._live_voice_on,
                 floor_held=self._arrival_floor_held,
                 busy=self._arrival_speaking,
@@ -3431,7 +3431,7 @@ class DaemonApp:
                 write=self._run_claim_write,
                 publish=lambda data: self._publish("reply", data),
                 record=lambda code, reason: self._record(code, reason, source="runs"),
-                speak=self._voice_speak,
+                speak=self._speak_unpublished,  # the marked event is the only reply
                 live=self._live_voice_on,
                 floor_held=self._arrival_floor_held,
                 busy=self._arrival_speaking,
@@ -3629,15 +3629,16 @@ class DaemonApp:
         record = store.get(arrival_id) if store is not None else None
         return bool(record) and not record.get("seen")
 
-    def _arrival_speak(self, sentence: str) -> None:
-        """One sentence of an arrival's words through the voice, with no second ``reply``
-        event: :meth:`_arrival_write` already published the reply, marked. The voice's
-        bus is wrapped once in :class:`arrival_voice.QuietReplies`, quiet on this thread
-        only while this sentence is spoken."""
+    def _speak_unpublished(self, sentence: str) -> None:
+        """One sentence through the voice with no ``reply`` event of the voice's own, for
+        words whose caller already published them whole and marked: an arrival's words
+        (:meth:`_arrival_write`) and the run-claim check's correction. The voice's bus is
+        wrapped once in :class:`arrival_voice.QuietReplies`, quiet on this thread only
+        while this sentence is spoken."""
         voice = self._voice
         bus = getattr(voice, "_bus", None)
         if voice is None or bus is None:
-            raise RuntimeError("no voice to speak the arrival's words through")
+            raise RuntimeError("no voice to speak these words through")
         if not isinstance(bus, arrival_voice_module.QuietReplies):
             bus = arrival_voice_module.QuietReplies(bus)
             voice._bus = bus
