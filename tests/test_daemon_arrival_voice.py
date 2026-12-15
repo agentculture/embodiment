@@ -4,8 +4,10 @@ Spec claim c44 and honesty condition h32, obligation o10: a relayed event or a c
 run plays a tone through the playback path when the floor is free; the reply of the turn
 the daemon starts for it is spoken through the Unprompted seam at a gap inside the
 arrival's window; nothing plays while the floor is held or live voice is off; the speech
-level cap comes from configuration; barge-in stops the words within 0.2 seconds through
-the daemon's own barge-in path (measured here, on the real ears event handler).
+level cap comes from configuration; after a speech onset no further sentence of the words
+is spoken and the daemon's real barge-in path ran (the ears thread's own event handler, with
+a fake endpoint). How long real audio takes to stop (o10's 0.2 seconds) is NOT VERIFIED: it
+needs a real speaker and microphone on the rig.
 """
 
 from __future__ import annotations
@@ -305,13 +307,17 @@ class TestTheCap:
         assert av.speech_level_cap(unset).name == av.OFF
 
 
-# ── barge-in: the daemon's own path stops the words within 0.2 s (o10) ───────────
+# ── barge-in: the daemon's own path runs and the words stop (o10; 0.2 s NOT VERIFIED) ──
 
 
 class TestBargeIn:
-    def test_a_speech_onset_stops_the_words_within_the_bound(
+    def test_after_a_speech_onset_no_further_sentence_is_spoken_and_barge_in_ran(
         self, harness: Any, tmp_path: Path
     ) -> None:
+        """In-memory control flow against a fake endpoint: the onset goes through the ears
+        thread's real handler, the endpoint's playback is stopped, and no sentence after the
+        first is synthesised. The elapsed-time assertion bounds that control flow only; it is
+        not a measurement of real audio stopping."""
         w = _world(harness, tmp_path, None, ModelResponse(content=LONG))
         _replied(w)
         endpoint = w.app._ear_endpoint

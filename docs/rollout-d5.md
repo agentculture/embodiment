@@ -99,7 +99,10 @@ that does not read as stated and roll back.
    speaks once, after `EMBODIMENT_SPEECH_LEVEL=urgent` (or `normal`) is set and the daemon
    restarted so that `status["arrival_audio"]["enabled"]` is true:
    `status["arrival_audio"]["tones"]` and `["words"]` move. Hearing it on the
-   real speaker is the check; no counter is a substitute.
+   real speaker is the check; no counter is a substitute. Barge-in on her words (speak while
+   she says them: she stops) is the check of o10's 0.2 seconds, which is NOT VERIFIED until
+   measured with a real speaker and microphone on the rig; the tests show only that no
+   further sentence is spoken and the daemon's barge-in path ran, against fakes.
 4. **The runs lane.** Set the three `EMBODIMENT_RUNS_*` names (and, if the gateway's decider
    domain is not `general`, the domain), then start. Check: `status["runs"]["enabled"]`
    true, `lane` `running`, `core` `up`, `status["runs"]["gate"]["decider"]` `served` after the first decision

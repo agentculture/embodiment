@@ -395,7 +395,9 @@ the last run; the questions were tuned on the same sentences, so that says how w
 list, not how it does on new ones), and one web push to an iPhone from a throwaway page (`docs/live-test-results/2026-12-13-*.md`).
 The gateway there has no local speech or embedding backend.
 
-**NOT VERIFIED:** an arrival heard through a real speaker and microphone; the strip's points
+**NOT VERIFIED:** an arrival heard through a real speaker and microphone; barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no
+further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED
+until measured with a real speaker and microphone on the rig); the strip's points
 against a real embedding backend; the page's Push switch on a phone after the probe (the probe
 used a throwaway page, not this daemon); a real `arrivals.json` from the live unit through the
 format 2 migration; the rollout and the roll back on the live unit; the rig (every D5 run above

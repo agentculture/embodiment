@@ -395,7 +395,8 @@ class TestTheWords:
         assert voice.status()[K_WAITING] == 1
 
 
-# ── barge-in (o10: within 0.2 seconds) ──────────────────────────────────────────────
+# ── barge-in (o10). The 0.2 s bound for real audio is NOT VERIFIED: no test here plays
+# sound; these show the control flow against a fake room. ─────────────────────────────
 
 
 class TestBargeIn:
@@ -412,8 +413,10 @@ class TestBargeIn:
         assert room.said == [FIRST]
         assert voice.status()[K_WORDS][av.INTERRUPTED] == 1
 
-    def test_the_words_stop_within_the_bound(self) -> None:
-        """Measured: from the floor being taken to the utterance having ended."""
+    def test_after_the_floor_is_taken_no_further_sentence_is_spoken(self) -> None:
+        """Control flow against a fake room, not audio: once the floor is taken during a
+        long utterance, the seam stops before the next sentence and returns promptly (the
+        elapsed time is in-memory work, not how long a real speaker takes to go quiet)."""
         room = Room()
         voice = _voice(room)
         taken: list[float] = []

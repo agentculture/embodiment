@@ -305,6 +305,15 @@ class TestTheRealtimePathIsLeftAlone:
         raw = (_ROOT / "embodiment/mesh_client.py").read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(raw).hexdigest() == _MESH_CLIENT, _PIN_HELP
 
+    @pytest.mark.parametrize("doc", ["CLAUDE.md", "README.md", "docs/rollout-d5.md", "explain"])
+    def test_the_bound_for_arrival_words_is_said_not_verified(self, doc: str) -> None:
+        """No test measures real audio stopping (review finding 8): every document that
+        speaks of it says the 0.2 seconds are NOT VERIFIED until measured on the rig."""
+        text = ENTRIES[()] if doc == "explain" else (_ROOT / doc).read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        assert "0.2 seconds" in flat
+        assert "NOT VERIFIED until measured with a real speaker and microphone on the rig" in flat
+
     def test_the_barge_in_bound(self) -> None:
         from embodiment.voice import BARGE_IN_BOUND_S
 

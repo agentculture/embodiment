@@ -189,7 +189,7 @@ waits for a release of another repository): only the route that serves its point
 **What was run, and on what:** a development machine's test instance, not the always-on unit,
 typed turns and requests only (`docs/live-test-results/2026-12-13-*.md`); its gateway has no
 local speech or embedding backend; one web push to an iPhone from a throwaway page. **NOT
-VERIFIED:** an arrival through a real speaker and microphone, the points against a real embedding
+VERIFIED:** an arrival through a real speaker and microphone, barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED until measured with a real speaker and microphone on the rig), the points against a real embedding
 backend, the page's Push switch on a phone after the probe, a real `arrivals.json` from the live
 unit through the format 2 migration, the rollout and the roll back on the live unit, and the rig.
 A long-waiting question (46 minutes) was answered through Gwen and the core's run did not
