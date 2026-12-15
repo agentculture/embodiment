@@ -167,7 +167,10 @@ The default conversation (`arrivals/default.py`, `arrivals-default.json` format 
 directory, set aside when unreadable): only the operator moves it or opens a new one, through
 `GET`/`POST /api/arrivals/default` (`http/arrival_default_routes.py`, the page's guard, never
 the inlet's credential; bodies `{"conversation_id"}`, `{"new": true}` or `{"live": true}`, the
-live conversation as the daemon names it, which may have no turn yet; every answer carries `live`)
+live conversation as the daemon names it, which may have no turn yet; every answer carries `live`;
+such a default has no log, so it is lost when that conversation is replaced, by "New conversation"
+or a restart, and the next event creates a new default; the page re-reads the default with the
+conversation list)
 or the page's "Events here" and "New for events"; nothing in an event
 chooses it; `status()["inlet"]["default"]` shows it and its counts.
 Seen once on a private core with typed turns

@@ -189,7 +189,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, nothing changes),
   with `{"live": true}` moves it to the live conversation the daemon names at that moment (also
   404 `arrivals-default-missing` when it has none; a live conversation with no turn has no log, so
-  after a restart that default no longer exists) or
+  that default is lost when that conversation is replaced by a new one, by "New conversation"
+  as well as by a restart, and the next event with no conversation then creates a new one) or
   with `{"new": true}` opens a new one for events; behind the page's guard (the inlet's
   credential opens neither), a body of at most 1024 bytes (413), any other body 400
   `http-bad-request`. Arrivals already stored stay where they are. The file

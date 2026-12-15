@@ -2,7 +2,8 @@
 //
 // Which conversation events that name none go to (owner decision, 2026-12-15). Read from the
 // daemon on every (re)connect of the event stream, when `refreshKey` changes (a new arrival may
-// have created the default), and from the answer to the page's own change. Like TodosView and
+// have created the default; the conversation list was read again, as after "New conversation",
+// which replaces a live default), and from the answer to the page's own change. Like TodosView and
 // the Runs controls, nothing shows as changed before the daemon answered: while a change is out
 // `busy` is true and the default is the one the daemon last named; a refusal leaves it as it was
 // and is kept in `error` (its declared code) until the next change.
@@ -19,7 +20,8 @@ import {
 export interface UseArrivalsDefaultOptions {
   connected: boolean;
   secret?: string;
-  /** Changes when the page should read the default again (the newest arrival's id). */
+  /** Changes when the page should read the default again (the newest arrival's id, and the
+   *  conversation list's own refresh key). */
   refreshKey?: string | number;
   clientOptions?: ArrivalsClientOptions;
 }

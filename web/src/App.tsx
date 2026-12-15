@@ -313,11 +313,13 @@ export default function App({
     if (newestArrival !== "") setHistoryKey((k) => k + 1);
   }, [newestArrival]);
   // The default conversation for events (owner decision, 2026-12-15): read on connect, after a
-  // new arrival (which may have created it) and from the answer to the page's own change.
+  // new arrival (which may have created it), whenever the conversation list is read again
+  // (among them after "New conversation", which replaces a live default) and from the answer
+  // to the page's own change.
   const eventsDefault = useArrivalsDefault({
     connected: stream.status === "connected",
     secret: appliedSecret,
-    refreshKey: newestArrival,
+    refreshKey: `${newestArrival}#${historyKey}`,
   });
   // "New conversation" (operator, 2026-10-24): a fresh thread, and the voice
   // transcript from this point on; the ended one is in the history pane.

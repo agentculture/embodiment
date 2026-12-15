@@ -77,9 +77,11 @@ default. Only the operator changes it, from the page or with `GET` and `POST
 conversation Gwen has, `{"new": true}` opens a new one, `{"live": true}` moves it to the live conversation
 the daemon names at that moment, one with no turn yet included; exactly one key, and the inlet's
 credential opens none of them; the answer's `live` is true when the default is the live
-conversation). A live conversation with no turn has no log, so after a restart such a default no
-longer exists (the daemon's new live conversation has another id) and the next event with no
-conversation creates a new default.
+conversation). A live conversation with no turn has no log, so such a default is lost when that
+conversation is replaced by a new one, by "New conversation" as well as by a restart (the new
+live conversation has another id); the next event with no conversation then creates a new
+default. The page reads the default again after "New conversation", so the Events mark leaves
+"Now" then.
 `arrivals-default.json` keeps it across a restart; an unreadable file, or one of another
 version, is set aside and read as "no default yet" (`arrivals-default-unreadable` in the ledger,
 once). Rolling back to a release without it leaves the file unread, and each event that names
