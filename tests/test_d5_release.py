@@ -406,8 +406,7 @@ class TestTheRolloutDocument:
 
     def test_each_default_it_states_is_the_codes(self, text: str) -> None:
         """The second column of the settings table, read against the code's own default."""
-        from embodiment.daemon import arrival_voice
-        from embodiment.daemon import push_relay
+        from embodiment.daemon import arrival_voice, push_relay
         from embodiment.daemon.app import AppConfig
         from embodiment.runs import config
 
@@ -595,5 +594,5 @@ def _listed_counters(section: str) -> dict[str, list[str]]:
     for bullet in re.split(r"\n- ", "\n" + section)[1:]:
         head = re.match(r"`([a-z_]+)`: ", bullet)
         if head:
-            listed[head.group(1)] = re.findall(r"`([a-z_]+)`", bullet[head.end():])
+            listed[head.group(1)] = re.findall(r"`([a-z_]+)`", bullet[head.end() :])
     return listed

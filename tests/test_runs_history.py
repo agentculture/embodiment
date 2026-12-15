@@ -126,9 +126,7 @@ class TestTheRoute:
         rig.call("GET", events_route(run_id))
         assert rig.core.reads == [(run_id, 799 - history.WINDOW)]
 
-    def test_the_route_says_truncated_when_the_window_missed_older_events(
-        self, rig: Rig
-    ) -> None:
+    def test_the_route_says_truncated_when_the_window_missed_older_events(self, rig: Rig) -> None:
         run_id = rig.run()
         older = [event(run_id, 1, "run.output", t="o") for _ in range(history.WINDOW + 20)]
         rig.core.add(run_id, *older, question(run_id, 900, "Which?", "a"))

@@ -150,9 +150,7 @@ class TestThePushSwitch:
         assert push["missing"] == [relay_module.ENV_WEB_PUSH]
         assert push["turn_on_with"] == relay_module.TURN_ON_WITH
 
-    def test_the_switch_and_the_hostname_push_as_before(
-        self, harness: Any, tmp_path: Path
-    ) -> None:
+    def test_the_switch_and_the_hostname_push_as_before(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(harness, tmp_path, public_hostname=HOST, web_push=True)
         assert w.app._push is not None
         fake = FakeSender()
@@ -174,9 +172,7 @@ class TestThePushSwitch:
         assert push["reason"] == relay_module.OFF_NO_HOSTNAME
         assert push["missing"] == [relay_module.ENV_PUBLIC_HOSTNAME]
 
-    def test_an_unknown_value_is_off_and_shown_invalid(
-        self, harness: Any, tmp_path: Path
-    ) -> None:
+    def test_an_unknown_value_is_off_and_shown_invalid(self, harness: Any, tmp_path: Path) -> None:
         w = base._world(
             harness, tmp_path, public_hostname=HOST, web_push=False, web_push_valid=False
         )
@@ -234,9 +230,7 @@ class TestTheCloseStopsThePushWorker:
         import time
 
         release = threading.Event()
-        relay = relay_module.open_push(
-            tmp_path, HOST, lambda: 1, lambda c, r: None, switch_on=True
-        )
+        relay = relay_module.open_push(tmp_path, HOST, lambda: 1, lambda c, r: None, switch_on=True)
         assert relay is not None
         relay.send = lambda _level: release.wait(10.0)  # a push service that never answers
         relay.on_publish("arrival", {"id": "x", "level": "urgent", "seen": False})

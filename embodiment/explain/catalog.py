@@ -308,11 +308,12 @@ Both are in 0.26.0 (D5), and both are narrow.
   draws the context's points is not built yet.
 - **Push to a phone.** Off by default: it needs `EMBODIMENT_WEB_PUSH=on` (or `1`, `true`,
   `yes`) and a public hostname; the hostname alone does not turn it on. On, an arrival of
-  level normal or urgent sends one web push to each subscribed browser: the level word and the count of unseen
-  arrivals, never any content; a quiet one sends none. The page subscribes through the
-  guarded `/api/push/key`, `/api/push/subscribe` and `/api/push/unsubscribe`, and its
-  service worker and manifest are served from the page's own origin. On an iPhone it works
-  only from the page added to the home screen. `status()["push"]` holds the counters.
+  level normal or urgent sends one web push to each subscribed browser: the level word and
+  the count of unseen arrivals, never any content; a quiet one sends none. The page
+  subscribes through the guarded `/api/push/key`, `/api/push/subscribe` and
+  `/api/push/unsubscribe`, and its service worker and manifest are served from the page's
+  own origin. On an iPhone it works only from the page added to the home screen.
+  `status()["push"]` holds the counters.
 - **A turn the daemon starts (proactive turns).** An arrival of level normal or urgent
   that the operator has not seen, with no turn running, starts ONE completion: its user
   turn is a fixed note (no operator words), the arrivals enter the prompt only inside
@@ -375,7 +376,8 @@ the written rollout and roll back, for the operator, and runs nothing.
   words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
   or `urgent` turns it on).
 - **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
-  `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on; the payload is a level and a count, never content.
+  `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on; the payload is a level
+  and a count, never content.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
@@ -399,9 +401,10 @@ list, not how it does on new ones), and one web push to an iPhone from a throwaw
 (`docs/live-test-results/2026-12-13-*.md`).
 The gateway there has no local speech or embedding backend.
 
-**NOT VERIFIED:** an arrival heard through a real speaker and microphone; barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no
-further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED
-until measured with a real speaker and microphone on the rig); the strip's points
+**NOT VERIFIED:** an arrival heard through a real speaker and microphone; barge-in stopping
+an arrival's words within 0.2 seconds (o10; the tests show only that no further sentence is
+spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED until measured
+with a real speaker and microphone on the rig); the strip's points
 against a real embedding backend; the page's Push switch on a phone after the probe (the probe
 used a throwaway page, not this daemon); a real `arrivals.json` from the live unit through the
 format 2 migration; the rollout and the roll back on the live unit; the rig (every D5 run above
