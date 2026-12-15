@@ -69,8 +69,9 @@ A file of a format its reader does not know is never read and never overwritten:
 aside as `<name>.unreadable` and a fresh file is made when something next needs one.
 
 **The default conversation for events** (owner decision, 2026-12-15). An event that names no
-conversation, or one Gwen does not have, goes to one default conversation; an event that names
-a conversation she has goes there and changes nothing. With no default yet, or once the default
+conversation, one Gwen does not have, or one another agent holds over the mesh (counted as
+`agent_named_to_default`), goes to one default conversation; an event that names a conversation
+she has goes there and changes nothing. With no default yet, or once the default
 was deleted, the next such event creates a conversation (one first row) and it becomes the
 default. Only the operator changes it, from the page or with `GET` and `POST
 /api/arrivals/default` behind the page's guard (`{"conversation_id": "<id>"}` moves it to a
@@ -159,7 +160,8 @@ The picture is not built.
 All counters are kept in memory and start at zero at each start unless stated. A counter that
 never moves is not evidence that a lane works; a counter that moves is.
 
-- `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`, and the cap.
+- `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`,
+  `agent_named_to_default`, and the cap.
 - `status["inlet"]["default"]`: the default conversation's `conversation_id` (or null) and
   whether it `exists` and is `live`, `sent_to_default`, `defaults_created`, `moves`, and the file's
   `unreadable` and `save_failures`.

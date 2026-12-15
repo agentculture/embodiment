@@ -157,7 +157,9 @@ source: dropped); each answers 200 and is counted in `status()["inlet"]` with `r
 503 `inlet-store-failed` so the relay retries). A relayed event is kept under its own key,
 `relay:<id>`, so no relayed id can take the arrival of a run Gwen started (`arrivals.json`
 format 2; a format 1 file is migrated when read). A stored event wakes the arrival
-worker. An event that names a conversation Gwen has goes there; any other goes to the one
+worker. An event that names a conversation Gwen has goes there, unless another agent holds it
+over the mesh (counted as `agent_named_to_default`, issue 134; a turn the daemon starts for an
+arrival never runs in a mesh session, `app-arrival-turn-agent-session`); any other goes to the one
 default conversation (owner decision, 2026-12-15), which the first such event creates (and the
 next one after the default is deleted), its first row the daemon's own note with `via: "event"`
 (no operator words), written once;

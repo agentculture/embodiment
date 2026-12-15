@@ -3713,6 +3713,17 @@ class DaemonApp:
         yet, the one made for it gets a first row titled from the arrival's source (its
         cleaned label, never its text), so the history lists it (N11)."""
         conversation = arrival.get(arrival_turns_module.CONVERSATION_ID)
+        if conversation and inlet_host.agent_conversation(
+            self._history(), self._mesh_session, conversation
+        ):
+            # Never a session the mesh lane holds (review M3 of PR 133, issue 134): the turn
+            # would write into the session another agent is answered from. Nothing starts.
+            self._record(
+                arrival_turns_module.ARRIVAL_TURN_AGENT_SESSION,
+                "an arrival named a conversation another agent holds; no turn was started",
+                source=ARRIVALS_SOURCE,
+            )
+            return None, ""
         if conversation:
             session = self._session_for(conversation)
             if session is not None:

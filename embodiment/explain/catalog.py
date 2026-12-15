@@ -174,12 +174,14 @@ Both are in 0.26.0 (D5), and both are narrow.
   a relay never speaks as a run Gwen started) and 503 `inlet-store-failed` (the file could not
   be saved: send it again), and 503
   `inlet-store-unavailable` when no store is bound. `status()["inlet"]` counts `accepted`,
-  `duplicate`, `refused`, `stale`, `capped` and `run_known` (in memory: zero at each start) and
-  states the cap. `text` is kept whole up to 4000 characters (one number, shared by the route and
+  `duplicate`, `refused`, `stale`, `capped`, `run_known` and `agent_named_to_default` (in
+  memory: zero at each start) and states the cap. `text` is kept whole up to 4000 characters (one number, shared by the route and
   the store). `level` is `quiet`, `normal` or `urgent`; anything else, or none, is `normal`.
   `time` is epoch seconds (a number, or a number in a string) or an ISO 8601 string (no zone is
   UTC); a missing, unparseable or future time is taken as now. `conversation` continues a
-  conversation Gwen has; an event naming none, or one she lacks, goes to the one default
+  conversation Gwen has that no other agent holds over the mesh; an event naming none, one she
+  lacks, or one another agent holds (counted as `agent_named_to_default`; embodiment issue
+  134), goes to the one default
   conversation (owner decision, 2026-12-15). With no default yet, or once it was deleted, that
   event creates a conversation whose first row (written once) is her own note that an event
   arrived (`via: "event"`, no words of the event and none of the operator), and it becomes the
@@ -400,9 +402,10 @@ the written rollout and roll back, for the operator, and runs nothing.
   `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on; the payload is a level
   and a count, never content.
 - **The default conversation for events** (owner decision, 2026-12-15). An event that names no
-  conversation, or one Gwen does not have, goes to one default conversation, made by the first
-  such event (one first row); an event that names a conversation she has goes there. The
-  operator moves the default (**Events here** on a conversation) or opens a new one (**New for
+  conversation, one Gwen does not have, or one another agent holds over the mesh, goes to one
+  default conversation, made by the first such event (one first row); an event that names a
+  conversation she has goes there. The operator moves the default (**Events here** on a
+  conversation) or opens a new one (**New for
   events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.
@@ -513,7 +516,9 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
   `arrivals-default-not-configured` (503, the route is not bound). A degradation, recorded once:
   `arrivals-default-unreadable` (the file was set aside).
 - **Proactive turns and arrival audio.** `app-arrival-turn-failed`,
-  `app-arrival-turn-no-session`, `app-arrival-turn-fault`, `app-arrival-tone-failed` (the tone
+  `app-arrival-turn-no-session`, `app-arrival-turn-agent-session` (a turn for an arrival would
+  have run in a session another agent holds over the mesh: nothing was started),
+  `app-arrival-turn-fault`, `app-arrival-tone-failed` (the tone
   could not be played) and `app-arrival-audio-fault`.
 - **Push.** Routes: `push-not-configured`, `push-no-key`, `push-bad-body`, `push-save-failed`,
   and the subscription refusals `push-refused-bad-endpoint`, `push-refused-bad-keys`,
@@ -966,7 +971,8 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 `urgent_repeats` (3).
 
 `inlet` counts what became of each relayed event: `accepted`, `duplicate`, `refused`, `stale`,
-`capped` and `run_known`, with the cap and its use, and under `default` the default
+`capped`, `run_known` and `agent_named_to_default` (an event that named a conversation another
+agent holds over the mesh, sent to the default instead), with the cap and its use, and under `default` the default
 conversation's `conversation_id` (or null), whether it `exists`, `sent_to_default`,
 `defaults_created`, `moves`, `unreadable` and `save_failures`. `arrivals` is the store:
 `enabled`, `kept`,

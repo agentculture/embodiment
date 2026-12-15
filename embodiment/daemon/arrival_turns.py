@@ -115,6 +115,10 @@ ARRIVAL_TURN_NOTE = (
 ARRIVAL_TURN_FAILED = "app-arrival-turn-failed"
 ARRIVAL_TURN_NO_SESSION = "app-arrival-turn-no-session"
 ARRIVAL_TURN_FAULT = "app-arrival-turn-fault"
+#: A turn for an arrival would have run in a session another agent holds over the mesh:
+#: nothing is started (review M3 of PR 133, embodiment issue 134; the inlet already sends
+#: such an event to the default, so this is the refusal in depth).
+ARRIVAL_TURN_AGENT_SESSION = "app-arrival-turn-agent-session"
 
 #: What :meth:`ArrivalTurns.tick` did.
 NOTHING, WAITING, SKIPPED_OFF, CAPPED = "nothing", "waiting", "skipped-off", "capped"

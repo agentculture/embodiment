@@ -247,7 +247,19 @@ class _Window:
         return len(self._all)
 
 
-_COUNTERS = (_C_ACCEPTED, _C_DUPLICATE, _C_REFUSED, _C_STALE, _C_CAPPED, _C_RUN_KNOWN)
+#: Stored events that named a conversation another agent holds over the mesh: sent to the
+#: default instead, as an event naming a conversation Gwen does not have is (review M3 of
+#: PR 133, embodiment issue 134).
+AGENT_NAMED_COUNTER = "agent_named_to_default"
+_COUNTERS = (
+    _C_ACCEPTED,
+    _C_DUPLICATE,
+    _C_REFUSED,
+    _C_STALE,
+    _C_CAPPED,
+    _C_RUN_KNOWN,
+    AGENT_NAMED_COUNTER,
+)
 #: The default's counters (``status()["inlet"]["default"]``): events sent to the default,
 #: defaults created (by an event or by the operator), and the operator's moves.
 _D_SENT, _D_CREATED, _D_MOVES = "sent_to_default", "defaults_created", "moves"
@@ -261,6 +273,8 @@ class _Route:
     conversation: Optional[str] = None
     to_default: bool = False
     fresh: bool = False
+    #: The event named a conversation another agent holds: it goes to the default.
+    agent_named: bool = False
 
 
 _BY_STATUS = {
@@ -318,24 +332,33 @@ class EventInlet:
             with self._lock:
                 self._counts[_C_REFUSED] += 1
             return _refusal(INLET_RESERVED_SOURCE_CODE, 400)
+        agent = self._agent_held(event.get("conversation"))  # outside the lock, as a move asks
         with self._lock:
-            result, stored = self._decide(self._store, event)
+            result, stored = self._decide(self._store, event, agent)
         if stored is not None:
             self._announce(stored)
         return result
 
     # -- the decision, under the lock: one id is decided once ---------------------------
+    def _agent_held(self, named: Any) -> bool:
+        """Does the event name a conversation another agent holds over the mesh? Asked
+        before the lock is taken (it reads the daemon's own state), as
+        :meth:`move_default` does."""
+        asker = self._host.agent_conversation
+        return asker is not None and valid_id(named) and bool(asker(named))
+
     def _decide(
-        self, store: arrivals.ArrivalStore, event: dict[str, Any]
+        self, store: arrivals.ArrivalStore, event: dict[str, Any], agent: bool = False
     ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
-        """(the answer, the arrival when stored)."""
+        """(the answer, the arrival when stored). *agent*: the event names a conversation
+        another agent holds, so it is routed as if it named none."""
         source = str(event[_SOURCE])
         now, tick = self._wall(), self._monotonic()
         known = store.has_relayed(event[_ID])
         if not known and not self._window.allows(source, tick):
             self._counts[_C_CAPPED] += 1
             return _answer(CAPPED), None
-        route = _Route() if known else self._route(event.get("conversation"))
+        route = _Route() if known else self._route(event.get("conversation"), agent)
         added = store.add(
             event[_ID],
             level_of(event.get(_LEVEL)),
@@ -354,6 +377,8 @@ class EventInlet:
             return self._refuse(added.status), None
         self._window.note(source, tick)
         self._counts[_C_ACCEPTED] += 1
+        if route.agent_named:
+            self._counts[AGENT_NAMED_COUNTER] += 1
         self._settle(route, added.arrival)
         return _answer(ACCEPTED), added.arrival
 
@@ -364,16 +389,18 @@ class EventInlet:
             return _refusal(INLET_STORE_FAILED_CODE, 503)
         return _refusal(INLET_BAD_EVENT_CODE, 400)
 
-    def _route(self, named: Any) -> _Route:
-        """The conversation the event names when Gwen has it (a side conversation, c40);
-        else the default when it exists; else a new id that will become the default. A new id
-        is only a name here: its first row is written once the arrival is stored."""
-        if isinstance(named, str) and named and self._host.conversation_exists(named):
+    def _route(self, named: Any, agent: bool = False) -> _Route:
+        """The conversation the event names when Gwen has it (a side conversation, c40) and
+        no other agent holds it over the mesh (*agent*: a turn there would write into the
+        session that agent is answered from; review M3 of PR 133); else the default when it
+        exists; else a new id that will become the default. A new id is only a name here:
+        its first row is written once the arrival is stored."""
+        if not agent and isinstance(named, str) and named and self._host.conversation_exists(named):
             return _Route(named)
         current = self._current_default()
         if current is not None and self._host.conversation_exists(current):
-            return _Route(current, to_default=True)
-        return _Route(new_conversation_id(), to_default=True, fresh=True)
+            return _Route(current, to_default=True, agent_named=agent)
+        return _Route(new_conversation_id(), to_default=True, fresh=True, agent_named=agent)
 
     def _settle(self, route: _Route, arrival: dict[str, Any]) -> None:
         """After the arrival is on disk, still under the lock: count it, and for a new
