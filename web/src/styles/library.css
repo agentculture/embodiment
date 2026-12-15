@@ -406,6 +406,10 @@
   .reader:has(.listen-dock) .reader-body { padding-block-end: 16rem; }
   .transport { justify-content: center; gap: 1rem; }
   .dock-end { justify-content: space-between; }
+  /* the pane toggles float over the top of the middle (app.css): the earlier conversation's bar
+     starts below them, and its thread then needs no clearance of its own */
+  .past-bar { padding-block-start: 3.25rem; }
+  .past .thread, .past .chat__empty { padding-block-start: 0.5rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
