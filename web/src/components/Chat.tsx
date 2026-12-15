@@ -471,23 +471,28 @@ export function Chat({
   const [activeId, setActiveId] = useState<string | null>(null);
   const liveRef = useRef(liveText);
   liveRef.current = liveText;
-  const baselineSeq = useRef<number | null>(null);
+  // The reply envelopes already on the page when the operator asked, and those shown since.
+  // Envelopes, not sequence numbers: the daemon's sequence begins again at 1 when it restarts,
+  // so a number kept across a reconnect would hide late replies until the next question.
+  const baseline = useRef<WeakSet<EventEnvelope<"transcript" | "reply">> | null>(null);
   const typedSerials = useRef<Set<number>>(new Set());
-  const seen = useRef<Set<number>>(new Set());
+  const seen = useRef(new WeakSet<EventEnvelope<"transcript" | "reply">>());
+  const shownCount = useRef(0);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (baselineSeq.current === null) return;
-    const base = baselineSeq.current;
+    const base = baseline.current;
+    if (base === null) return;
     const fresh: Message[] = [];
     for (const ev of replyEvents) {
-      if (ev.kind !== "reply" || seen.current.has(ev.seq) || ev.seq <= base) continue;
+      if (ev.kind !== "reply" || seen.current.has(ev) || base.has(ev)) continue;
       const serial = ev.data.turn_serial;
       if (typeof serial !== "number") continue;
       if (typedSerials.current.size > 0 && !typedSerials.current.has(serial)) continue;
-      seen.current.add(ev.seq);
+      seen.current.add(ev);
+      shownCount.current += 1;
       fresh.push({
-        key: `ev-${ev.seq}`,
+        key: `ev-${shownCount.current}`,
         role: "assistant",
         text: String(ev.data.text ?? ""),
         sources: parseSources(ev.data.sources),
@@ -555,7 +560,7 @@ export function Chat({
     lastQuestion.current = text;
     setBusy(true);
     setPending(text);
-    baselineSeq.current = replyEvents.reduce((mx, e) => Math.max(mx, e.seq), 0);
+    baseline.current = new WeakSet(replyEvents);
     setMessages((m) => [...m, { key: `u-${m.length}`, role: "user", text, sources: [] }]);
     const requestId = newRequestId();
     setActiveId(requestId);
@@ -611,9 +616,7 @@ export function Chat({
   function onClipReply({ transcript, reply, turnSerial, sources }: ClipReply) {
     setDegraded(null);
     setUnavailableRole(null);
-    if (baselineSeq.current === null) {
-      baselineSeq.current = replyEvents.reduce((mx, e) => Math.max(mx, e.seq), 0);
-    }
+    if (baseline.current === null) baseline.current = new WeakSet(replyEvents);
     if (turnSerial != null) typedSerials.current.add(turnSerial);
     onAnswer?.(transcript, sources ?? []);
     setMessages((m) => [

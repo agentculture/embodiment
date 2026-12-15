@@ -10,6 +10,15 @@ const ev = (data: Record<string, unknown>): EventEnvelope<"mesh"> => ({
 const posted = (id = "a1", over = {}) => ev({ event: "ask_posted", ask_id: id, channel: "#general", thread: "t", text: "q?", expires_at: 400, ...over });
 
 describe("foldMesh", () => {
+  it("cards keep distinct keys when a daemon restart repeats a sequence number", () => {
+    const before = { ...posted("a1"), seq: 5 };
+    const after = { ...posted("a2"), seq: 5 };
+    const contactBefore = { ...ev({ event: "agent_contacted", nick: "n", text: "hi" }), seq: 6 };
+    const contactAfter = { ...ev({ event: "agent_contacted", nick: "n", text: "hi" }), seq: 6 };
+    const keys = foldMesh([before, contactBefore, after, contactAfter]).map((c) => c.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys[0]).toBe("ask-5");
+  });
   it("an ask with no answer is waiting", () => {
     const [c] = foldMesh([posted()]);
     expect(c).toMatchObject({ type: "ask", state: "waiting", askId: "a1", question: "q?", channel: "#general" });

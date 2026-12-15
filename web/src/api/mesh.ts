@@ -58,6 +58,14 @@ const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFi
 export function foldMesh(events: readonly Mesh[]): MeshCard[] {
   const cards: MeshCard[] = [];
   const asks = new Map<string, AskCard>();
+  // A card's key is its event's sequence number, made unique: the page keeps mesh events
+  // across a reconnect, and the daemon's sequence begins again at 1 when it restarts.
+  const used = new Map<string, number>();
+  const keyOf = (base: string): string => {
+    const n = used.get(base) ?? 0;
+    used.set(base, n + 1);
+    return n === 0 ? base : `${base}~${n}`;
+  };
   for (const e of events) {
     const d = e.data;
     const conversationId = str(d.conversation_id);
@@ -66,7 +74,7 @@ export function foldMesh(events: readonly Mesh[]): MeshCard[] {
     switch (d.event) {
       case "ask_posted": {
         const card: AskCard = {
-          type: "ask", key: `ask-${e.seq}`, askId, state: "waiting", conversationId,
+          type: "ask", key: keyOf(`ask-${e.seq}`), askId, state: "waiting", conversationId,
           channel: nul(d.channel), question: str(d.text), at,
           expiresAt: typeof d.expires_at === "number" ? d.expires_at : null,
         };
@@ -78,7 +86,7 @@ export function foldMesh(events: readonly Mesh[]): MeshCard[] {
         const ask = asks.get(askId);
         if (ask) ask.state = "answered";
         cards.push({
-          type: "answer", key: `answer-${e.seq}`, askId, conversationId,
+          type: "answer", key: keyOf(`answer-${e.seq}`), askId, conversationId,
           nick: str(d.nick), channel: nul(d.channel), text: str(d.text), at,
           afterS: ask ? Math.max(0, Math.round(at - ask.at)) : null,
           late: d.late === true, afterExpiry: d.after_expiry === true,
@@ -93,7 +101,7 @@ export function foldMesh(events: readonly Mesh[]): MeshCard[] {
       }
       case "agent_contacted":
         cards.push({
-          type: "contact", key: `contact-${e.seq}`, conversationId, nick: str(d.nick),
+          type: "contact", key: keyOf(`contact-${e.seq}`), conversationId, nick: str(d.nick),
           channel: nul(d.channel), direct: d.direct === true, text: str(d.text), at,
         });
         break;
