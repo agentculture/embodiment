@@ -23,6 +23,7 @@ from embodiment.push.subscriptions import SubscriptionStore
 from tests.test_push import subscription
 
 UNREADABLE = ".unreadable"
+PLAIN_FILE = "f.json"
 
 
 class Failing:
@@ -128,7 +129,7 @@ class TestTheArrivalsStoreSetsADamagedFileAside:
 
 class TestThePushFiles:
     def test_a_passing_read_error_moves_nothing(self, tmp_path: Path, failing: Failing) -> None:
-        path = tmp_path / "f.json"
+        path = tmp_path / PLAIN_FILE
         assert files_module.write_versioned(path, 1, "k", "v")
         failing.paths.add(path)
         with pytest.raises(files_module.FileUnavailable):
@@ -136,13 +137,13 @@ class TestThePushFiles:
         assert _aside(path) == []
 
     def test_a_damaged_file_is_set_aside(self, tmp_path: Path) -> None:
-        path = tmp_path / "f.json"
+        path = tmp_path / PLAIN_FILE
         path.write_text("{bad", encoding="utf-8")
         assert files_module.read_versioned(path, 1, "k") == (None, True)
         assert len(_aside(path)) == 1
 
     def test_a_second_set_aside_never_overwrites_the_first(self, tmp_path: Path) -> None:
-        path = tmp_path / "f.json"
+        path = tmp_path / PLAIN_FILE
         path.write_text("{one", encoding="utf-8")
         files_module.read_versioned(path, 1, "k")
         path.write_text("{two", encoding="utf-8")
