@@ -250,6 +250,28 @@ class ArrivalStore:
         if set_aside(self._path) is None:
             self.save_failures += 1
 
+    def _read_file(self) -> Optional[dict[str, Any]]:
+        """The file's content: ``{}`` when there is none, or when it was damaged or of
+        another version (set aside); ``None`` when the read failed for a passing reason
+        (counted, nothing moved)."""
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, NotADirectoryError):
+            return {}
+        except ValueError:
+            self._set_aside()
+            return {}
+        except OSError:
+            self.read_failures += 1
+            return None
+        if data is None:
+            return {}  # a file that says null holds nothing, as before
+        versions = (FORMAT_VERSION, _MIGRATED_VERSION)
+        if not isinstance(data, dict) or data.get("version") not in versions:
+            self._set_aside()
+            return {}
+        return data
+
     def _load(self) -> dict[str, dict[str, Any]]:
         """The arrivals, read once. A read that failed for a reason other than "not found"
         (too many open files, a passing I/O error) is unavailable for this call only: it
@@ -257,23 +279,9 @@ class ArrivalStore:
         nothing and is counted in ``read_failures`` (review S3 of PR 133)."""
         if self._arrivals is not None:
             return self._arrivals
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, NotADirectoryError):
-            data = None
-        except ValueError:
-            self._set_aside()
-            data = None
-        except OSError:
-            self.read_failures += 1
+        data = self._read_file()
+        if data is None:
             return _NotRead()
-        if data is not None and (
-            not isinstance(data, dict)
-            or data.get("version") not in (FORMAT_VERSION, _MIGRATED_VERSION)
-        ):
-            self._set_aside()
-            data = None
-        data = data or {}
         stored = data.get("arrivals")
         stored = stored if isinstance(stored, dict) else {}
         if data.get("version") == _MIGRATED_VERSION:

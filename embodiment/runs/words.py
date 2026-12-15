@@ -203,7 +203,8 @@ class ByWords:
     ) -> str:
         question = picked[_QUESTION]
         if question.get("kind") == K_APPROVAL:
-            answer = self._approval_only(answer)
+            self._note_dropped_text(answer)
+            answer = None  # an approval by words sends the decision only
         ids = _choice_ids(question, choices)
         if ids is False:
             return self._bad_choices(question)
@@ -231,7 +232,7 @@ class ByWords:
             done = f"the decision ({parts['decision']}) was sent; the run continues with it."
         return sentence(result, ANSWER_SENT, done)
 
-    def _approval_only(self, answer: object) -> None:
+    def _note_dropped_text(self, answer: object) -> None:
         """An approval by words sends the decision only (review M1 of PR 133; the owner's
         decision of 2026-12-15: an approval by words is judged from his words alone, and the
         decider never sees the run's question). Free text the model attached would reach the

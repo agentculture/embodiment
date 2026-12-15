@@ -11,7 +11,7 @@ from __future__ import annotations
 import errno
 import json
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import pytest
 
@@ -43,8 +43,8 @@ class Failing:
 
 
 @pytest.fixture
-def failing(monkeypatch: pytest.MonkeyPatch) -> Iterator[Failing]:
-    yield Failing(monkeypatch)
+def failing(monkeypatch: pytest.MonkeyPatch) -> Failing:
+    return Failing(monkeypatch)
 
 
 def _aside(path: Path) -> list[Path]:
