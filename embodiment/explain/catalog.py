@@ -400,29 +400,28 @@ the written rollout and roll back, for the operator, and runs nothing.
   events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.
-- **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`,
-  `yes`) turns it on, and any other value is off with `switch_valid` false in
-  `status()["run_claims"]`. It needs the runs lane. After a reply of the operator's own typed,
-  recorded or spoken turn in which no run tool was called (when one was called, acted or
-  refused, the fixed honest replies already speak), and which is not empty, not a chosen
-  silence, not a failed turn's fixed text and not a spoken reply superseded before a word of
-  it was voiced, the gateway's decision model is asked one question about the reply alone, as a
-  JSON-encoded block to judge and never obey: does it state that Gwen has, in it, started,
-  stopped, steered or answered a run? At or above 0.8 a fixed
-  correction, in the conversation's language, is written to the transcript as Gwen's row
-  marked `correction: "run-claim"` and published as a `reply` event with the same marker, both
-  naming the reply they correct by its `turn_ref` (`corrects`); the page draws it as a quiet
-  line under that reply, whatever came after it, and, for a spoken turn with live voice on, it
-  is offered through the Unprompted seam within 30 seconds. When the operator spoke again
-  before the decision came, the row lands after the later reply and its wording says it
-  corrects an earlier reply, not the last one, so the model's window cannot read it as
-  correcting the later reply. A timeout, an error, an
-  answer of another shape or a lower probability adds nothing (a false correction would itself
-  be false). It runs on its own thread, so the reply is not delayed; the correction comes
-  about a second after it and does not prevent it. It is measured against its own list only
-  (`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`): on
-  2026-12-15 no clear reply was corrected in 80, and of 16 replies the wording was not tuned
-  on, 13 were judged as expected and 3 claims were missed.
+- **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
+  turns it on, and any other value is off with `switch_valid` false in `status()["run_claims"]`. It
+  needs the runs lane. After a reply of the operator's own typed, recorded or spoken turn in which
+  no run tool was called (when one was called, acted or refused, the fixed honest replies already
+  speak), and which is not empty, not a chosen silence, not a failed turn's fixed text and not a
+  spoken reply superseded before a word of it was voiced, the gateway's decision model is asked one
+  question about the reply alone, as a JSON-encoded block to judge and never obey: does it state
+  that Gwen has, in it, started, stopped, steered or answered a run? At or above 0.8 a fixed
+  correction, in the conversation's language, is written to the transcript as Gwen's row marked
+  `correction: "run-claim"` and published as a `reply` event with the same marker, both naming the
+  reply they correct by its `turn_ref` (`corrects`); the page draws it as a quiet line under the
+  reply it corrects, whatever came after it, and, for a spoken turn with live voice on, it is
+  offered through the Unprompted seam within 30 seconds. When the operator spoke again before the
+  decision came, the row lands after the later reply and its wording says it corrects an earlier
+  reply, not the last one, so the model's window cannot read it as correcting the later reply. A
+  timeout, an error, an answer of another shape or a lower probability adds nothing (a false
+  correction would itself be false). It runs on its own thread, so the reply is not delayed; the
+  correction comes about a second after it and does not prevent it. It is measured against its own
+  list only (`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`): on
+  2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`) no clear reply was corrected in
+  80, and of 16 replies the wording was not tuned on, 13 were judged as expected and 3 claims were
+  missed.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).

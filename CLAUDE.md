@@ -228,8 +228,10 @@ late wording (`late=True`: it corrects an earlier reply, not the last one). It i
 through the Unprompted seam when the turn was spoken and live voice is on, and spoken through
 `_speak_unpublished` (one `reply` event, the marked one). A timeout, error, other shape or
 lower probability adds nothing. `status()["run_claims"]` counts it. It comes about a second after
-the reply, does not prevent it, and is measured against its own list only
-(`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`; not yet run).
+the reply it corrects, does not prevent it, and is measured against its own list only
+(`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`), run on
+2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in
+80; of 16 replies the wording was not tuned on, 13 as expected and 3 claims missed.
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -578,7 +580,8 @@ embodiment/
     words.py            ByWords: steer and answer from the operator's words; never guesses
                         which question an answer is for
     claims.py           the run-claim check: the decider reads a reply with no run tool call;
-                        a claim gets a fixed correction after it; own worker; off by default
+                        a claim gets a fixed correction naming the reply it corrects;
+                        own worker; off by default
     client.py           the control client, CITED from culture-agents' reference client
                         (`reference/python-client/control_client.py`, commit 28495b2): stdlib
                         only, Unix socket only, routes AST-pinned; the cited part is hash-pinned

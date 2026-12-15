@@ -322,6 +322,19 @@ class TestTheRealtimePathIsLeftAlone:
         assert BARGE_IN_BOUND_S == 0.2
 
 
+class TestTheRunClaimCheckDocuments:
+    @pytest.mark.parametrize("doc", ["CLAUDE.md", "README.md", "docs/rollout-d5.md", "explain"])
+    def test_the_run_claim_check_is_described_as_built_and_measured(self, doc: str) -> None:
+        """Review finding 6: the measurement was run (2026-12-15), and a correction is attached
+        to the reply it names by reference, not to whatever reply it follows."""
+        text = ENTRIES[()] if doc == "explain" else (_ROOT / doc).read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        assert "2026-12-15-reply-claims.md" in flat
+        assert "not yet run" not in flat
+        assert "follows the reply" not in flat
+        assert "the reply it corrects" in flat
+
+
 # ── criterion 3: the state files carry format versions ────────────────────────────────
 
 
