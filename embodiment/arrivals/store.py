@@ -167,6 +167,21 @@ def _prune_order(arrival: dict[str, Any], key: str) -> tuple[bool, bool, float, 
     return (not arrival["seen"], arrival["origin"] != ORIGIN_RELAY, arrival["received_at"], key)
 
 
+def _text_and_time(text: Any, at: Any) -> bool:
+    """*text* is a string and *at* a number (never a bool)."""
+    return isinstance(text, str) and not isinstance(at, bool) and isinstance(at, (int, float))
+
+
+def _ids_fit(fields: tuple[Any, ...], ids: tuple[Any, ...]) -> bool:
+    """Every field is a string or absent, the first two (the event's id and its source) are
+    not empty, and no id is longer than :data:`MAX_FIELD_CHARS`."""
+    if not fields[0] or not fields[1]:
+        return False
+    if any(f is not None and not isinstance(f, str) for f in fields):
+        return False
+    return all(len(f) <= MAX_FIELD_CHARS for f in ids if f)
+
+
 def _key(event_id: str, origin: str) -> Optional[str]:
     """The store's key of an event; ``None`` for a run reader's id in the relay key space."""
     if origin == ORIGIN_RELAY:
@@ -320,9 +335,11 @@ class ArrivalStore:
             del self._relay_ids[min(self._relay_ids, key=self._relay_ids.__getitem__)]
 
     def _forget_relay_ids(self, now: float) -> None:
-        for event_id, received in list(self._relay_ids.items()):
-            if now - received > self._max_event_age_s:
-                del self._relay_ids[event_id]
+        old = [
+            e for e, received in self._relay_ids.items() if now - received > self._max_event_age_s
+        ]
+        for event_id in old:
+            del self._relay_ids[event_id]
 
     def _relay_remembered(self, event_id: str, now: float) -> bool:
         received = self._relay_ids.get(event_id)
@@ -371,13 +388,8 @@ class ArrivalStore:
         if (
             level not in LEVELS
             or origin not in ORIGINS
-            or not isinstance(text, str)
-            or isinstance(at, bool)
-            or not isinstance(at, (int, float))
-            or not event_id
-            or not source
-            or any(f is not None and not isinstance(f, str) for f in fields)
-            or any(len(f) > MAX_FIELD_CHARS for f in (event_id, run_id, conversation_id) if f)
+            or not _text_and_time(text, at)
+            or not _ids_fit(fields, (event_id, run_id, conversation_id))
         ):
             return AddResult(INVALID)
         key = _key(event_id, origin)

@@ -48,7 +48,7 @@ class TurnRig(Rig):
         return replies_module.honest_after(self.lane, before, self.counts(), language)
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> TurnRig:
     return TurnRig(tmp_path)
 

@@ -38,7 +38,7 @@ ANSWER, STOP, STEER = (
 RED, GREEN = "אדום", "ירוק"
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Rig:
     return Rig(tmp_path)
 

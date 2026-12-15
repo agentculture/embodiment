@@ -28,7 +28,6 @@ class WebPushSender:
     def __call__(
         self, subscription_info: dict[str, Any], payload: str, subject: str, urgency: str
     ) -> Optional[int]:
-        import requests
         from py_vapid import Vapid
         from pywebpush import WebPushException, webpush
 
@@ -47,6 +46,6 @@ class WebPushSender:
             )
         except WebPushException as err:
             return err.status_code
-        except (requests.RequestException, ValueError, OSError):
+        except (ValueError, OSError):  # a requests error is an OSError
             return None
         return int(getattr(answer, "status_code", 0)) or None

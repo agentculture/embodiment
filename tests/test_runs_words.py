@@ -52,7 +52,7 @@ class Rig:
         return self.tools[STEER_RUN_TOOL_NAME](**arguments)
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Rig:
     return Rig(tmp_path)
 

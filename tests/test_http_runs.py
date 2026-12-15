@@ -79,7 +79,7 @@ class Rig:
         return start(self.lane, conversation)
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
     made = Rig(tmp_path)
     try:

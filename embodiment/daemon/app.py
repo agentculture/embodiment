@@ -142,7 +142,7 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence, cast
 
 from embodiment import memory as memory_module
 from embodiment import mesh_judge, mesh_tools, safe_reason
@@ -3665,7 +3665,9 @@ class DaemonApp:
         if store is None:
             store = getattr(self._runs, "arrivals", None)
         record = store.get(arrival_id) if store is not None else None
-        return bool(record) and not record.get("seen")
+        if not record:
+            return False
+        return not record.get("seen")
 
     def _speak_unpublished(self, sentence: str) -> None:
         """One sentence through the voice with no ``reply`` event of the voice's own, for
@@ -3881,7 +3883,7 @@ class DaemonApp:
                 return json.dumps({"status": "refused", "code": ARRIVAL_GUARDED_REASON})
             return inner(*args, **kwargs)
 
-        return replace(spec, fn=guarded)
+        return cast(ToolSpec, replace(spec, fn=guarded))
 
     def _arrival_guarded_fetch(
         self, fetch: Optional[Callable[[str], Any]]
@@ -5079,9 +5081,9 @@ class DaemonApp:
         result = turn.result or TurnResult(spoken=final)
         result = replace(result, spoken=final, steps=max(result.steps, turn.steps))
         superseded = self._is_superseded(serial)
-        if superseded and not turn.handed and final:
-            # Dropped before a word reached the voice: still shown, marked.
-            self._publish_reply(final, superseded=True)
+        unheard = superseded and not turn.handed  # dropped before a word reached the voice
+        if unheard and final:
+            self._publish_reply(final, superseded=True)  # still shown, marked
         if self._voice is not None:
             self._fold_voice(self._voice)
         timing = replace(
@@ -5114,15 +5116,20 @@ class DaemonApp:
                 "add_assistant",
             )
             self._fold_session(session)
-        # Not a reply superseded before a word of it was voiced, nor a failed turn's fixed text.
-        if final and not (superseded and not turn.handed):
-            self._run_claims_after(turn, final)  # queued only: decided off this thread
+        self._claims_after_voice(turn, final, unheard)
         self._publish(
             "turn",
             {"phase": "spoken", "step_count": result.steps, **timing.to_dict()},
         )
         self._note_timing(timing)
         return result
+
+    def _claims_after_voice(self, turn: "_VoiceTurn", final: str, unheard: bool) -> None:
+        """Hand a spoken reply to the run-claim check (queued only: decided off this thread),
+        unless it is empty or was superseded before a word of it was voiced; a failed turn's
+        fixed text is left out by :meth:`_run_claims_after`."""
+        if final and not unheard:
+            self._run_claims_after(turn, final)
 
     def _end_voice_turn(self, turn: _VoiceTurn) -> None:
         """Clear *turn* as the live voice turn (if it still is) and close its mesh."""
@@ -6693,20 +6700,13 @@ class DaemonApp:
         (:meth:`_translated_seam`), each executor named in :data:`ORIGINAL_ARGUMENTS`
         wrapped with :func:`bind_original` so it receives the operator's own words.
         """
-        lane, past = self._library, self._conversations
-        todos = self._todos_available()
         if self._seam is None:
             return self._complete, self._tools
         mesh = self._mesh_turn_specs()
         runs = self._runs_turn_specs()
         started = self._arrival_turn_here() is not None  # read-only tools only (c73)
-        if (
-            translation is None
-            and not mesh
-            and not runs
-            and not started
-            and (collector is None or (lane is None and past is None and not todos))
-        ):
+        plain = translation is None and not (mesh or runs or started)
+        if plain and not self._has_typed_tools(collector):
             return self._complete, self._tools
         registry = ToolRegistry()
         pinned = translation.pinned if translation is not None else None
@@ -6716,11 +6716,7 @@ class DaemonApp:
                 return
             registry.add(spec if pinned is None else _with_original(spec, pinned))
 
-        for spec in self._tools.specs.values():
-            add(spec)
-        for spec in mesh:
-            add(spec)
-        for spec in runs:
+        for spec in (*self._tools.specs.values(), *mesh, *runs):
             add(spec)
         if collector is not None:
             self._add_library_tools(add, collector)
@@ -6730,6 +6726,17 @@ class DaemonApp:
             else self._translated_seam(self._seam, translation, target or self._default_target())
         )
         return bind_tools(seam, registry), registry
+
+    def _has_typed_tools(self, collector: Optional[Any]) -> bool:
+        """A turn with a collector has tools of its own when there is a library, the past
+        conversations or the to-dos to offer."""
+        if collector is None:
+            return False
+        return (
+            self._library is not None
+            or self._conversations is not None
+            or bool(self._todos_available())
+        )
 
     def _add_library_tools(self, add: Callable[[ToolSpec], Any], collector: Any) -> None:
         """A typed turn's library, to-do and past-conversation tools, counted."""

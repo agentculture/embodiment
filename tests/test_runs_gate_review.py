@@ -113,7 +113,7 @@ class Rig:
         return self.lane.decider.requests
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Rig:
     return Rig(tmp_path)
 

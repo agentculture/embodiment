@@ -132,6 +132,15 @@ KEPT, UNCONFIRMED, ABANDONED = "kept", "unconfirmed", "abandoned"
 _CORE_BUSY = "unavailable"
 
 
+#: What :func:`_answer_in` returns for a box its worker has not filled yet.
+_NO_ANSWER = object()
+
+
+def _answer_in(box: list[Any]) -> Any:
+    """What a worker thread put in *box*, or :data:`_NO_ANSWER` when it has not answered."""
+    return box[0] if box else _NO_ANSWER
+
+
 def _ignore(*_args: Any, **_kwargs: Any) -> None:
     """The hook a lane uses until the daemon binds its own."""
 
@@ -491,16 +500,17 @@ class RunsLane:
         worker.daemon = True
         worker.start()
         worker.join(timeout=self._bounded(budget))
-        if not box:
+        answer = _answer_in(box)  # the worker thread fills the box
+        if answer is _NO_ANSWER:
             self._count(CANCEL_REFUSALS, REFUSE_TIMEOUT)
             self._record(DEGRADED_CANCEL, f"no answer within {self._submit_deadline} s")
             return f"{REFUSE_TIMEOUT}: the stop was sent but not confirmed. Say so briefly."
-        if isinstance(box[0], CoreRefused):
-            code = code_of(box[0])
+        if isinstance(answer, CoreRefused):
+            code = code_of(answer)
             self._count(CANCEL_REFUSALS, REFUSE_CORE)
             self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {code}")
             return f"{REFUSE_CORE} ({code}): the run was not stopped. Say so briefly."
-        if isinstance(box[0], BaseException):
+        if isinstance(answer, BaseException):
             # the core did not answer: it refused nothing (review of t18, finding 2)
             self._count(CANCEL_REFUSALS, REFUSE_UNAVAILABLE)
             self._record(DEGRADED_CANCEL, f"cancel {run.run_id}: {_CORE_BUSY}")
@@ -705,7 +715,7 @@ class RunsLane:
             with self._lock:
                 self._core = "up"
 
-    def _resend(self) -> None:
+    def _resend(self) -> int:
         """Send again, with the same key and body, each plan no turn is sending. The book is
         read first and the set in flight checked per key under the lock, so a turn that
         plans meanwhile is never sent twice. How many the core answered."""

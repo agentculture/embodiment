@@ -222,12 +222,11 @@ class _Window:
     def _slide(self, now: float) -> None:
         while self._all and now - self._all[0] >= self._window_s:
             self._all.popleft()
-        for source in list(self._by_source):
-            stamps = self._by_source[source]
+        for stamps in self._by_source.values():
             while stamps and now - stamps[0] >= self._window_s:
                 stamps.popleft()
-            if not stamps:
-                del self._by_source[source]
+        for source in [s for s, stamps in self._by_source.items() if not stamps]:
+            del self._by_source[source]
 
     def allows(self, source: str, now: float) -> bool:
         self._slide(now)

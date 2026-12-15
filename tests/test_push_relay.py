@@ -62,7 +62,7 @@ class Rig:
         return [json.loads(call[1]) for call in self.sender.calls]
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Rig:
     made = Rig(tmp_path)
     made.controls["push_subscribe"](subscription("one"))

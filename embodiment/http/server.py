@@ -416,6 +416,7 @@ _CLIP_CHUNK_BYTES = 64 * 1024
 LENGTH_REQUIRED_CODE = "http-length-required"
 #: The 404 text for a path under /api that names no route.
 UNKNOWN_ROUTE_TEXT = "no such API route"
+GET_ONLY_TEXT = "this route is GET only"
 #: A text/clip route answered a refusal from the text layer (the layer recorded why).
 TEXT_REFUSED_CODE = "http-text-route-refused"
 #: Why a stream ended at its assertion's expiry (a frame comment, not a fault).
@@ -1003,8 +1004,7 @@ class _Handler(
         if route == READING_ROUTE or route.startswith(READING_ROUTE + "/"):
             self._reading_route(route, method)
             return True
-        if route == CONTEXT_POINTS_ROUTE:
-            self._context_points_route(method)
+        if self._d5_route(route, method):
             return True
         if _is_library_route(route):
             self._library_route(route, method)
@@ -1014,21 +1014,6 @@ class _Handler(
             return True
         if route == MODELS_ROUTE:
             self._models_route(method)
-            return True
-        if route == INLET_ROUTE:
-            self._inlet_route(method)
-            return True
-        if _under(route, run_routes_module.RUNS_ROUTE):
-            self._runs_route(route, method)
-            return True
-        if route == default_routes_module.ARRIVALS_DEFAULT_ROUTE:
-            self._arrivals_default_route(method)
-            return True
-        if _under(route, run_routes_module.ARRIVALS_ROUTE):
-            self._arrivals_route(route, method)
-            return True
-        if _under(route, push_routes_module.PUSH_ROUTE):
-            self._push_route(route, method)
             return True
         if route.startswith(CHAT_ROUTE + "/"):
             self._chat_result_route(route[len(CHAT_ROUTE) + 1 :], method)
@@ -1040,6 +1025,26 @@ class _Handler(
             self._refuse_unread(404, "http-unknown-route", UNKNOWN_ROUTE_TEXT)
             return True
         return False
+
+    def _d5_route(self, route: str, method: str) -> bool:
+        """Answer *route* if it is one D5 added (the context's points, the inlet, runs, the
+        default conversation for events, arrivals, push); else False. The default's route
+        is asked before the arrivals', which it sits under."""
+        if route == CONTEXT_POINTS_ROUTE:
+            self._context_points_route(method)
+        elif route == INLET_ROUTE:
+            self._inlet_route(method)
+        elif _under(route, run_routes_module.RUNS_ROUTE):
+            self._runs_route(route, method)
+        elif route == default_routes_module.ARRIVALS_DEFAULT_ROUTE:
+            self._arrivals_default_route(method)
+        elif _under(route, run_routes_module.ARRIVALS_ROUTE):
+            self._arrivals_route(route, method)
+        elif _under(route, push_routes_module.PUSH_ROUTE):
+            self._push_route(route, method)
+        else:
+            return False
+        return True
 
     def _control_or_text(self, route: str, method: str) -> None:
         if method != "POST":
@@ -1439,7 +1444,7 @@ class _Handler(
     def _context_points_route(self, method: str) -> None:
         """``GET /api/context/points``: the strip's points (D5 t20), behind the guard."""
         if method != "GET":
-            self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+            self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
             return
         self._read_route(
             "api.context.points",
@@ -1460,7 +1465,7 @@ class _Handler(
         controls = app.controls
         if route == READING_ROUTE:
             if method != "GET":
-                self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+                self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
                 return
             self._read_route(
                 "api.reading",
@@ -1544,7 +1549,7 @@ class _Handler(
             self._todo_set_route(route, method)
             return
         if method != "GET":
-            self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+            self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
             return
         app = self._app
         config = app.config
@@ -1872,11 +1877,7 @@ class _Handler(
             cited = result.get("sources")
             reply["sources"] = cited if isinstance(cited, list) else []
         if serial:
-            number = result.get("turn_serial")
-            usable = isinstance(number, int) and not isinstance(number, bool)
-            reply["turn_serial"] = number if usable else None
-            ref = result.get(TURN_REF_FIELD)  # what a run-claim correction names (D5)
-            reply[TURN_REF_FIELD] = ref if valid_ref(ref) else None
+            reply.update(_turn_marks(result))
         if silent and result.get("silent") is True:
             reply["silent"] = True
         self._send_json(200, reply)
@@ -2220,6 +2221,18 @@ def _parse_query(path: str) -> Optional[str]:
     if not text or len(text) > LIBRARY_QUERY_MAX_CHARS or not text.isprintable():
         return None
     return text
+
+
+def _turn_marks(result: dict[str, Any]) -> dict[str, Any]:
+    """A typed turn's marks for a text route's 200: ``turn_serial`` (int or null) and
+    ``turn_ref`` (the turn's reference, which a run-claim correction names, or null)."""
+    number = result.get("turn_serial")
+    usable = isinstance(number, int) and not isinstance(number, bool)
+    ref = result.get(TURN_REF_FIELD)
+    return {
+        "turn_serial": number if usable else None,
+        TURN_REF_FIELD: ref if valid_ref(ref) else None,
+    }
 
 
 def _under(route: str, base: str) -> bool:

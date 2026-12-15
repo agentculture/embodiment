@@ -58,7 +58,7 @@ class Rig:
             conn.close()
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
     made = Rig(tmp_path)
     try:
@@ -142,7 +142,7 @@ class TestTheRoutes:
 
 
 class TestTheWorkerAndTheManifestAreServed:
-    @pytest.fixture()
+    @pytest.fixture
     def served(self, tmp_path: Path) -> Iterator[Rig]:
         dist = tmp_path / "dist"
         dist.mkdir()

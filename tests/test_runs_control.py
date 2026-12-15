@@ -50,7 +50,7 @@ class World:
         return json.dumps(self.seen_results, default=str)
 
 
-@pytest.fixture()
+@pytest.fixture
 def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
