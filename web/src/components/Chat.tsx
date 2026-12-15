@@ -25,6 +25,8 @@ import { stripCitations, splitCitations } from "../api/citations";
 import { inlineDir, inlineStrongDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
 import { kindInfo } from "../api/kinds";
 import { AudioControls, SpeakButton, type ClipReply } from "./AudioControls";
+import { CorrectionLine } from "./CorrectionLine";
+import { typedCorrections } from "../api/corrections";
 import { deviceKind } from "./ReadAloud";
 
 export interface ChatProps {
@@ -45,8 +47,12 @@ export interface ChatProps {
   placeholder?: string;
   /** The earlier conversation this chat continues (d5); questions go into it. */
   conversation?: string;
-  /** That conversation's earlier turns, shown first (their sources were not kept). */
-  initialTurns?: { role: "user" | "assistant"; text: string }[];
+  /** That conversation's earlier turns, shown first (their sources were not kept). A turn
+   *  marked `correction` is drawn as a line under the reply before it (D5, run-claim check). */
+  initialTurns?: { role: "user" | "assistant"; text: string; correction?: string | null }[];
+  /** Speech events that may hold run-claim corrections (D5): each is drawn under the reply of
+   *  this chat it names by serial (only this conversation's, when `conversation` is set). */
+  corrections?: EventEnvelope<"transcript" | "reply">[];
   /** Called once per answer with the question it answered and its sources. */
   onAnswer?: (question: string, sources: ChatSource[]) => void;
   /** Start reading a cited library item aloud on this device (embodiment#107). */
@@ -115,6 +121,24 @@ interface Message {
   reasoning?: string;
   /** The turn ended in chosen silence: a quiet mark stands where the reply would be. */
   silent?: boolean;
+  /** The typed turn's serial, by which a run-claim correction finds this reply (D5). */
+  serial?: number;
+  /** The run-claim check's correction, drawn as a quiet line under the reply (D5). */
+  correction?: string;
+}
+
+/** Earlier turns as messages; a correction row becomes a line under the reply before it. */
+function historyMessages(turns: NonNullable<ChatProps["initialTurns"]>): Message[] {
+  const out: Message[] = [];
+  turns.forEach((t, i) => {
+    const prev = out[out.length - 1];
+    if (t.correction && prev?.role === "assistant") {
+      out[out.length - 1] = { ...prev, correction: t.text };
+      return;
+    }
+    out.push({ key: `h-${i}`, role: t.role, text: t.text, sources: [] });
+  });
+  return out;
 }
 
 /** The reasoning that streamed while a turn was answered, folded. */
@@ -441,10 +465,11 @@ export function Chat({
   pollMs = 3000,
   liveText = {},
   entries,
+  corrections = [],
 }: ChatProps) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>(() => {
-    const history: Message[] = (initialTurns ?? []).map((t, i) => ({ key: `h-${i}`, role: t.role, text: t.text, sources: [] }));
+    const history: Message[] = historyMessages(initialTurns ?? []);
     // Questions asked here whose answers never reached the page (it was left, or the
     // route's clock ran out): shown again and fetched, unless the history holds them.
     const recovered: Message[] = [];
@@ -475,6 +500,21 @@ export function Chat({
   const typedSerials = useRef<Set<number>>(new Set());
   const seen = useRef<Set<number>>(new Set());
   const end = useRef<HTMLDivElement>(null);
+  // Run-claim corrections already drawn, by event seq (D5).
+  const corrected = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const found = new Map<number, string>();
+    for (const c of typedCorrections(corrections, conversation)) {
+      if (corrected.current.has(c.seq) || !messages.some((m) => m.serial === c.serial)) continue;
+      corrected.current.add(c.seq);
+      found.set(c.serial, c.text);
+    }
+    if (found.size === 0) return;
+    setMessages((m) =>
+      m.map((msg) => (msg.serial !== undefined && found.has(msg.serial) ? { ...msg, correction: found.get(msg.serial) } : msg)),
+    );
+  }, [corrections, conversation, messages]);
 
   useEffect(() => {
     if (baselineSeq.current === null) return;
@@ -525,6 +565,7 @@ export function Chat({
             sources: outcome.value.sources,
             fallback: outcome.value.fallback,
             silent: outcome.value.silent,
+            serial: outcome.value.turnSerial ?? undefined,
             reveal: !calmMotion(),
             reasoning: liveReasoning(liveRef.current[id]) || undefined,
           };
@@ -587,6 +628,7 @@ export function Chat({
           sources: outcome.value.sources,
           fallback: outcome.value.fallback,
           silent: outcome.value.silent,
+          serial: outcome.value.turnSerial ?? undefined,
           reveal: !calmMotion(),
           reasoning: liveReasoning(liveRef.current[requestId]) || undefined,
         },
@@ -619,7 +661,7 @@ export function Chat({
     setMessages((m) => [
       ...m,
       { key: `u-${m.length}`, role: "user", text: transcript, sources: [] },
-      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [] },
+      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [], serial: turnSerial ?? undefined },
     ]);
   }
 
@@ -681,6 +723,7 @@ export function Chat({
                   Fixed reply: the model&apos;s answer was not used (<code>{m.fallback}</code>).
                 </p>
               )}
+              {m.correction && <CorrectionLine text={m.correction} />}
               <div className="answer-tools">
                 <SpeakButton text={stripCitations(m.text, m.sources.length)} secret={secret} clientOptions={clientOptions} />
                 {m.sources.length > 0 && (

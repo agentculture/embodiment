@@ -36,11 +36,19 @@ default in the second column. **Every lane is off by default.**
 | The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` is served from this machine's loopback, but it refuses every caller that does not present the contents of the file `inlet-credential` (mode 0600) in the state directory, which the daemon mints at the first start. Nothing shows or sends that file: **no event can arrive until the operator hands it to a relay by hand** (a relay is configured in culture-rules, not here). That is the operator step; the inlet has no further switch. Status shows its counters at zero until then. |
 | `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns it on: a normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). Any other value is off and `status()["proactive"]["switch_valid"]` reads false. Off, `status()["proactive"]["enabled"]` is false and `turn_on_with` names the setting; arrivals are still stored and still enter the operator's next turn. |
 | `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
+| `EMBODIMENT_RUN_CLAIM_CHECK` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on the run-claim check, which needs the runs lane: after a reply of the operator's own turn in which no run tool was called, the gateway's decision model is asked whether the reply claims that Gwen started, stopped, steered or answered a run; at or above 0.8 a fixed correction follows the reply (in the transcript, on the page under the reply, and spoken through the Unprompted seam when the turn was spoken and live voice is on). Any other value is off and `status()["run_claims"]["switch_valid"]` reads false. Off, `status()["run_claims"]["state"]` says so and names the setting. The correction comes about a second after the reply; it does not prevent it. |
 | `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no push | Web push needs a public hostname (a service worker needs a secure origin) and the arrivals store. Unset, `status()["push"]` reads `{"enabled": false, "reason": "off"}`. |
 
 Turn proactive turns and arrival audio on only after the first two steps below have been
 watched: set `EMBODIMENT_PROACTIVE_TURNS=on` first, then `EMBODIMENT_SPEECH_LEVEL=urgent` (the
 narrower level), then `normal` if you want it, one per start.
+
+Turn the run-claim check on (`EMBODIMENT_RUN_CLAIM_CHECK=on`) only with the runs lane on, and
+only once its measurement over its own list of replies (`scripts/measure-reply-claims.py` over
+`tests/fixtures/decider/reply-claims.json`) is recorded under `docs/live-test-results/`; that
+measurement has not been run yet. Watch `status["run_claims"]`: `asked` moves with each
+operator reply that called no run tool, `claims` and `corrections_written` move together, and
+`undecided` (by code in `undecided_codes`) says the decider did not answer in time or in shape.
 
 ## The state files
 
@@ -129,6 +137,10 @@ never moves is not evidence that a lane works; a counter that moves is.
   `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code and the
   gate's counts.
 - `context_strip`: `reads`, `refreshes`, `embed_failures` and `failures` by code.
+- `run_claims` (the run-claim check, beside `runs`): `enabled`, `switch_valid`, `state`,
+  `asked`, `claims`, `clear`, `undecided` and `undecided_codes`, `dropped_full`,
+  `corrections_written`, `closed`, `faults`, `last_latency_s`, `waiting`, `worker` and
+  `spoken` (a spoken correction's words by outcome).
 
 Every refusal and failure has a declared code; `embodiment explain` lists the codes D5 adds.
 

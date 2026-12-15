@@ -579,6 +579,12 @@ class RunsLane:
         :data:`TURN_SENT`, in the order first done) and its last refusal's code."""
         return getattr(self._here, "acted", ()), getattr(self._here, "turn_refused", None)
 
+    def run_tool_called(self, turn: Any) -> bool:
+        """Whether a run tool was called on this thread in *turn* (acted, refused or
+        neither): the run-claim check reads a reply only when none was
+        (:mod:`embodiment.runs.claims`)."""
+        return hasattr(self._here, "acted") and getattr(self._here, "turn", None) == turn
+
     def begin_tool(self) -> None:
         """A run tool call starts on this thread: nothing recorded for it yet."""
         self._here.recorded = False

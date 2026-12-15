@@ -213,6 +213,20 @@ ARRIVAL_IDS_FIELD = "arrival_ids"
 _MAX_ARRIVAL_IDS = 8
 
 
+#: Gwen's correction after a reply that claimed a run action no tool performed (D5, the
+#: run-claim check, ``embodiment/runs/claims.py``): on the assistant row of the session log,
+#: on the ``reply`` bus event and on the turn the page reads, so the page draws it as a quiet
+#: line under the reply it follows.
+CORRECTION_FIELD = "correction"
+CORRECTION_RUN_CLAIM = "run-claim"
+
+
+def _correction(row: dict[str, Any]) -> Optional[str]:
+    """``run-claim`` for Gwen's correction row, else None."""
+    value = row.get(CORRECTION_FIELD)
+    return value if _via(row) == VIA_GENERATED and value == CORRECTION_RUN_CLAIM else None
+
+
 def _started_by(row: dict[str, Any]) -> Optional[str]:
     """``arrival`` for Gwen's reply in a daemon-started turn, else None."""
     started = row.get(STARTED_BY_FIELD)
@@ -262,6 +276,8 @@ def _turns(path: Path) -> list[dict[str, Any]]:
                 # Gwen's reply in a turn the daemon started for an arrival (D5 t17)
                 STARTED_BY_FIELD: _started_by(row),
                 ARRIVAL_IDS_FIELD: _arrival_ids(row),
+                # Gwen's correction after a reply that claimed a run action (D5)
+                CORRECTION_FIELD: _correction(row),
                 # what the turn DID (tool outcomes), restored into the window with it
                 "actions": (
                     [a for a in row.get("actions") or [] if isinstance(a, str)][:8]

@@ -372,6 +372,15 @@ the written rollout and roll back, for the operator, and runs nothing.
   shows `proactive.enabled` false and `arrival_audio.enabled` false.
 - **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
   switch; the payload is a level and a count, never content.
+- **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` turns it on (it
+  needs the runs lane). After a reply of the operator's own turn in which no run tool was
+  called, the gateway's decision model is asked whether the reply claims that Gwen started,
+  stopped, steered or answered a run; when it says so (0.8 or more) a fixed correction follows
+  the reply in the transcript, on the page as a quiet line under the reply, and, for a spoken
+  turn with live voice on, in her voice at a gap. A slow, failed or unclear check adds
+  nothing. The correction comes about a second after the reply and does not prevent it. It is
+  measured against its own list of replies only (`scripts/measure-reply-claims.py`), and that
+  measurement has not been run yet; `status()["run_claims"]` counts it.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).

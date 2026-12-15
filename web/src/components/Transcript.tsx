@@ -1,4 +1,6 @@
 import type { EventEnvelope } from "../api/events";
+import { isCorrection } from "../api/corrections";
+import { CorrectionLine } from "./CorrectionLine";
 
 export interface TranscriptProps {
   entries: EventEnvelope<"transcript" | "reply">[];
@@ -21,6 +23,8 @@ export function Transcript({ entries: all }: TranscriptProps) {
   return (
     <div className="transcript">
       {entries.map((entry, index) => {
+        // A spoken reply's run-claim correction (D5): the quiet line under it, not a line of speech.
+        if (isCorrection(entry)) return <CorrectionLine key={`correction-${index}-${entry.seq}`} text={String(entry.data.text ?? "")} />;
         const role = entry.kind === "reply" ? "assistant" : String(entry.data.role ?? "user");
         const text = String(entry.data.text ?? "");
         return (

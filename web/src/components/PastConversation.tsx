@@ -18,7 +18,7 @@ export interface PastConversationProps {
   clientOptions?: HistoryClientOptions;
   onBack: () => void;
   /** Passed to the conversation's chat (citations, answers, placeholder). */
-  chat?: Pick<ChatProps, "onOpenCitation" | "onAnswer" | "placeholder" | "clientOptions" | "liveText" | "entries">;
+  chat?: Pick<ChatProps, "onOpenCitation" | "onAnswer" | "placeholder" | "clientOptions" | "liveText" | "entries" | "corrections">;
 }
 
 export function PastConversation({ conversation, secret = "", clientOptions, onBack, chat }: PastConversationProps) {
@@ -61,7 +61,7 @@ export function PastConversation({ conversation, secret = "", clientOptions, onB
           key={conversation.id}
           secret={secret}
           conversation={conversation.id}
-          initialTurns={turns.map((t) => ({ role: t.role, text: t.text }))}
+          initialTurns={turns.map((t) => ({ role: t.role, text: t.text, correction: t.correction }))}
           {...chat}
         />
       )}

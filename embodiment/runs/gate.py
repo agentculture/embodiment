@@ -291,6 +291,12 @@ class RunGate:
     def bind(self, record: Callable[[str, str], None]) -> None:
         self._record = record
 
+    @property
+    def decider(self) -> Optional[Any]:
+        """The decider client this gate asks (``None`` when not configured); the run-claim
+        check asks the same one, with the same deadline."""
+        return self._decider
+
     def decide(self, proposal: Proposal) -> Decision:
         """Ask the decider; allowed only when both questions reach their thresholds."""
         if self._decider is None:
