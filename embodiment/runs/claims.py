@@ -130,9 +130,12 @@ POLL_S = 0.1
 #: long enough for Gwen to finish speaking the reply it corrects; after it the words are
 #: dropped (the correction stays in the chat and the transcript).
 CORRECTION_SPEECH_WINDOW_S = 30.0
-#: How long the daemon waits for the conversation (a turn still writing) before it gives up
-#: writing the correction's row. A choice.
-WRITE_WAIT_S = 30.0
+#: How long the daemon waits for the conversation (a turn still running) before it gives up
+#: writing the correction's row. A choice: longer than the chat route's own bound on a typed
+#: turn (65.25 s), because at 30 s a next turn of 38 s lost the row (seen live, 2026-12-15).
+#: Waiting costs little: the daemon runs one turn at a time, so no other reply finishes
+#: meanwhile, and a stopping daemon ends the wait at once. The page's line comes with the row.
+WRITE_WAIT_S = 120.0
 #: Turns remembered as checked, so a reply is checked once.
 _SEEN_KEPT = 256
 #: The source label the Unprompted seam counts these words under.

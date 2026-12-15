@@ -23,6 +23,7 @@ from embodiment.daemon import app as app_module
 from embodiment.daemon import history as history_module
 from embodiment.daemon.app import AppConfig
 from embodiment.decider import DECIDER_TIMEOUT, DeciderAnswer, DeciderClient
+from embodiment.http import server as http_server
 from embodiment.runs import claims as claims_module
 from embodiment.runs import gate as gate_module
 from embodiment.runs import replies as replies_module
@@ -387,6 +388,49 @@ class TestTheWrite:
             h.app._stopping = False
             release.set()
             holder.join(2.0)
+
+    def test_the_wait_outlasts_the_chat_routes_bound_on_a_typed_turn(self) -> None:
+        assert C.WRITE_WAIT_S > http_server.DEFAULT_CHAT_TIMEOUT_S
+
+    def test_a_turn_that_holds_the_conversation_for_40_seconds_still_gets_the_row(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """Seen live (2026-12-15): the next turn took 38 s and the correction was not kept."""
+        h = _built(harness, tmp_path, _says(CLAIM))
+        h.app.controls().chat(TYPED)
+        conversation = str(h.app._session.session_id)
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold() -> None:
+            with h.app._conversation:
+                held.set()
+                release.wait(5.0)
+
+        me = threading.get_ident()
+        real = h.app._clock
+        mine: list[float] = []
+
+        def clock() -> float:
+            """This thread's clock: 0, then 40 s later, when the holding turn ends."""
+            if threading.get_ident() != me:
+                return real()
+            mine.append(0.0 if not mine else 40.0)
+            if len(mine) > 1:
+                release.set()
+            return mine[-1]
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        held.wait(2.0)
+        h.app._clock = clock
+        try:
+            written = h.app._run_claim_write(_correction(conversation))
+        finally:
+            h.app._clock = real
+            release.set()
+            holder.join(2.0)
+        assert written == HEBREW_LATE  # "ref-1" is not the last reply's reference
 
     def test_an_unknown_conversation_is_not_written(self, harness: Any, tmp_path: Path) -> None:
         h = _built(harness, tmp_path)
