@@ -48,6 +48,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `run-refused-no-decider` has its own fixed reply in Hebrew and English (review of PR 133, S5; `replies.NO_DECIDER`): Gwen says run control is off because no decision model is available; it had said she could not confirm the request and asked him to say it again, which cannot succeed.
 - A run tool that raises is still recorded as called in its turn (review of PR 133, S6; `runs/tool.py` `counted`, in a `finally`): a raise after the core took the run would otherwise have let the run-claim check read that turn's reply as one with no run tool call and correct it after a real action. No raise that reaches it is known; the tools return their refusals as values.
 - The run-claim check writes no correction while the daemon is closing (review of PR 133, S7): `DaemonApp._run_claim_write` read `_stopping` only while it waited for the conversation's lock, so a lock that was free when the close began still let the row be written; it now reads it again once it holds the lock.
+- The page: a successful answer keeps its key (review of PR 133, S8; `web/src/components/RunControls.tsx`): the buttons come back before the answered question leaves the list, and a second press of the same answer sent a second answer under a new key; it now replays the first. A different answer still gets its own key; the steer field is unchanged.
 
 ## [0.26.0] - 2026-12-13
 

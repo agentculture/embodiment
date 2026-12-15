@@ -116,7 +116,9 @@ function QuestionBlock({ run, question, secret = "", clientOptions, onChanged, o
     const key = sendKey.keyFor(JSON.stringify([question.id, said]));
     const ok = await go(() => answerRun(run.runId, question.id, said, key, secret, clientOptions), "Sent");
     if (!ok) return;
-    sendKey.clear();
+    // The key is kept after a success (review of PR 133, S8): the buttons come back before the
+    // answered question leaves the list, and a second press of the same answer must replay it,
+    // not send a second answer under a new key. A different answer still gets its own key.
     setText("");
     setPicked([]);
     onNote?.("Answered", what);
