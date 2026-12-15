@@ -232,3 +232,38 @@ describe("a correction that comes after a later reply", () => {
     expect(screen.getAllByRole("note", { name: "Correction" })).toHaveLength(1);
   });
 });
+
+// ── after a daemon restart serials and sequence numbers begin again (review finding 3) ──
+
+describe("a correction across a daemon restart", () => {
+  it("does not attach to a new reply that has the old reply's serial", async () => {
+    // Before the restart: serial 7 (r-old) was corrected. After it, a new reply is serial 7 again.
+    const fetchFn = fetchOk({ ok: true, reply: CLAIM, sources: [], turn_serial: 7, turn_ref: "r-new" });
+    const old = correction(10, { corrects: "r-old", corrects_serial: 7 }); // as the older page read it
+    const { rerender } = render(<Chat secret="k" clientOptions={{ fetchFn }} corrections={[old]} />);
+    await send(ASK);
+    await screen.findByText(CLAIM);
+    rerender(<Chat secret="k" clientOptions={{ fetchFn }} corrections={[old]} />);
+    expect(screen.queryByRole("note", { name: "Correction" })).toBeNull();
+  });
+
+  it("draws a new correction whose sequence number was used before the restart", async () => {
+    const fetchFn = fetchSeq(
+      { ok: true, reply: CLAIM, sources: [], turn_serial: 1, turn_ref: "r1" },
+      { ok: true, reply: LATER, sources: [], turn_serial: 1, turn_ref: "r2" },
+    );
+    const { rerender } = render(<Chat secret="k" clientOptions={{ fetchFn }} corrections={[]} />);
+    await send(ASK);
+    await screen.findByText(CLAIM);
+    const before = correction(3, { corrects: "r1" });
+    rerender(<Chat secret="k" clientOptions={{ fetchFn }} corrections={[before]} />);
+    await within(answerOf(CLAIM)).findByRole("note", { name: "Correction" });
+    // the daemon restarts: its events begin at 1 again, and the stream holds the new ones only
+    await send("and the weather?");
+    await screen.findByText(LATER);
+    const after = correction(3, { corrects: "r2", text: "second" });
+    rerender(<Chat secret="k" clientOptions={{ fetchFn }} corrections={[after]} />);
+    const line = await within(answerOf(LATER)).findByRole("note", { name: "Correction" });
+    expect(line).toHaveTextContent("second");
+  });
+});

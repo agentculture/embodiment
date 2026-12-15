@@ -507,14 +507,15 @@ export function Chat({
   const seen = useRef(new WeakSet<EventEnvelope<"transcript" | "reply">>());
   const shownCount = useRef(0);
   const end = useRef<HTMLDivElement>(null);
-  // Run-claim corrections already drawn, by event seq (D5).
-  const corrected = useRef<Set<number>>(new Set());
+  // Run-claim corrections already drawn (D5): envelopes, never sequence numbers, which begin
+  // again when the daemon restarts.
+  const corrected = useRef(new WeakSet<EventEnvelope<"transcript" | "reply">>());
 
   useEffect(() => {
     const found = new Map<string, string>();
     for (const c of typedCorrections(corrections, conversation)) {
-      if (corrected.current.has(c.envelope.seq) || !messages.some((m) => m.turnRef === c.corrects)) continue;
-      corrected.current.add(c.envelope.seq);
+      if (corrected.current.has(c.envelope) || !messages.some((m) => m.turnRef === c.corrects)) continue;
+      corrected.current.add(c.envelope);
       found.set(c.corrects, c.text);
     }
     if (found.size === 0) return;
