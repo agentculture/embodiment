@@ -113,7 +113,25 @@ class TestTheDaemonNeverStartsATurnInAnAgentsSession:
     def test_the_session_is_refused_directly(self, harness: Any, tmp_path: Path) -> None:
         w = self._agent_world(harness, tmp_path)
         arrival = {at.CONVERSATION_ID: AGENT_CONV, "source": "workflow", "kind": "event"}
-        assert w.app._arrival_session(arrival) == (None, "")
+        assert w.app._arrival_session(arrival) == (None, at.AGENT_HELD)
+
+    def test_it_does_not_hold_back_the_arrivals_after_it(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """One stored there by an older release is given up at once, not asked again every
+        half minute ahead of every other arrival until it is seen or too old."""
+        w = self._agent_world(harness, tmp_path)
+        w.arrive(event_id="run:r1:6")  # a later one, in the live conversation
+        before = len(w.script.calls)
+        w.tick()
+        w.tick()
+        assert len(w.script.calls) == before + 1
+
+    def test_it_is_counted_as_given_up_once(self, harness: Any, tmp_path: Path) -> None:
+        w = self._agent_world(harness, tmp_path)
+        w.tick()
+        w.tick()
+        assert w.proactive()["given_up"] == 1
 
 
 # ── S1: the arrivals read and "mark seen" work with the runs lane off ──────────────

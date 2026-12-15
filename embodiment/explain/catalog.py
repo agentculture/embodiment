@@ -524,7 +524,8 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
   `arrivals-default-unreadable` (the file was set aside).
 - **Proactive turns and arrival audio.** `app-arrival-turn-failed`,
   `app-arrival-turn-no-session`, `app-arrival-turn-agent-session` (a turn for an arrival would
-  have run in a session another agent holds over the mesh: nothing was started),
+  have run in a session another agent holds over the mesh: nothing was started and the
+  arrival was given up, it stays on the page),
   `app-arrival-turn-fault`, `app-arrival-tone-failed` (the tone
   could not be played) and `app-arrival-audio-fault`.
 - **Push.** Routes: `push-not-configured`, `push-no-key`, `push-bad-body`, `push-save-failed`,

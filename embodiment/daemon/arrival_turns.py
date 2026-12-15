@@ -119,6 +119,10 @@ ARRIVAL_TURN_FAULT = "app-arrival-turn-fault"
 #: nothing is started (review M3 of PR 133, embodiment issue 134; the inlet already sends
 #: such an event to the default, so this is the refusal in depth).
 ARRIVAL_TURN_AGENT_SESSION = "app-arrival-turn-agent-session"
+#: What the host answers beside no session when the arrival names a conversation another
+#: agent holds: its arrivals are given up at once (never asked again), so they do not stand
+#: ahead of every other arrival until they are seen or too old.
+AGENT_HELD = "agent_held"  # a marker between the host and the worker, not a recorded code
 
 #: What :meth:`ArrivalTurns.tick` did.
 NOTHING, WAITING, SKIPPED_OFF, CAPPED = "nothing", "waiting", "skipped-off", "capped"
@@ -352,6 +356,8 @@ class ArrivalTurns:
         if backing_off:
             return FAILED
         session, conversation = host.session_for(batch[0])
+        if session is None and conversation == AGENT_HELD:
+            return self._give_up(batch)
         if session is None:
             return self._no_session(host, now)
         with self._lock:
@@ -366,6 +372,17 @@ class ArrivalTurns:
             generation=generation,
         )
         return self._finish(host, turn, session, self._complete(host, turn, session))
+
+    def _give_up(self, batch: Sequence[dict[str, Any]]) -> str:
+        """No turn will ever start for these arrivals (the host recorded why): they leave the
+        ones that may start a turn, counted once each. They stay on the page."""
+        with self._lock:
+            for arrival in batch:
+                arrival_id = arrival[ARRIVAL_ID]
+                if self._attempts.get(arrival_id, 0) < MAX_ARRIVAL_TURN_ATTEMPTS:
+                    self._attempts[arrival_id] = MAX_ARRIVAL_TURN_ATTEMPTS
+                    self._counts[_GIVEN_UP] += 1
+        return FAILED
 
     def _no_session(self, host: ArrivalHost, now: float) -> str:
         """No conversation to continue: recorded once per outage, asked again later."""

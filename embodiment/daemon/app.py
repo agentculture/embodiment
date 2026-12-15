@@ -3732,7 +3732,7 @@ class DaemonApp:
                 "an arrival named a conversation another agent holds; no turn was started",
                 source=ARRIVALS_SOURCE,
             )
-            return None, ""
+            return None, arrival_turns_module.AGENT_HELD  # given up at once, never asked again
         if conversation:
             session = self._session_for(conversation)
             if session is not None:
