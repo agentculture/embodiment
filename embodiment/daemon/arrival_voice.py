@@ -149,6 +149,43 @@ class AudioHost:
     record: Callable[[str, str], None]
 
 
+class QuietReplies:
+    """The voice's bus as the arrival words see it (review finding 5).
+
+    The daemon publishes an arrival reply once, whole and marked ``started_by``, when it
+    keeps it. ``Voice.speak`` publishes each sentence it is given as a ``reply`` of its own,
+    so speaking those words would show the reply a second time, unmarked. While
+    :meth:`quiet` is held on a thread, a ``reply`` that thread publishes is not passed on
+    (counted in :attr:`withheld`); every other publish, and any publish on another thread,
+    goes to the bus unchanged. ``Voice`` and its barge-in are not changed.
+    """
+
+    def __init__(self, bus: Any) -> None:
+        self.bus = bus
+        self._local = threading.local()
+        self.withheld = 0
+
+    def publish(self, kind: str, data: Optional[dict[str, Any]] = None) -> Any:
+        if kind == "reply" and getattr(self._local, "quiet", False):
+            self.withheld += 1
+            return None
+        return self.bus.publish(kind, data)
+
+    def quiet(self) -> "_Quiet":
+        return _Quiet(self._local)
+
+
+class _Quiet:
+    def __init__(self, local: threading.local) -> None:
+        self._local = local
+
+    def __enter__(self) -> None:
+        self._local.quiet = True
+
+    def __exit__(self, *_exc: object) -> None:
+        self._local.quiet = False
+
+
 @dataclass(frozen=True)
 class _Words:
     key: str

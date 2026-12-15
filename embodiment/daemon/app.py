@@ -3373,7 +3373,7 @@ class DaemonApp:
         self._arrival_voice = arrival_voice_module.ArrivalVoice(
             arrival_voice_module.AudioHost(
                 play=self._arrival_play,
-                speak=self._voice_speak,
+                speak=self._arrival_speak,
                 live=self._live_voice_on,
                 floor_held=self._arrival_floor_held,
                 busy=self._arrival_speaking,
@@ -3526,6 +3526,21 @@ class DaemonApp:
         return self._safely(
             lambda: endpoint.play(pcm), arrival_voice_module.ARRIVAL_TONE_FAILED, "arrival tone"
         )
+
+    def _arrival_speak(self, sentence: str) -> None:
+        """One sentence of an arrival's words through the voice, with no second ``reply``
+        event: :meth:`_arrival_write` already published the reply, marked. The voice's
+        bus is wrapped once in :class:`arrival_voice.QuietReplies`, quiet on this thread
+        only while this sentence is spoken."""
+        voice = self._voice
+        bus = getattr(voice, "_bus", None)
+        if voice is None or bus is None:
+            raise RuntimeError("no voice to speak the arrival's words through")
+        if not isinstance(bus, arrival_voice_module.QuietReplies):
+            bus = arrival_voice_module.QuietReplies(bus)
+            voice._bus = bus
+        with bus.quiet():
+            self._voice_speak(sentence)
 
     def _tick_arrivals(self) -> str:
         """One look at the arrivals waiting; at most one turn started (what it did)."""

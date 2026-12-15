@@ -45,8 +45,28 @@ def _played(w: base.World) -> list[bytes]:
 
 
 def _voiced(w: base.World) -> list[str]:
-    """What the voice spoke (its own reply events carry no daemon marker)."""
-    return [e.data["text"] for e in w.h.events(base.REPLY) if at.STARTED_BY_FIELD not in e.data]
+    """What the voice spoke: the sentences it synthesised (see :func:`_world`)."""
+    return list(w.synthesised)
+
+
+def _world(harness: Any, tmp_path: Path, *steps: Any, **kw: Any) -> base.World:
+    """A world whose voice records each sentence it synthesises."""
+    w = base._world(harness, tmp_path, *steps, **kw)
+    w.synthesised = []
+    voice = w.app._voice
+
+    def synthesize(sentence: str, config: Any) -> bytes:
+        w.synthesised.append(sentence)
+        return MARK
+
+    if voice is not None:
+        voice._synthesize = synthesize
+    return w
+
+
+def _visible_replies(w: base.World) -> list[str]:
+    """Every ``reply`` event the page's transcript would show."""
+    return [e.data["text"] for e in w.h.events(base.REPLY)]
 
 
 def _floor_taken(w: base.World) -> None:
@@ -73,7 +93,7 @@ class TestTheTone:
     def test_a_relayed_event_plays_the_tone_through_the_playback_path(
         self, harness: Any, tmp_path: Path
     ) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         before = len(_played(w))
         send(w, level=st.NORMAL)
         w.app._arrival_voice.pump()
@@ -81,19 +101,19 @@ class TestTheTone:
         assert _audio(w)[K_TONES][av.PLAYED] == 1
 
     def test_an_urgent_one_plays_it(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         send(w, level=st.URGENT)
         w.app._arrival_voice.pump()
         assert av.tone_pcm() in _played(w)
 
     def test_a_quiet_one_plays_nothing(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         send(w, level=st.QUIET)
         w.app._arrival_voice.pump()
         assert av.tone_pcm() not in _played(w)
 
     def test_nothing_plays_while_the_floor_is_held(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         _floor_taken(w)
         send(w, level=st.URGENT)
         w.app._arrival_voice.pump()
@@ -101,7 +121,7 @@ class TestTheTone:
         assert _audio(w)[K_TONES][av.SKIPPED_FLOOR_HELD] == 1
 
     def test_nothing_plays_with_live_voice_off(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         endpoint = w.app._ear_endpoint
         w.app.detach_ear()
         send(w, level=st.URGENT)
@@ -110,7 +130,7 @@ class TestTheTone:
         assert _audio(w)[K_TONES][av.SKIPPED_VOICE_OFF] == 1
 
     def test_the_route_does_not_wait_for_the_tone(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         send(w, level=st.NORMAL)
         assert av.tone_pcm() not in _played(w)  # the worker plays it, not the route
 
@@ -119,10 +139,36 @@ class TestTheTone:
 
 
 class TestTheWords:
+    def test_one_spoken_arrival_reply_is_one_visible_reply(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """The reply is published once, marked, by the daemon; speaking it adds no second,
+        unmarked copy sentence by sentence (review finding 5)."""
+        w = _world(harness, tmp_path, None, ModelResponse(content=LONG))
+        _replied(w)
+        w.app._arrival_voice.pump()
+        assert _audio(w)[K_WORDS][av.SPOKEN] == 1
+        assert len(_voiced(w)) == 3
+        assert _visible_replies(w) == [LONG]
+        marked = w.h.events(base.REPLY)[0].data
+        assert marked[at.STARTED_BY_FIELD] == at.STARTED_BY_ARRIVAL
+
+    def test_a_voice_turn_still_publishes_its_own_sentences(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """Only the arrival worker's words are kept off the bus: the voice's other replies
+        are published as before."""
+        w = _world(harness, tmp_path)
+        _replied(w)
+        w.app._arrival_voice.pump()
+        w.h.clear()
+        w.app._voice_speak("Hello there.")
+        assert _visible_replies(w) == ["Hello there."]
+
     def test_the_daemon_started_reply_is_spoken_at_a_gap(
         self, harness: Any, tmp_path: Path
     ) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         _replied(w)
         w.app._arrival_voice.pump()
         assert _voiced(w) == [base.SAID]
@@ -130,7 +176,7 @@ class TestTheWords:
         assert _audio(w)["unprompted"]["by_source"] == {av.SOURCE: 1}
 
     def test_they_wait_while_the_floor_is_held(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         _replied(w)
         _floor_taken(w)
         w.app._arrival_voice.pump()
@@ -141,7 +187,7 @@ class TestTheWords:
         assert _voiced(w) == [base.SAID]
 
     def test_past_the_window_they_are_not_spoken(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         _replied(w)
         _floor_taken(w)
         w.app._arrival_voice._wall = lambda: time.time() + av.ARRIVAL_SPEECH_WINDOW_S + 1.0
@@ -153,7 +199,7 @@ class TestTheWords:
     def test_the_arrival_stays_in_the_chat_when_unspoken(
         self, harness: Any, tmp_path: Path
     ) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         conversation = w.live()
         w.arrive(conversation=conversation)
         w.tick()
@@ -165,7 +211,7 @@ class TestTheWords:
         assert w.store.get("run:r1:5") is not None
 
     def test_live_voice_off_says_nothing(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         w.app.detach_ear()
         _replied(w)
         w.app._arrival_voice.pump()
@@ -173,7 +219,7 @@ class TestTheWords:
         assert _audio(w)[K_WORDS][av.SKIPPED_VOICE_OFF] == 1
 
     def test_a_quiet_arrival_starts_no_words(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         w.live()
         w.arrive(level=st.QUIET)
         w.h.clear()
@@ -189,17 +235,17 @@ class TestTheCap:
     def test_the_default_hears_nothing_and_status_says_how_to_turn_it_on(
         self, harness: Any, tmp_path: Path
     ) -> None:
-        w = base._world(harness, tmp_path, released_defaults=True)
+        w = _world(harness, tmp_path, released_defaults=True)
         assert _audio(w)["speaks"] == []
         assert _audio(w)["enabled"] is False
         assert av.ENV_SPEECH_LEVEL in _audio(w)["state"]
 
     def test_normal_hears_normal_and_urgent(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         assert _audio(w)["speaks"] == [st.NORMAL, st.URGENT]
 
     def test_urgent_only_holds_back_a_normal_arrival(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         w.app._arrival_voice = av.ArrivalVoice(w.app._arrival_voice._host, level=st.URGENT)
         send(w, level=st.NORMAL)
         _replied(w, level=st.NORMAL)
@@ -234,7 +280,7 @@ class TestBargeIn:
     def test_a_speech_onset_stops_the_words_within_the_bound(
         self, harness: Any, tmp_path: Path
     ) -> None:
-        w = base._world(harness, tmp_path, None, ModelResponse(content=LONG))
+        w = _world(harness, tmp_path, None, ModelResponse(content=LONG))
         _replied(w)
         endpoint = w.app._ear_endpoint
         synthesised: list[str] = []
@@ -258,7 +304,7 @@ class TestBargeIn:
         assert _audio(w)[K_WORDS][av.INTERRUPTED] == 1
 
     def test_the_tone_is_stopped_by_the_same_path(self, harness: Any, tmp_path: Path) -> None:
-        w = base._world(harness, tmp_path)
+        w = _world(harness, tmp_path)
         endpoint = w.app._ear_endpoint
         send(w, level=st.URGENT)
         w.app._arrival_voice.pump()
@@ -271,7 +317,7 @@ class TestBargeIn:
 
 
 def test_the_worker_starts_and_stops_with_the_arrival_turns(harness: Any, tmp_path: Path) -> None:
-    w = base._world(harness, tmp_path)
+    w = _world(harness, tmp_path)
     w.app._start_arrival_turns()
     try:
         send(w, level=st.URGENT)
@@ -281,3 +327,48 @@ def test_the_worker_starts_and_stops_with_the_arrival_turns(harness: Any, tmp_pa
             time.sleep(0.01)
     finally:
         assert w.app._stop_arrival_turns(2.0) is True
+
+
+# ── the arrival words keep off the bus only on their own thread (review finding 5) ──
+
+
+class _Recording:
+    def __init__(self, sent: list[str]) -> None:
+        self.sent = sent
+
+    def publish(self, kind: str, data: Any = None) -> Any:
+        self.sent.append(kind)
+        return data
+
+
+class TestQuietReplies:
+    def test_a_reply_on_the_quiet_thread_is_withheld(self) -> None:
+        sent: list[str] = []
+        bus = av.QuietReplies(_Recording(sent))
+        with bus.quiet():
+            assert bus.publish("reply", {"text": "x"}) is None
+            bus.publish("state", {"component": "voice", "status": "spoken"})
+        bus.publish("reply", {"text": "y"})
+        assert sent == ["state", "reply"]
+        assert bus.withheld == 1
+
+    def test_another_thread_publishes_while_one_is_quiet(self) -> None:
+        import threading
+
+        sent: list[str] = []
+        bus = av.QuietReplies(_Recording(sent))
+        with bus.quiet():
+            other = threading.Thread(target=lambda: bus.publish("reply", {"text": "z"}))
+            other.start()
+            other.join(5.0)
+        assert sent == ["reply"]
+
+    def test_with_no_voice_the_words_fail_and_publish_nothing(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = _world(harness, tmp_path)
+        w.app._voice = None
+        w.h.clear()
+        with pytest.raises(RuntimeError):
+            w.app._arrival_speak("Hello.")
+        assert _visible_replies(w) == []
