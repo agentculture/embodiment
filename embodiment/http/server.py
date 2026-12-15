@@ -133,6 +133,7 @@ from urllib.parse import unquote
 
 from embodiment.arrivals import store as arrivals_store
 from embodiment.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from embodiment.daemon.history import TURN_REF_FIELD, valid_ref
 from embodiment.daemon.text_turns import (
     MAX_CLIP_BYTES,
     MAX_TEXT_CHARS,
@@ -1857,8 +1858,9 @@ class _Handler(
         silent: bool = False,
     ) -> None:
         """A text route's 200. ``serial`` adds ``turn_serial`` (int or null; chat and
-        clip both run a typed turn), ``sources`` the chat's cited records, ``silent``
-        the chat's ``"silent": true``, present only when the turn chose silence."""
+        clip both run a typed turn) and ``turn_ref`` (the turn's reference, or null),
+        ``sources`` the chat's cited records, ``silent`` the chat's ``"silent": true``,
+        present only when the turn chose silence."""
         if self._text_refusal(outcome) or self._layer_refusal(outcome.result):
             return
         result = outcome.result
@@ -1873,6 +1875,8 @@ class _Handler(
             number = result.get("turn_serial")
             usable = isinstance(number, int) and not isinstance(number, bool)
             reply["turn_serial"] = number if usable else None
+            ref = result.get(TURN_REF_FIELD)  # what a run-claim correction names (D5)
+            reply[TURN_REF_FIELD] = ref if valid_ref(ref) else None
         if silent and result.get("silent") is True:
             reply["silent"] = True
         self._send_json(200, reply)

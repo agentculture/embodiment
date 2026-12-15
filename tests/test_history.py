@@ -213,3 +213,34 @@ def test_a_conversation_summary_names_the_agent(tmp_path: Path) -> None:
         ConversationHistory(tmp_path).conversation("agent1")["conversation"]["agent"]
         == "thor-lobes"
     )
+
+
+def test_a_reply_row_carries_its_reference_and_a_correction_names_the_one_it_corrects(
+    tmp_path: Path,
+) -> None:
+    """D5, the run-claim check: the page attaches a correction by reference, never by place."""
+    marked = {h.CORRECTION_FIELD: h.CORRECTION_RUN_CLAIM}
+    rows = [
+        _turn("user", "q", 1.0),
+        {**_turn("assistant", "claimed", 2.0), h.TURN_REF_FIELD: "r1"},
+        _turn("user", "q2", 3.0),
+        {**_turn("assistant", "later", 4.0), h.TURN_REF_FIELD: "r2", h.CORRECTS_FIELD: "r1"},
+        {**_turn("assistant", "fix", 5.0), **marked, h.CORRECTS_FIELD: "r1"},
+        {**_turn("assistant", "bad", 6.0), **marked, h.CORRECTS_FIELD: "../x"},
+        {**_turn("user", "q3", 7.0), h.TURN_REF_FIELD: "r3"},
+        {**_turn("assistant", "huge", 8.0), h.TURN_REF_FIELD: "x" * 65},
+    ]
+    _log(tmp_path, "ddd", rows, 100)
+    got = ConversationHistory(tmp_path).conversation("ddd")
+    assert got is not None
+    turns = got["turns"]
+    assert [t[h.TURN_REF_FIELD] for t in turns] == [None, "r1", None, "r2", None, None, None, None]
+    # only a correction row names what it corrects; a bad reference is dropped
+    assert [t[h.CORRECTS_FIELD] for t in turns] == [None, None, None, None, "r1", None, None, None]
+
+
+def test_valid_ref_is_short_and_plain() -> None:
+    assert h.valid_ref("0123abcdef")
+    assert not h.valid_ref("")
+    assert not h.valid_ref("a/b")
+    assert not h.valid_ref(5)

@@ -1,5 +1,5 @@
 import type { EventEnvelope } from "../api/events";
-import { isCorrection } from "../api/corrections";
+import { isCorrection, spokenLines } from "../api/corrections";
 import { CorrectionLine } from "./CorrectionLine";
 
 export interface TranscriptProps {
@@ -16,7 +16,8 @@ export interface TranscriptProps {
 export function Transcript({ entries: all }: TranscriptProps) {
   // Typed turns are published with `typed: true` (daemon/app.py run_text_turn) and
   // the chat already shows them; this log is the room's spoken conversation only.
-  const entries = all.filter((e) => e.data.typed !== true);
+  // A spoken correction stands at the end of the turn it names (D5), never after a later one.
+  const entries = spokenLines(all.filter((e) => e.data.typed !== true));
   if (entries.length === 0) {
     return <p className="transcript__empty">No speech yet.</p>;
   }

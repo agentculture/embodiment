@@ -6231,9 +6231,12 @@ class TestTextTurns:
         assert answer["ok"] is True, answer
         assert isinstance(answer["turn_serial"], int)
         assert answer["turn_serial"] == chat["turn_serial"] + 1
+        assert answer["turn_ref"] != chat["turn_ref"]  # each turn its own reference (D5)
+        assert len(answer["turn_ref"]) == 32
         refused = h.app.controls().clip(b"not audio", None)
         assert refused["ok"] is False
         assert refused["turn_serial"] is None
+        assert refused["turn_ref"] is None
 
     def test_status_reports_the_s2s_role_by_name_only(self, harness: Any) -> None:
         h, _ = self._build(harness, config=AppConfig(poll_interval_s=0.01, s2s_role="s2s"))

@@ -217,7 +217,7 @@ class TestTheCorrection:
         assert event["text"] == HEBREW
         assert event[C.CORRECTION_FIELD] == C.CORRECTION_RUN_CLAIM
         assert event["typed"] is True
-        assert event[C.CORRECTS_SERIAL_FIELD] == answer["turn_serial"]
+        assert event[C.CORRECTS_FIELD] == answer[history_module.TURN_REF_FIELD]
         assert event["conversation"] == str(h.app._session.session_id)
         turns = _turns(h)
         assert [t["text"] for t in turns[-2:]] == [CLAIM, HEBREW]
@@ -253,7 +253,7 @@ class TestTheCorrection:
         _drain(h)
         (event,) = _corrections(h)
         assert event["typed"] is False
-        assert C.CORRECTS_SERIAL_FIELD not in event
+        assert event[C.CORRECTS_FIELD] == _turns(h)[-2][history_module.TURN_REF_FIELD]
         assert _turns(h)[-1]["text"] == HEBREW
 
     def test_a_spoken_correction_is_one_reply_event(self, harness: Any, tmp_path: Path) -> None:
@@ -355,6 +355,10 @@ class TestConfig:
         assert gate_module.ASKED_THRESHOLD == status["runs"]["gate"]["asked_threshold"]
 
 
+def _correction(conversation: str) -> Any:
+    return C.Correction(conversation, "ref-1", HEBREW, HEBREW_LATE)
+
+
 class TestTheWrite:
     def test_a_held_conversation_gives_way_when_the_daemon_stops(
         self, harness: Any, tmp_path: Path
@@ -376,7 +380,7 @@ class TestTheWrite:
         h.app._stopping = True
         started = time.monotonic()
         try:
-            assert h.app._run_claim_write(conversation, HEBREW) is False
+            assert h.app._run_claim_write(_correction(conversation)) is None
             assert time.monotonic() - started < 1.0
         finally:
             h.app._stopping = False
@@ -385,4 +389,90 @@ class TestTheWrite:
 
     def test_an_unknown_conversation_is_not_written(self, harness: Any, tmp_path: Path) -> None:
         h = _built(harness, tmp_path)
-        assert h.app._run_claim_write("no-such-conversation", HEBREW) is False
+        assert h.app._run_claim_write(_correction("no-such-conversation")) is None
+
+
+# ── the correction names the reply it corrects (review finding 2) ──────────────────
+
+LATER = "It is sunny today."
+LATER_ASK = "and the weather?"
+HEBREW_LATE = replies_module.claim_correction("he", late=True)
+
+
+class ByReply(Decider):
+    """A claim for :data:`CLAIM` only; every other reply is clear."""
+
+    def ask(self, state: str, questions: dict[str, str]) -> DeciderAnswer:
+        answer = super().ask(state, questions)
+        if C.CLAIMS in questions and json_text(CLAIM) not in state:
+            return DeciderAnswer(probabilities={C.CLAIMS: 0.05}, latency_s=0.3)
+        return answer
+
+
+def json_text(text: str) -> str:
+    import json
+
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _assistant_rows(h: Any) -> list[dict[str, Any]]:
+    return [t for t in _turns(h) if t["role"] == "assistant"]
+
+
+class TestTheCorrectionNamesItsReply:
+    def test_on_time_it_follows_its_reply_with_its_reference(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        h = _built(harness, tmp_path, _says(CLAIM))
+        answer = h.app.controls().chat(TYPED)
+        ref = answer[history_module.TURN_REF_FIELD]
+        assert isinstance(ref, str)
+        assert len(ref) >= 16
+        _drain(h)
+        (event,) = _corrections(h)
+        assert event[C.CORRECTS_FIELD] == ref
+        reply, fix = _assistant_rows(h)[-2:]
+        assert reply[history_module.TURN_REF_FIELD] == ref
+        assert fix[history_module.CORRECTS_FIELD] == ref
+        assert fix["text"] == HEBREW
+        assert fix[history_module.TURN_REF_FIELD] is None
+
+    def test_two_typed_turns_before_the_decision(self, harness: Any, tmp_path: Path) -> None:
+        h = _built(harness, tmp_path, _says(CLAIM), _says(LATER), decider=ByReply())
+        first = h.app.controls().chat(TYPED)
+        second = h.app.controls().chat(LATER_ASK)
+        assert first[history_module.TURN_REF_FIELD] != second[history_module.TURN_REF_FIELD]
+        _drain(h)
+        (event,) = _corrections(h)
+        assert event[C.CORRECTS_FIELD] == first[history_module.TURN_REF_FIELD]
+        assert event["text"] == HEBREW_LATE  # it cannot be read as correcting the later reply
+        rows = _assistant_rows(h)
+        assert [r["text"] for r in rows] == [CLAIM, LATER, HEBREW_LATE]
+        assert rows[2][history_module.CORRECTS_FIELD] == rows[0][history_module.TURN_REF_FIELD]
+        assert rows[1][history_module.TURN_REF_FIELD] == second[history_module.TURN_REF_FIELD]
+        assert not any(r[history_module.CORRECTS_FIELD] == rows[1]["turn_ref"] for r in rows)
+        window = h.app._session.messages()
+        assert window[-1]["content"] == HEBREW_LATE  # the model's window: named, not "just now"
+
+    def test_two_spoken_turns_before_the_decision(self, harness: Any, tmp_path: Path) -> None:
+        h = _built(harness, tmp_path, _says(CLAIM), _says(LATER), decider=ByReply())
+        h.app.run_turn(TYPED)
+        h.app.run_turn(LATER_ASK)
+        heard = [e.data for e in h.events("transcript") if e.data.get("role") == "user"]
+        refs = [d[history_module.TURN_REF_FIELD] for d in heard]
+        assert len(set(refs)) == 2
+        _drain(h)
+        (event,) = _corrections(h)
+        assert event[C.CORRECTS_FIELD] == refs[0]
+        assert event["text"] == HEBREW_LATE
+        rows = _assistant_rows(h)
+        assert [r[history_module.TURN_REF_FIELD] for r in rows[:2]] == refs
+        assert rows[2][history_module.CORRECTS_FIELD] == refs[0]
+
+    def test_the_typed_reply_event_carries_its_reference(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        h = _built(harness, tmp_path, _says(CLAIM), on=False)
+        answer = h.app.controls().chat(TYPED)
+        (event,) = [e.data for e in h.events(REPLY)]
+        assert event[history_module.TURN_REF_FIELD] == answer[history_module.TURN_REF_FIELD]

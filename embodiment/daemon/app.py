@@ -137,6 +137,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone, tzinfo
@@ -169,11 +170,13 @@ from embodiment.daemon import todos as todos_module
 from embodiment.daemon.history import (
     CORRECTION_FIELD,
     CORRECTION_RUN_CLAIM,
+    CORRECTS_FIELD,
     SETTLED_NAME,
     STAMP_GENERATED,
     STAMP_RECEIVED,
     STAMP_TRANSCRIBED,
     STAMP_WITNESSED,
+    TURN_REF_FIELD,
     VIA_EVENT,
     VIA_RECORDED,
     VIA_SPOKEN,
@@ -1072,7 +1075,13 @@ def _valid_request_id(value: Any) -> bool:
 
 
 #: The fields of a typed result the store keeps and serves (http_status stays internal).
-CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "code", "fallback")
+CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "turn_ref", "code", "fallback")
+
+
+def _new_turn_ref() -> str:
+    """An operator turn's reference (:data:`TURN_REF_FIELD`): unique across restarts, unlike
+    a serial, so a run-claim correction can name the reply it corrects."""
+    return uuid.uuid4().hex
 
 
 def _late_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -2845,6 +2854,8 @@ class _VoiceTurn:
     mesh_posts: list[str] = field(default_factory=list)
     actions: list[str] = field(default_factory=list)
     mesh_inbound: Optional["_MeshInbound"] = None
+    #: The turn's reference (D5): on its user transcript event and on Gwen's reply row.
+    turn_ref: str = field(default_factory=_new_turn_ref)
 
 
 @dataclass(frozen=True)
@@ -2914,6 +2925,8 @@ class _TextTurn:
     #: Where the words came from, for run control (D5): ``typed`` (the chat page) or
     #: ``recorded`` (the page's mic); anything else ("" included) is not his own words.
     run_via: str = ""
+    #: The turn's reference (D5): on its reply event, its chat result and Gwen's reply row.
+    turn_ref: str = field(default_factory=_new_turn_ref)
 
 
 @dataclass(eq=False)
@@ -3438,26 +3451,41 @@ class DaemonApp:
             )
         )
 
-    def _run_claim_write(self, conversation: str, text: str) -> bool:
-        """The correction as Gwen's row, marked, once no turn writes the conversation (the
-        reply it follows is written first). ``False`` when busy past the bound, when the
-        daemon is stopping (its close does not wait on this), or when the conversation is gone."""
+    def _run_claim_write(self, correction: run_claims_module.Correction) -> Optional[str]:
+        """The correction as Gwen's row, marked and naming the reply it corrects, once no turn
+        writes the conversation (that reply is written first); the wording written. It is
+        the plain one while that reply is still Gwen's last row, else the late one, which
+        says it corrects an earlier reply. ``None`` when busy past the bound, when the daemon
+        is stopping (its close does not wait on this), or when the conversation is gone."""
         give_up = self._clock() + run_claims_module.WRITE_WAIT_S
         while not self._conversation.acquire(timeout=run_claims_module.POLL_S):
             if self._stopping or self._clock() > give_up:
-                return False
+                return None
         try:
-            session = self._session_for(conversation)
+            session = self._session_for(correction.conversation)
             if session is None:
-                return False
+                return None
+            on_time = self._last_reply_ref(correction.conversation) == correction.corrects
+            text = correction.text if on_time else correction.late_text
             generated = stamps(stamp(STAMP_GENERATED, time.time()))
             session.add_assistant(
                 text,
-                metadata={"timestamps": generated, CORRECTION_FIELD: CORRECTION_RUN_CLAIM},
+                metadata={
+                    "timestamps": generated,
+                    CORRECTION_FIELD: CORRECTION_RUN_CLAIM,
+                    CORRECTS_FIELD: correction.corrects,
+                },
             )
-            return True
+            return text
         finally:
             self._conversation.release()
+
+    def _last_reply_ref(self, conversation: str) -> Optional[str]:
+        """The reference on Gwen's last row of *conversation*'s log (``None`` for a row
+        without one, such as an arrival's reply or a correction)."""
+        found = self._history().conversation(conversation)
+        rows = [t for t in (found or {}).get("turns", []) if t["role"] == "assistant"]
+        return rows[-1].get(TURN_REF_FIELD) if rows else None
 
     def _run_claims_after(self, turn: Any, text: str) -> None:
         """Hand a finished operator reply to the check (it decides off this thread). Only
@@ -3474,7 +3502,7 @@ class DaemonApp:
                 text=text,
                 language="en" if tool_prompt_language(persona) == "en" else "he",
                 spoken=isinstance(turn, _VoiceTurn),
-                serial=turn.serial,
+                turn_ref=turn.turn_ref,
             ),
         )
 
@@ -5002,7 +5030,8 @@ class DaemonApp:
         spoken_in = packet.original if isinstance(packet.original, str) else text
         if getattr(record, "degraded", False):
             self._record("app-perception-degraded", "intake degraded")
-        self._publish("transcript", {"role": "user", "text": spoken_in})
+        ref = _new_turn_ref()  # the voice transcript groups this turn's reply by it (D5)
+        self._publish("transcript", {"role": "user", "text": spoken_in, TURN_REF_FIELD: ref})
 
         session = self._ensure_session()
         if session is not None:
@@ -5018,6 +5047,7 @@ class DaemonApp:
             persona_id=persona_id,
             persona=persona,
             target=self._turn_target(session, spoken=True, query=spoken_in),
+            turn_ref=ref,
         )
         self._mesh_begin(turn, str(getattr(session, "session_id", "") or ""), None)
         with self._lock:
@@ -5067,6 +5097,7 @@ class DaemonApp:
                         **self._language_trace(turn.persona_id, turn.persona),
                         **_target_trace(turn.target, turn.translation),
                         **_actions_trace(turn),
+                        TURN_REF_FIELD: turn.turn_ref,
                     },
                 ),
                 APP_TURN_FAILED,
@@ -5441,7 +5472,9 @@ class DaemonApp:
         with self._presence_busy():
             reply = self._run_text_turn_locked(message)
         turn = getattr(self._tls, "text_turn", None)
-        return _TypedReply(spoken=reply, turn_serial=turn.serial if turn is not None else None)
+        if turn is None:
+            return _TypedReply(spoken=reply)
+        return _TypedReply(spoken=reply, turn_serial=turn.serial, turn_ref=turn.turn_ref)
 
     def _run_text_turn_locked(self, message: str) -> str:
         with self._lock:
@@ -5524,6 +5557,7 @@ class DaemonApp:
         request_id = getattr(self._tls, "chat_request_id", None)
         if request_id:
             labels = {**labels, "request_id": request_id}
+        labels = {**labels, TURN_REF_FIELD: turn.turn_ref}
         self._publish("reply", {"text": reply, "typed": True, **labels})
         self._run_claims_after(turn, reply)  # queued only: decided off this thread
         return reply
@@ -5703,6 +5737,7 @@ class DaemonApp:
                 "reply": result.reply,
                 "sources": [],
                 "turn_serial": turn.serial,
+                "turn_ref": turn.turn_ref,
                 "code": APP_TEXT_MODEL_UNAVAILABLE,
                 "http_status": 503,
             }
@@ -5714,6 +5749,7 @@ class DaemonApp:
             "reply": result.reply,
             "sources": sources,
             "turn_serial": turn.serial if turn is not None else None,
+            "turn_ref": turn.turn_ref if turn is not None else None,
             "code": result.code,
             "http_status": result.http_status,
             "fallback": turn.fallback if turn is not None else None,
@@ -5778,6 +5814,7 @@ class DaemonApp:
             # Carried for the page; the clip route forwards only transcript and reply today.
             "sources": self._anchored(_typed_sources(turn)) if (turn and result.ok) else [],
             "turn_serial": result.turn_serial if result.ok else None,
+            "turn_ref": turn.turn_ref if (turn is not None and result.ok) else None,
             "code": result.code,
             "http_status": result.http_status,
         }
@@ -10382,6 +10419,8 @@ class _TypedReply:
 
     spoken: str
     turn_serial: Optional[int] = None
+    #: The turn's reference, written on Gwen's reply row by :class:`TextTurns`.
+    turn_ref: Optional[str] = None
 
 
 class _LockedSession:

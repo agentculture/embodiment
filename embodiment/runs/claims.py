@@ -38,6 +38,13 @@ on, offered through the Unprompted seam within :data:`CORRECTION_SPEECH_WINDOW_S
 floor gates and barge-in apply. It comes after the reply (about a second), it does not
 prevent it.
 
+**It names the reply it corrects.** The row and the event carry :data:`CORRECTS_FIELD`, the
+corrected turn's reference (``turn_ref``, minted when the turn started); the page and the
+history attach the correction by it, never by position. When the operator spoke again before
+the decision came, the reply is no longer Gwen's last row: the row is still written (so the
+model's window knows the claim was false), after the later reply, in the wording that says it
+corrects an earlier reply and not the last one (``claim_correction(..., late=True)``).
+
 Every record here is a declared code and a count; never the reply's words.
 """
 
@@ -50,7 +57,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from embodiment.daemon.history import CORRECTION_FIELD, CORRECTION_RUN_CLAIM
+from embodiment.daemon.history import CORRECTION_FIELD, CORRECTION_RUN_CLAIM, CORRECTS_FIELD
 from embodiment.daemon.recall_events import (
     DROP_BUSY,
     DROP_CLOSED,
@@ -149,9 +156,10 @@ CODES = (
     RUN_CLAIM_FAULT,
 )
 
-#: The bus event's field naming the typed turn's serial the correction follows (never
-#: ``turn_serial``: the page appends a ``reply`` with that field as a new answer).
-CORRECTS_SERIAL_FIELD = "corrects_serial"
+# The row's and the bus event's field naming the reference (``turn_ref``) of the reply the
+# correction corrects is :data:`CORRECTS_FIELD` (never ``turn_serial``: the page appends a
+# ``reply`` with that field as a new answer, and a serial begins again when the daemon
+# restarts).
 
 # -- what :meth:`ClaimCheck.after_reply` did -------------------------------------------
 QUEUED = "queued"
@@ -222,14 +230,15 @@ def decide(decider: Any, reply: str, threshold: float = CLAIM_THRESHOLD) -> Deci
 class Reply:
     """One finished reply of an operator's turn: its conversation, the turn's id as the run
     tools name it, the text, the language (``en``; anything else is Hebrew), whether the
-    turn was spoken, and the typed turn's serial (what the page knows the reply by)."""
+    turn was spoken, and the turn's reference (``turn_ref``: what the row, the page and the
+    history know the reply by)."""
 
     conversation: str
     turn_id: str
     text: str
     language: str = "he"
     spoken: bool = False
-    serial: Optional[int] = None
+    turn_ref: str = ""
 
     @property
     def key(self) -> tuple[str, str]:
@@ -237,8 +246,20 @@ class Reply:
         return (self.conversation, self.turn_id)
 
 
-def _no_write(_conversation: str, _text: str) -> bool:
-    return False
+@dataclass(frozen=True)
+class Correction:
+    """A correction to write: its conversation, the reference of the reply it corrects, and
+    its two wordings, *text* right after that reply and *late_text* once another of Gwen's
+    rows came after it."""
+
+    conversation: str
+    corrects: str
+    text: str
+    late_text: str
+
+
+def _no_write(_correction: Correction) -> Optional[str]:
+    return None
 
 
 def _no_call(*_args: Any) -> None:
@@ -251,11 +272,12 @@ def _false() -> bool:
 
 @dataclass(frozen=True)
 class ClaimHost:
-    """What the daemon lends the check: *write* the correction's row (``True`` when
-    written), *publish* the ``reply`` event's data, *record* a degradation, and for spoken
-    words *speak* one sentence, *live* (an ear and a voice), *floor_held* and *busy*."""
+    """What the daemon lends the check: *write* the correction's row (the wording it wrote,
+    ``None`` when not written), *publish* the ``reply`` event's data, *record* a degradation,
+    and for spoken words *speak* one sentence, *live* (an ear and a voice), *floor_held* and
+    *busy*."""
 
-    write: Callable[[str, str], bool] = _no_write
+    write: Callable[[Correction], Optional[str]] = _no_write
     publish: Callable[[dict[str, Any]], None] = _no_call
     record: Callable[[str, str], None] = _no_call
     speak: Callable[[str], object] = _no_call
@@ -401,19 +423,27 @@ class ClaimCheck:
             self._correct(reply)
 
     def _correct(self, reply: Reply) -> None:
-        text = claim_correction(reply.language)
-        if self._written(reply.conversation, text):
+        correction = Correction(
+            conversation=reply.conversation,
+            corrects=reply.turn_ref,
+            text=claim_correction(reply.language),
+            late_text=claim_correction(reply.language, late=True),
+        )
+        written = self._written(correction)
+        if written is not None:
             with self._lock:
                 self._counts["corrections_written"] += 1
-        data: dict[str, Any] = {
-            "text": text,
-            "conversation": reply.conversation,
-            CORRECTION_FIELD: CORRECTION_RUN_CLAIM,
-            "typed": not reply.spoken,
-        }
-        if reply.serial is not None and not reply.spoken:
-            data[CORRECTS_SERIAL_FIELD] = reply.serial
-        self._host.publish(data)
+        # Not written: where it would stand is unknown, so it says it corrects an earlier reply.
+        text = written if written is not None else correction.late_text
+        self._host.publish(
+            {
+                "text": text,
+                "conversation": reply.conversation,
+                CORRECTION_FIELD: CORRECTION_RUN_CLAIM,
+                "typed": not reply.spoken,
+                CORRECTS_FIELD: reply.turn_ref,
+            }
+        )
         self._record(
             RUN_CLAIM_CORRECTED,
             "a reply claimed a run action no tool performed; a correction was added",
@@ -421,14 +451,16 @@ class ClaimCheck:
         if reply.spoken:
             self._queue_words(reply, text)
 
-    def _written(self, conversation: str, text: str) -> bool:
+    def _written(self, correction: Correction) -> Optional[str]:
+        """The wording written, or ``None`` (recorded) when the row was not written."""
         try:
-            written = bool(self._host.write(conversation, text))
+            written = self._host.write(correction)
         except Exception as exc:  # noqa: BLE001  # the session is a seam; counted, published anyway
             self._record(RUN_CLAIM_NOT_WRITTEN, type(exc).__name__)
-            return False
-        if not written:
+            return None
+        if written not in (correction.text, correction.late_text):
             self._record(RUN_CLAIM_NOT_WRITTEN, "the conversation was busy or not found")
+            return None
         return written
 
     def _queue_words(self, reply: Reply, text: str) -> None:

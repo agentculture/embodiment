@@ -48,10 +48,11 @@ export interface ChatProps {
   /** The earlier conversation this chat continues (d5); questions go into it. */
   conversation?: string;
   /** That conversation's earlier turns, shown first (their sources were not kept). A turn
-   *  marked `correction` is drawn as a line under the reply before it (D5, run-claim check). */
-  initialTurns?: { role: "user" | "assistant"; text: string; correction?: string | null }[];
+   *  marked `correction` is drawn as a line under the reply its `corrects` names by `turnRef`
+   *  (D5, run-claim check). */
+  initialTurns?: { role: "user" | "assistant"; text: string; correction?: string | null; turnRef?: string | null; corrects?: string | null }[];
   /** Speech events that may hold run-claim corrections (D5): each is drawn under the reply of
-   *  this chat it names by serial (only this conversation's, when `conversation` is set). */
+   *  this chat it names by reference (only this conversation's, when `conversation` is set). */
   corrections?: EventEnvelope<"transcript" | "reply">[];
   /** Called once per answer with the question it answered and its sources. */
   onAnswer?: (question: string, sources: ChatSource[]) => void;
@@ -121,23 +122,25 @@ interface Message {
   reasoning?: string;
   /** The turn ended in chosen silence: a quiet mark stands where the reply would be. */
   silent?: boolean;
-  /** The typed turn's serial, by which a run-claim correction finds this reply (D5). */
-  serial?: number;
+  /** The turn's reference, by which a run-claim correction names this reply (D5). */
+  turnRef?: string;
   /** The run-claim check's correction, drawn as a quiet line under the reply (D5). */
   correction?: string;
 }
 
-/** Earlier turns as messages; a correction row becomes a line under the reply before it. */
+/** Earlier turns as messages; a correction row becomes a line under the reply it names by
+ *  reference (D5), wherever its row stands; one naming no reply here is not drawn. */
 function historyMessages(turns: NonNullable<ChatProps["initialTurns"]>): Message[] {
   const out: Message[] = [];
   turns.forEach((t, i) => {
-    const prev = out[out.length - 1];
-    if (t.correction && prev?.role === "assistant") {
-      out[out.length - 1] = { ...prev, correction: t.text };
-      return;
-    }
-    out.push({ key: `h-${i}`, role: t.role, text: t.text, sources: [] });
+    if (t.correction) return;
+    out.push({ key: `h-${i}`, role: t.role, text: t.text, sources: [], turnRef: t.turnRef ?? undefined });
   });
+  for (const t of turns) {
+    if (!t.correction || !t.corrects) continue;
+    const at = out.findIndex((m) => m.role === "assistant" && m.turnRef === t.corrects);
+    if (at >= 0) out[at] = { ...out[at], correction: t.text };
+  }
   return out;
 }
 
@@ -508,15 +511,15 @@ export function Chat({
   const corrected = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    const found = new Map<number, string>();
+    const found = new Map<string, string>();
     for (const c of typedCorrections(corrections, conversation)) {
-      if (corrected.current.has(c.seq) || !messages.some((m) => m.serial === c.serial)) continue;
-      corrected.current.add(c.seq);
-      found.set(c.serial, c.text);
+      if (corrected.current.has(c.envelope.seq) || !messages.some((m) => m.turnRef === c.corrects)) continue;
+      corrected.current.add(c.envelope.seq);
+      found.set(c.corrects, c.text);
     }
     if (found.size === 0) return;
     setMessages((m) =>
-      m.map((msg) => (msg.serial !== undefined && found.has(msg.serial) ? { ...msg, correction: found.get(msg.serial) } : msg)),
+      m.map((msg) => (msg.turnRef !== undefined && found.has(msg.turnRef) ? { ...msg, correction: found.get(msg.turnRef) } : msg)),
     );
   }, [corrections, conversation, messages]);
 
@@ -570,7 +573,7 @@ export function Chat({
             sources: outcome.value.sources,
             fallback: outcome.value.fallback,
             silent: outcome.value.silent,
-            serial: outcome.value.turnSerial ?? undefined,
+            turnRef: outcome.value.turnRef ?? undefined,
             reveal: !calmMotion(),
             reasoning: liveReasoning(liveRef.current[id]) || undefined,
           };
@@ -633,7 +636,7 @@ export function Chat({
           sources: outcome.value.sources,
           fallback: outcome.value.fallback,
           silent: outcome.value.silent,
-          serial: outcome.value.turnSerial ?? undefined,
+          turnRef: outcome.value.turnRef ?? undefined,
           reveal: !calmMotion(),
           reasoning: liveReasoning(liveRef.current[requestId]) || undefined,
         },
@@ -655,7 +658,7 @@ export function Chat({
     void ask(draft);
   }
 
-  function onClipReply({ transcript, reply, turnSerial, sources }: ClipReply) {
+  function onClipReply({ transcript, reply, turnSerial, turnRef, sources }: ClipReply) {
     setDegraded(null);
     setUnavailableRole(null);
     if (baseline.current === null) baseline.current = new WeakSet(replyEvents);
@@ -664,7 +667,7 @@ export function Chat({
     setMessages((m) => [
       ...m,
       { key: `u-${m.length}`, role: "user", text: transcript, sources: [] },
-      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [], serial: turnSerial ?? undefined },
+      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [], turnRef: turnRef ?? undefined },
     ]);
   }
 

@@ -61,7 +61,7 @@ export function PastConversation({ conversation, secret = "", clientOptions, onB
           key={conversation.id}
           secret={secret}
           conversation={conversation.id}
-          initialTurns={turns.map((t) => ({ role: t.role, text: t.text, correction: t.correction }))}
+          initialTurns={turns.map((t) => ({ role: t.role, text: t.text, correction: t.correction, turnRef: t.turnRef, corrects: t.corrects }))}
           {...chat}
         />
       )}

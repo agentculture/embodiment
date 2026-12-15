@@ -73,8 +73,12 @@ class Lane:
 class Host:
     """What the daemon lends the check, recorded."""
 
-    def __init__(self, *, live: bool = False, floor: bool = False, write_ok: bool = True) -> None:
+    def __init__(
+        self, *, live: bool = False, floor: bool = False, write_ok: bool = True, late: bool = False
+    ) -> None:
+        self.late = late
         self.rows: list[tuple[str, str]] = []
+        self.named: list[str] = []
         self.events: list[dict[str, Any]] = []
         self.records: list[tuple[str, str]] = []
         self.said: list[str] = []
@@ -91,11 +95,13 @@ class Host:
             busy=lambda: False,
         )
 
-    def write(self, conversation: str, text: str) -> bool:
+    def write(self, correction: C.Correction) -> Optional[str]:
         if not self.write_ok:
             raise OSError("disk full")
-        self.rows.append((conversation, text))
-        return True
+        text = correction.late_text if self.late else correction.text
+        self.rows.append((correction.conversation, text))
+        self.named.append(correction.corrects)
+        return text
 
 
 def _reply(
@@ -112,7 +118,7 @@ def _reply(
         text=text,
         language=language,
         spoken=spoken,
-        serial=int(turn.rsplit("-", 1)[-1]),
+        turn_ref=f"ref-{turn}",
     )
 
 
@@ -285,8 +291,9 @@ class TestTheCorrection:
             "conversation": CONVERSATION,
             C.CORRECTION_FIELD: C.CORRECTION_RUN_CLAIM,
             "typed": True,
-            C.CORRECTS_SERIAL_FIELD: 1,
+            C.CORRECTS_FIELD: "ref-typed-1",
         }
+        assert host.named == ["ref-typed-1"]
         assert [code for code, _ in host.records] == [C.RUN_CLAIM_CORRECTED]
         assert CLAIM not in host.records[0][1]
         status = check.status()
@@ -360,9 +367,40 @@ class TestTheCorrection:
         check = _check(host=host)
         check.after_reply(Lane(), _reply())
         _drain(check)
-        assert len(host.events) == 1
+        (event,) = host.events
         assert check.status()["corrections_written"] == 0
         assert C.RUN_CLAIM_NOT_WRITTEN in [c for c, _ in host.records]
+        # where it would stand is unknown: it says it corrects an earlier reply
+        assert event["text"] == replies_module.claim_correction("en", late=True)
+        assert event[C.CORRECTS_FIELD] == "ref-typed-1"
+
+    def test_a_late_row_is_published_in_the_wording_written(self) -> None:
+        host = Host(late=True)
+        check = _check(host=host)
+        check.after_reply(Lane(), _reply(spoken=True, turn="voice-2"))
+        _drain(check)
+        late = replies_module.claim_correction("en", late=True)
+        assert host.rows == [(CONVERSATION, late)]
+        assert host.events[0]["text"] == late
+        assert host.events[0][C.CORRECTS_FIELD] == "ref-voice-2"
+
+    def test_a_write_answering_another_wording_is_not_written(self) -> None:
+        host = Host()
+        host.write = lambda _c: "something else"  # type: ignore[method-assign]
+        check = _check(host=host)
+        check.after_reply(Lane(), _reply())
+        _drain(check)
+        assert check.status()["corrections_written"] == 0
+        assert C.RUN_CLAIM_NOT_WRITTEN in [c for c, _ in host.records]
+
+    def test_the_late_wording_names_an_earlier_reply_not_the_last(self) -> None:
+        english = replies_module.claim_correction("en", late=True)
+        assert "earlier reply" in english
+        assert "not my last one" in english
+        assert "just now" not in english
+        hebrew = replies_module.claim_correction("he", late=True)
+        assert hebrew == replies_module.CLAIM_CORRECTION_LATE["he"]
+        assert hebrew != replies_module.CLAIM_CORRECTION["he"]
 
 
 # ── off the reply path ───────────────────────────────────────────────────────────────
@@ -394,7 +432,7 @@ class TestOffTheReplyPath:
         assert status["dropped_full"] == 2
         assert [c for c, _ in host.records].count(C.RUN_CLAIM_DROPPED) == 2
         _drain(check)
-        assert [e[C.CORRECTS_SERIAL_FIELD] for e in host.events] == [3, 4]
+        assert [e[C.CORRECTS_FIELD] for e in host.events] == ["ref-typed-3", "ref-typed-4"]
 
     def test_the_worker_checks_and_stops(self) -> None:
         host = Host()

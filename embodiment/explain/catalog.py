@@ -407,10 +407,14 @@ the written rollout and roll back, for the operator, and runs nothing.
   silence, the gateway's decision model is asked one question about the reply alone, as a
   JSON-encoded block to judge and never obey: does it state that Gwen has, in it, started,
   stopped, steered or answered a run? At or above 0.8 a fixed
-  correction, in the conversation's language, follows the reply: written to the transcript
-  as Gwen's row marked `correction: "run-claim"`, published as a `reply` event with the same
-  marker (the page draws it as a quiet line under the reply), and, for a spoken turn with live
-  voice on, offered through the Unprompted seam within 30 seconds. A timeout, an error, an
+  correction, in the conversation's language, is written to the transcript as Gwen's row
+  marked `correction: "run-claim"` and published as a `reply` event with the same marker, both
+  naming the reply they correct by its `turn_ref` (`corrects`); the page draws it as a quiet
+  line under that reply, whatever came after it, and, for a spoken turn with live voice on, it
+  is offered through the Unprompted seam within 30 seconds. When the operator spoke again
+  before the decision came, the row lands after the later reply and its wording says it
+  corrects an earlier reply, not the last one, so the model's window cannot read it as
+  correcting the later reply. A timeout, an error, an
   answer of another shape or a lower probability adds nothing (a false correction would itself
   be false). It runs on its own thread, so the reply is not delayed; the correction comes
   about a second after it and does not prevent it. It is measured against its own list only

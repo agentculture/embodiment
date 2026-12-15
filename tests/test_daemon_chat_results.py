@@ -31,7 +31,7 @@ def test_a_named_request_is_done_with_the_same_result_the_route_returned(harness
     assert answer["reply"] == REPLY
     stored = controls.chat_result(RID)
     assert stored["state"] == "done"
-    for key in ("ok", "reply", "sources", "turn_serial", "code", "fallback"):
+    for key in ("ok", "reply", "sources", "turn_serial", "turn_ref", "code", "fallback"):
         assert stored["result"][key] == answer[key]
 
 

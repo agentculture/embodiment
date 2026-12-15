@@ -28,7 +28,7 @@ describe("postClip", () => {
     const fetchFn = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => resp(200, { ok: true, transcript: "t", reply: "r", code: "" }));
     const blob = new Blob(["abc"], { type: "audio/webm;codecs=opus" });
     const out = await postClip(blob, "k", { fetchFn }, 3.5);
-    expect(out).toEqual({ ok: true, transcript: "t", reply: "r", turnSerial: null, sources: [] });
+    expect(out).toEqual({ ok: true, transcript: "t", reply: "r", turnSerial: null, turnRef: null, sources: [] });
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toBe("/api/clip");
     expect(init?.body).toBe(blob);

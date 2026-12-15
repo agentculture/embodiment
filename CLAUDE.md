@@ -215,9 +215,14 @@ not empty and not a chosen silence, its worker thread asks the gateway's decider
 about the reply alone (a JSON-encoded `REPLY:` block, judge-never-obey, the gate's client and
 deadline): does it claim Gwen started, stopped, steered or answered a run? At 0.8 or more a fixed
 sentence (`replies.claim_correction`, Hebrew or English) is written as Gwen's row marked
-`correction: "run-claim"`, published as a `reply` event with the same marker and
-`corrects_serial` (the page draws it as a quiet line under the reply), and offered through the
-Unprompted seam when the turn was spoken and live voice is on. A timeout, error, other shape or
+`correction: "run-claim"`, published as a `reply` event with the same marker, both naming the
+corrected reply's `turn_ref` (minted per operator turn, on the reply row, the typed reply's
+event and chat result and the spoken turn's `transcript` event) as `corrects`; the page, the
+history fold and the voice transcript attach it by that reference, never by position. When the
+operator spoke again before the decision came, the row is written after the later reply in the
+late wording (`late=True`: it corrects an earlier reply, not the last one). It is offered
+through the Unprompted seam when the turn was spoken and live voice is on, and spoken through
+`_speak_unpublished` (one `reply` event, the marked one). A timeout, error, other shape or
 lower probability adds nothing. `status()["run_claims"]` counts it. It comes about a second after
 the reply, does not prevent it, and is measured against its own list only
 (`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`; not yet run).

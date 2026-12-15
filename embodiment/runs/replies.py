@@ -136,6 +136,22 @@ CLAIM_CORRECTION = {
     ),
 }
 
+#: The correction when the reply it corrects is no longer Gwen's last row in the conversation
+#: (the operator spoke again before the decision came): it says it corrects an earlier reply,
+#: not the last one, so neither the operator nor the model reads it as correcting the later
+#: reply. The page draws it under the reply it names by reference either way.
+CLAIM_CORRECTION_LATE = {
+    _HEBREW: (
+        "תיקון לתשובה קודמת שלי בשיחה הזאת, לא לאחרונה: לא התחלתי, לא עצרתי, לא הכוונתי "
+        "ולא עניתי לאף ריצה בתשובה ההיא. מה שרץ מופיע בתצוגת הריצות."
+    ),
+    _ENGLISH: (
+        "A correction to an earlier reply of mine in this conversation, not my last one: no "
+        "run was started, stopped, steered or answered in that reply. The Runs view shows "
+        "what is running."
+    ),
+}
+
 #: The tool line while a question waits, per language.
 WAITING_LINE = {
     _HEBREW: (
@@ -153,9 +169,10 @@ def _language(language: str) -> str:
     return _ENGLISH if language == _ENGLISH else _HEBREW
 
 
-def claim_correction(language: str) -> str:
-    """:data:`CLAIM_CORRECTION` in *language* (English, else Hebrew: this module's rule)."""
-    return CLAIM_CORRECTION[_language(language)]
+def claim_correction(language: str, *, late: bool = False) -> str:
+    """:data:`CLAIM_CORRECTION` in *language* (English, else Hebrew: this module's rule), or
+    :data:`CLAIM_CORRECTION_LATE` when the reply it corrects is no longer the last."""
+    return (CLAIM_CORRECTION_LATE if late else CLAIM_CORRECTION)[_language(language)]
 
 
 def code_of(result: object) -> Optional[str]:
