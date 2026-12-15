@@ -616,7 +616,9 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
   .brand-mark { inline-size: 24px; block-size: 24px; }
   .tabs { order: 0; flex: 1; min-inline-size: 0; padding: 3px; }
   .tabs { justify-content: space-between; }
-  .tabs a { flex: 1; text-align: center; padding-inline: 0.35rem; font-size: 0.8125rem; }
+  /* Six views do not fit a phone's width: a label never wraps, the row scrolls sideways. */
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs a { flex: 1 0 auto; text-align: center; padding-inline: 0.5rem; font-size: 0.8125rem; white-space: nowrap; }
   .actions { gap: 0.25rem; margin-inline-start: 0; }
   .drawer-toggle { padding-inline: 0; inline-size: 36px; justify-content: center; }
   .drawer-toggle .lbl { display: none; }
