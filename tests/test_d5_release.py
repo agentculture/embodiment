@@ -204,6 +204,40 @@ _ON_EVENT = "8b3ba26a1b2fa678f455aabe4efbd98f9e079401ba76dd67666f5143242ccb29"
 _BARGE_IN = "5ec66312f04629ef8eec906c6d43505514d9137dc8a53c523ca1be414e58cda6"
 _LOOP_CALL = "bb20fb4d8837f981046ef105d1c2d172003ec7cdf3e130ede1e947e8fae62a6f"
 _MESH_CLIENT = "f5c15bf1a8bfe45c085e11f82d474a738b5100f165a73dfdf4005fd2a635d777"
+#: The helpers those paths call, each checked unchanged against 0.26.0 (commit 2148b80)
+#: when this pin was added: the same source then and now, so this is that source's hash.
+_HELPERS = (
+    (
+        "embodiment/daemon/app.py",
+        "DaemonApp",
+        "_supersede_turn_in_flight",
+        "86b9eafe5a29e5c167ca46c95e440e8fc09e409248244bd8449dc814d7bf171d",
+    ),
+    (
+        "embodiment/daemon/app.py",
+        "DaemonApp",
+        "submit_transcript",
+        "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
+    ),
+    (
+        "embodiment/daemon/app.py",
+        "DaemonApp",
+        "_bounded",
+        "18121ca1b1ee58c91032ef0f6d2f8f03ace0e1d42721049dd667353a2326dd37",
+    ),
+    (
+        "embodiment/voice.py",
+        "Voice",
+        "on_speech_started",
+        "f281deeb99054fb4aa472fa8c574c9f5af4a1f630d19e0e6c17c510c371304db",
+    ),
+    (
+        "embodiment/audio/host.py",
+        "HostEndpoint",
+        "stop_playback",
+        "4ecc1705a217e55e7591316895c5d67a3852bd036d7d8a78c59f525e5da30673",
+    ),
+)
 _PIN_HELP = (
     "D5 must not change this (claims c21 and c25). If a later change must, change the pin "
     "in the same commit and say why."
@@ -212,6 +246,16 @@ _PIN_HELP = (
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _method_source(path: str, cls: str, name: str) -> str:
+    code = (_ROOT / path).read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == name:
+                    return ast.get_source_segment(code, item) or ""
+    raise AssertionError(f"{path} has no {cls}.{name}")
 
 
 def _function_source(path: str, name: str) -> str:
@@ -223,6 +267,16 @@ def _function_source(path: str, name: str) -> str:
 
 
 class TestTheRealtimePathIsLeftAlone:
+    """The ears thread, barge-in, the loop call, the mesh client and the helpers they call
+    are pinned by hash to their source at 0.26.0.
+
+    What this does not pin: D5 added a new caller to the shared playback path. The arrival
+    tone (``ArrivalVoice`` through ``DaemonApp._arrival_play``, on the arrival voice worker's
+    thread) calls ``endpoint.play`` -- ``HostEndpoint.play`` on the rig -- which until D5 only
+    the voice's sentences called. ``HostEndpoint.stop_playback``, which barge-in calls, is
+    pinned below and is unchanged; the new caller is not.
+    """
+
     @pytest.mark.parametrize(
         ("name", "digest"),
         [("_ears_main", _EARS_THREAD), ("_on_event", _ON_EVENT), ("_barge_in", _BARGE_IN)],
@@ -230,6 +284,12 @@ class TestTheRealtimePathIsLeftAlone:
     def test_the_ears_thread_and_barge_in_source(self, name: str, digest: str) -> None:
         source = _function_source("embodiment/daemon/app.py", name)
         assert _digest(source) == digest, _PIN_HELP
+
+    @pytest.mark.parametrize(("path", "cls", "name", "digest"), _HELPERS)
+    def test_the_helpers_those_paths_call(
+        self, path: str, cls: str, name: str, digest: str
+    ) -> None:
+        assert _digest(_method_source(path, cls, name)) == digest, _PIN_HELP
 
     def test_the_loop_call_in_turn_py(self) -> None:
         code = (_ROOT / "embodiment/turn.py").read_text(encoding="utf-8")
