@@ -33,7 +33,7 @@ import { PastConversation } from "./components/PastConversation";
 import { ArrivalEntries } from "./components/ArrivalEntry";
 import { StateDot } from "./components/StateDot";
 import { PushSwitch } from "./components/PushSwitch";
-import { arrivalsFor, unreadByConversation } from "./api/arrivals";
+import { arrivalsFor, newestArrivalId, unreadByConversation } from "./api/arrivals";
 import { useArrivals } from "./hooks/useArrivals";
 import { useRuns } from "./hooks/useRuns";
 import { RunsView } from "./components/RunsView";
@@ -295,7 +295,7 @@ export default function App({
     secret: appliedSecret,
   });
   // Runs (D5 t22): read from the daemon; an arrival is the stream's word that a run changed.
-  const runs = useRuns({ secret: appliedSecret, connected: stream.status === "connected", refreshKey: arrivals.length });
+  const runs = useRuns({ secret: appliedSecret, connected: stream.status === "connected", refreshKey: newestArrivalId(arrivals) });
   const [openRunId, setOpenRunId] = useState<string | null>(null);
   const [liveId, setLiveId] = useState<string | null>(null);
   const unread = useMemo(() => unreadByConversation(arrivals), [arrivals]);
@@ -307,9 +307,10 @@ export default function App({
     };
   };
   // An arrival may open a conversation: the list is read again when the count changes.
+  const newestArrival = newestArrivalId(arrivals);
   useEffect(() => {
-    if (arrivals.length > 0) setHistoryKey((k) => k + 1);
-  }, [arrivals.length]);
+    if (newestArrival !== "") setHistoryKey((k) => k + 1);
+  }, [newestArrival]);
   // "New conversation" (operator, 2026-10-24): a fresh thread, and the voice
   // transcript from this point on; the ended one is in the history pane.
   const [liveKey, setLiveKey] = useState(0);

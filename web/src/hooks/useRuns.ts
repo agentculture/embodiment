@@ -32,7 +32,7 @@ export interface UseRunsOptions {
   secret?: string;
   connected: boolean;
   /** A change here reads the list again. */
-  refreshKey?: number;
+  refreshKey?: number | string;
   clientOptions?: RunsClientOptions;
 }
 
@@ -46,7 +46,12 @@ export function useRuns({ secret = "", connected, refreshKey = 0, clientOptions 
   const off = useRef(false);
 
   useEffect(() => {
-    if (!connected || off.current) return;
+    if (!connected) {
+      // A new connection asks again: a daemon that restarted may have turned the lane on.
+      off.current = false;
+      return;
+    }
+    if (off.current) return;
     let live = true;
     void fetchRuns(access.current.secret, access.current.clientOptions).then((out) => {
       if (!live) return;
