@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -205,6 +206,33 @@ class TestFailures:
         for bad in (None, "x", [], {"level": ["urgent"]}):
             rig.relay.on_publish("arrival", bad)
         assert rig.sender.calls == []
+
+    def test_stop_ends_the_worker_when_the_queue_is_full(self, tmp_path: Path) -> None:
+        """Review finding 10: the stop marker did not fit a full queue, so the join always ran
+        out and the close reported the worker as not stopped. It ends once what it holds is
+        sent, and the stop counts no arrival as dropped."""
+        gate = threading.Event()
+        sent: list[str] = []
+
+        def sender(info: Any, payload: str, subject: str, urgency: str) -> int:
+            gate.wait(5.0)
+            sent.append(payload)
+            return 201
+
+        made = Rig(tmp_path, sender=sender)
+        made.relay = ArrivalPush(made.service, lambda: 1, made.ledger, bound=1)
+        made.controls["push_subscribe"](subscription("one"))
+        made.relay.on_publish("arrival", made.event("urgent"))  # the worker holds this one
+        deadline = time.monotonic() + 2.0
+        while made.relay._queue.qsize() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        made.relay.on_publish("arrival", made.event("urgent"))  # this one fills the queue
+        assert made.relay._queue.full()
+        dropped = made.relay.dropped_full
+        threading.Timer(0.2, gate.set).start()
+        assert made.relay.stop(3.0) is True
+        assert made.relay.dropped_full == dropped
+        assert len(sent) == 2
 
     def test_stop_ends_the_worker(self, rig: Rig) -> None:
         rig.publish("urgent")

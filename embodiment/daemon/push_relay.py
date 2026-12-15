@@ -168,6 +168,8 @@ class ArrivalPush:
 
     # -- the worker -----------------------------------------------------------------------
     def _work(self) -> None:
+        """Send each queued level until the stop marker, or, once stopped, until the queue is
+        empty (a full queue had no room for the marker)."""
         while True:
             level = self._queue.get()
             try:
@@ -176,6 +178,9 @@ class ArrivalPush:
                 self.send(level)
             finally:
                 self._queue.task_done()
+            with self._lock:
+                if self._stopped and self._queue.empty():
+                    return
 
     def send(self, level: str) -> None:
         """One push now, with the count of unseen arrivals read at this moment. Never raises."""
@@ -215,7 +220,7 @@ class ArrivalPush:
         try:
             self._queue.put_nowait(_STOP)
         except queue.Full:
-            self.dropped_full += 1
+            pass  # the worker holds items: it ends on its own once they are sent (see _work)
         thread.join(max(0.0, float(deadline)))
         return not thread.is_alive()
 
