@@ -17,6 +17,7 @@ from typing import Any, Optional
 import pytest
 
 from embodiment import silence
+from embodiment import turn as turn_module
 from embodiment.contract import ModelResponse, ToolCall
 from embodiment.daemon import app as app_module
 from embodiment.daemon import history as history_module
@@ -476,3 +477,39 @@ class TestTheCorrectionNamesItsReply:
         answer = h.app.controls().chat(TYPED)
         (event,) = [e.data for e in h.events(REPLY)]
         assert event[history_module.TURN_REF_FIELD] == answer[history_module.TURN_REF_FIELD]
+
+
+# ── no check for a reply nobody heard or one the model did not write (review finding 5) ──
+
+
+class TestNotChecked:
+    def test_a_spoken_reply_superseded_before_it_was_voiced(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        def barged(_messages: Any) -> ModelResponse:
+            h.app._barge_in()  # the operator speaks again while the reply is being written
+            return _says(CLAIM)
+
+        h = _built(harness, tmp_path, barged)
+        h.app.run_turn(TYPED)
+        assert h.app.status()["turns"]["superseded"] == 1
+        assert h.app._run_claims.waiting() == 0
+        _drain(h)
+        assert h.decider.claim_requests() == []
+
+    @pytest.mark.parametrize("typed", [False, True])
+    def test_a_failed_turns_fallback(
+        self, harness: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: bool
+    ) -> None:
+        def exploding(*_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("the turn itself fell over")
+
+        h = _built(harness, tmp_path)
+        monkeypatch.setattr(app_module, "run_one_turn", exploding)
+        if typed:
+            h.app.controls().chat(TYPED)
+        else:
+            assert h.app.run_turn(TYPED).spoken == turn_module.FALLBACK_TEXT
+        assert h.app._run_claims.waiting() == 0
+        _drain(h)
+        assert h.decider.claim_requests() == []

@@ -1078,6 +1078,13 @@ def _valid_request_id(value: Any) -> bool:
 CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "turn_ref", "code", "fallback")
 
 
+def _fixed_reply(turn: Any) -> bool:
+    """The turn's reply is a fixed text, not the model's words: the turn failed (no first
+    completion, or the chosen role refused it) or a fixed text stood in for the answer. The
+    run-claim check reads only what the model wrote."""
+    return turn.result is None or bool(turn.unavailable) or bool(turn.fallback)
+
+
 def _new_turn_ref() -> str:
     """An operator turn's reference (:data:`TURN_REF_FIELD`): unique across restarts, unlike
     a serial, so a run-claim correction can name the reply it corrects."""
@@ -3491,7 +3498,7 @@ class DaemonApp:
         """Hand a finished operator reply to the check (it decides off this thread). Only
         an operator's own turn: the run tools' rule (:meth:`_runs_turn_of`)."""
         ref = self._runs_turn_of(turn)
-        if ref is None:
+        if ref is None or _fixed_reply(turn):
             return
         persona = turn.persona if turn.persona is not None else builtin_persona()
         self._run_claims.after_reply(
@@ -5104,7 +5111,8 @@ class DaemonApp:
                 "add_assistant",
             )
             self._fold_session(session)
-        if final:
+        # Not a reply superseded before a word of it was voiced, nor a failed turn's fixed text.
+        if final and not (superseded and not turn.handed):
             self._run_claims_after(turn, final)  # queued only: decided off this thread
         self._publish(
             "turn",

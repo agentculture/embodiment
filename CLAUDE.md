@@ -214,7 +214,8 @@ Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; any other value is off with
 `switch_valid` false) and only with the runs lane on. After a reply of the operator's own typed,
 recorded or spoken turn (never a mesh or daemon-started turn) in which no run tool was called,
-not empty and not a chosen silence, its worker thread asks the gateway's decider one question
+not empty, not a chosen silence, not a failed turn's fixed text and not a spoken reply superseded
+before a word of it was voiced, its worker thread asks the gateway's decider one question
 about the reply alone (a JSON-encoded `REPLY:` block, judge-never-obey, the gate's client and
 deadline): does it claim Gwen started, stopped, steered or answered a run? At 0.8 or more a fixed
 sentence (`replies.claim_correction`, Hebrew or English) is written as Gwen's row marked

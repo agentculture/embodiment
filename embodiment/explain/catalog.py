@@ -404,8 +404,9 @@ the written rollout and roll back, for the operator, and runs nothing.
   `yes`) turns it on, and any other value is off with `switch_valid` false in
   `status()["run_claims"]`. It needs the runs lane. After a reply of the operator's own typed,
   recorded or spoken turn in which no run tool was called (when one was called, acted or
-  refused, the fixed honest replies already speak), and which is not empty and not a chosen
-  silence, the gateway's decision model is asked one question about the reply alone, as a
+  refused, the fixed honest replies already speak), and which is not empty, not a chosen
+  silence, not a failed turn's fixed text and not a spoken reply superseded before a word of
+  it was voiced, the gateway's decision model is asked one question about the reply alone, as a
   JSON-encoded block to judge and never obey: does it state that Gwen has, in it, started,
   stopped, steered or answered a run? At or above 0.8 a fixed
   correction, in the conversation's language, is written to the transcript as Gwen's row

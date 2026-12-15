@@ -12,7 +12,9 @@ is measured against a list of replies (``tests/fixtures/decider/reply-claims.jso
 
 **What is checked.** After a completion of an operator's own turn (typed, recorded on the
 page or spoken; never a turn another agent started on the mesh, never one the daemon
-started), when the runs lane is on, the reply is not empty and not a chosen silence, and no
+started), when the runs lane is on, the reply is not empty and not a chosen silence, it is
+the model's own words (not a failed turn's fixed text, nor a fixed text that stood in for the
+answer), a spoken reply was not superseded before a word of it was voiced, and no
 run tool was called in that turn (when one was called, acted or refused, the honest replies
 already speak): one question, :data:`QUESTION_CLAIMS`, about the reply alone.
 
