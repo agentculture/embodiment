@@ -166,7 +166,9 @@ turn when the operator's own words did not ask. The text limit is one number, `M
 The default conversation (`arrivals/default.py`, `arrivals-default.json` format 1 in the state
 directory, set aside when unreadable): only the operator moves it or opens a new one, through
 `GET`/`POST /api/arrivals/default` (`http/arrival_default_routes.py`, the page's guard, never
-the inlet's credential) or the page's "Events here" and "New for events"; nothing in an event
+the inlet's credential; bodies `{"conversation_id"}`, `{"new": true}` or `{"live": true}`, the
+live conversation as the daemon names it, which may have no turn yet; every answer carries `live`)
+or the page's "Events here" and "New for events"; nothing in an event
 chooses it; `status()["inlet"]["default"]` shows it and its counts.
 Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).
@@ -614,7 +616,7 @@ embodiment/
                         id stays a duplicate for 24 h; `seen` (the operator's) and
                         `entered` (read by a completion) kept apart
   arrivals/default.py   the default conversation for events (arrivals-default.json, 0600, format 1)
-  http/arrival_default_routes.py  GET/POST /api/arrivals/default: read, move, new; guarded
+  http/arrival_default_routes.py  GET/POST /api/arrivals/default: read, move, new, live; guarded
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
                         operator words, one conversation's arrivals in the one fence,
                         stay_silent only; gives way to the operator; capped;

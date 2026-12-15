@@ -677,9 +677,11 @@ export default function App({
                 // No mark and no control until the daemon has named the default.
                 eventsDefault.current && {
                   conversationId: eventsDefault.current.conversationId,
+                  live: eventsDefault.current.live,
                   busy: eventsDefault.busy,
                   error: eventsDefault.error,
                   onMove: (id) => void eventsDefault.move(id),
+                  onMoveLive: () => void eventsDefault.moveLive(),
                   onCreate: () =>
                     void eventsDefault.create().then((ok) => {
                       if (ok) setHistoryKey((k) => k + 1);

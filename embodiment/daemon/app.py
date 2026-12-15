@@ -3350,6 +3350,7 @@ class DaemonApp:
                     code, reason, source=inlet_host.INLET_SOURCE
                 ),
                 open_for_events=lambda c: inlet_host.open_events_row(self._state, c),
+                live_conversation=lambda: inlet_host.live_conversation(self._session),
             ),
             # The one default conversation for events (owner decision, 2026-12-15).
             default=DefaultConversation(Path(self._state.dir) / DEFAULT_CONVERSATION_NAME),

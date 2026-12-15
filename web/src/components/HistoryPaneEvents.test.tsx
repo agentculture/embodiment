@@ -49,6 +49,16 @@ function daemon() {
   return { fetchFn: fetchFn as unknown as typeof fetch, pending, answer };
 }
 
+/** The same daemon, but its list leaves out the live conversation (it has no turn yet). */
+function unlistedFetch(d: ReturnType<typeof daemon>): typeof fetch {
+  const unlisted = { conversations: LIST.conversations.slice(1) };
+  return vi.fn((url: RequestInfo | URL, init?: RequestInit) =>
+    String(url).startsWith(DEFAULT_ROUTE)
+      ? d.fetchFn(url, init)
+      : Promise.resolve(new Response(JSON.stringify(unlisted), { status: 200 })),
+  ) as unknown as typeof fetch;
+}
+
 function Wired({ fetchFn, openId = null }: { fetchFn: typeof fetch; openId?: string | null }) {
   const events = useArrivalsDefault({ connected: true, clientOptions: { fetchFn } });
   return (
@@ -59,9 +69,11 @@ function Wired({ fetchFn, openId = null }: { fetchFn: typeof fetch; openId?: str
       eventsDefault={
         events.current && {
           conversationId: events.current.conversationId,
+          live: events.current.live,
           busy: events.busy,
           error: events.error,
           onMove: (id) => void events.move(id),
+          onMoveLive: () => void events.moveLive(),
           onCreate: () => void events.create(),
         }
       }
@@ -70,7 +82,7 @@ function Wired({ fetchFn, openId = null }: { fetchFn: typeof fetch; openId?: str
 }
 
 const rowOf = (title: string) => screen.getByText(title).closest(".conv-line") as HTMLElement;
-const ok = (id: string | null) => ({ ok: true, conversation_id: id, exists: id !== null });
+const ok = (id: string | null, live = false) => ({ ok: true, conversation_id: id, exists: id !== null, live });
 
 describe("HistoryPane — the default conversation for events", () => {
   it("marks the default's row with one word and a neutral dot, never a state colour", async () => {
@@ -188,21 +200,51 @@ describe("HistoryPane — the default conversation for events", () => {
     await d.answer(200, ok("ev"));
     const here = within(rowOf("Now")).getByRole("button", { name: HERE });
     await userEvent.click(here);
-    expect(d.pending[0].body).toEqual({ conversation_id: "live" });
+    expect(d.pending[0].body).toEqual({ live: true });
   });
 
-  it("has no button on Now while the live conversation is not listed (the daemon lists none before its first question)", async () => {
+  it("marks Now from the answer's live flag, with no id for it", async () => {
     const d = daemon();
-    const unlisted = { conversations: LIST.conversations.slice(1) };
-    const fetchFn = vi.fn((url: RequestInfo | URL, init?: RequestInit) =>
-      String(url).startsWith(DEFAULT_ROUTE)
-        ? d.fetchFn(url, init)
-        : Promise.resolve(new Response(JSON.stringify(unlisted), { status: 200 })),
-    ) as unknown as typeof fetch;
-    render(<Wired fetchFn={fetchFn} />);
+    render(<Wired fetchFn={unlistedFetch(d)} />);
+    await screen.findByText("workflow events");
+    await d.answer(200, ok("fresh-live", true));
+    expect(within(rowOf("Now")).getByText(MARK)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: HERE })).toBeNull();
+  });
+
+  it("moves the default to Now only when the daemon answered {live: true}", async () => {
+    const d = daemon();
+    render(<Wired fetchFn={unlistedFetch(d)} />);
     await screen.findByText("workflow events");
     await d.answer(200, ok("ev"));
+    await userEvent.click(within(rowOf("Now")).getByRole("button", { name: HERE }));
+    expect(within(rowOf("Now")).queryByText(MARK)).toBeNull();
+    expect(screen.getByRole("button", { name: NEW })).toBeDisabled();
+    expect(within(rowOf("Now")).getByRole("button", { name: HERE })).toBeDisabled();
+    await d.answer(200, ok("fresh-live", true));
+    expect(within(rowOf("Now")).getByText(MARK)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: HERE })).toBeNull();
+  });
+
+  it("says a refused move to Now in one line and shows nothing as changed", async () => {
+    const d = daemon();
+    render(<Wired fetchFn={unlistedFetch(d)} />);
+    await screen.findByText("workflow events");
+    await d.answer(200, ok("ev"));
+    await userEvent.click(within(rowOf("Now")).getByRole("button", { name: HERE }));
+    await d.answer(404, { ok: false, code: "arrivals-default-missing", error: { code: "arrivals-default-missing" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("not changed (arrivals-default-missing)");
+    expect(within(rowOf("Now")).queryByText(MARK)).toBeNull();
+    expect(within(rowOf("Now")).getByRole("button", { name: HERE })).toBeEnabled();
+  });
+
+  it("has the button on Now when the live conversation is not listed (the daemon lists none before its first turn)", async () => {
+    const d = daemon();
+    render(<Wired fetchFn={unlistedFetch(d)} />);
+    await screen.findByText("workflow events");
+    await d.answer(200, ok("ev"));
+    expect(screen.getAllByRole("button", { name: HERE })).toHaveLength(1);
+    expect(within(rowOf("Now")).getByRole("button", { name: HERE })).toBeInTheDocument();
   });
 
   it("puts the Events mark after the title and before the time, apart from the unread dot", async () => {
@@ -213,7 +255,7 @@ describe("HistoryPane — the default conversation for events", () => {
       const e = useArrivalsDefault({ connected: true, clientOptions: { fetchFn } });
       return (
         <HistoryPane openId={null} onOpen={() => {}} clientOptions={{ fetchFn }} unread={unread}
-          eventsDefault={e.current && { conversationId: e.current.conversationId, busy: e.busy, error: e.error, onMove: () => {}, onCreate: () => {} }} />
+          eventsDefault={e.current && { conversationId: e.current.conversationId, live: e.current.live, busy: e.busy, error: e.error, onMove: () => {}, onMoveLive: () => {}, onCreate: () => {} }} />
       );
     }
     render(<W />);

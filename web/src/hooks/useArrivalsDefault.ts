@@ -11,6 +11,7 @@ import type { ArrivalsClientOptions, ArrivalsOutcome } from "../api/arrivals";
 import {
   fetchArrivalsDefault,
   moveArrivalsDefault,
+  moveArrivalsDefaultToLive,
   newArrivalsDefault,
   type ArrivalsDefault,
 } from "../api/arrivalsDefault";
@@ -31,6 +32,8 @@ export interface ArrivalsDefaultView {
   error: string | null;
   /** Make this conversation the default; true when the daemon accepted it. */
   move: (conversationId: string) => Promise<boolean>;
+  /** Make the live conversation ("Now") the default; true when the daemon accepted it. */
+  moveLive: () => Promise<boolean>;
   /** Open a new conversation for events; true when the daemon accepted it. */
   create: () => Promise<boolean>;
 }
@@ -85,6 +88,7 @@ export function useArrivalsDefault({
   );
 
   const move = useCallback((id: string) => change((s, o) => moveArrivalsDefault(id, s, o)), [change]);
+  const moveLive = useCallback(() => change((s, o) => moveArrivalsDefaultToLive(s, o)), [change]);
   const create = useCallback(() => change((s, o) => newArrivalsDefault(s, o)), [change]);
-  return { current, busy, error, move, create };
+  return { current, busy, error, move, moveLive, create };
 }

@@ -131,7 +131,9 @@ class InletHost:
     it could not. *publish*: a bus event, which also wakes the worker that starts a turn.
     *record*: a degradation for the ledger. *open_for_events*: write the first row of a
     conversation the operator opened for events (:data:`OPERATOR_ROW_TEXT`); without it the
-    operator cannot open one (the route answers a declared refusal).
+    operator cannot open one (the route answers a declared refusal). *live_conversation*: the
+    id of the daemon's live conversation at this moment, or ``None`` when it has none; without
+    it the operator cannot move the default to the live conversation (refused as missing).
     """
 
     conversation_exists: Callable[[str], bool]
@@ -139,6 +141,7 @@ class InletHost:
     publish: Callable[[str, dict[str, Any]], None]
     record: Callable[[str, str], None]
     open_for_events: Optional[Callable[[str], bool]] = None
+    live_conversation: Optional[Callable[[], Optional[str]]] = None
 
 
 def level_of(value: Any) -> str:
@@ -242,7 +245,7 @@ _COUNTERS = (_C_ACCEPTED, _C_DUPLICATE, _C_REFUSED, _C_STALE, _C_CAPPED, _C_RUN_
 #: The default's counters (``status()["inlet"]["default"]``): events sent to the default,
 #: defaults created (by an event or by the operator), and the operator's moves.
 _D_SENT, _D_CREATED, _D_MOVES = "sent_to_default", "defaults_created", "moves"
-_EXISTS = "exists"
+_EXISTS, _LIVE = "exists", "live"
 
 
 @dataclass(frozen=True)
@@ -269,8 +272,8 @@ def _refusal(code: str, status: int) -> dict[str, Any]:
     return {_OK: False, "code": code, "http_status": status}
 
 
-def _default_answer(conversation: Optional[str], exists: bool) -> dict[str, Any]:
-    return {_OK: True, _CONVERSATION: conversation, _EXISTS: exists}
+def _default_answer(conversation: Optional[str], exists: bool, live: bool) -> dict[str, Any]:
+    return {_OK: True, _CONVERSATION: conversation, _EXISTS: exists, _LIVE: live}
 
 
 class EventInlet:
@@ -420,12 +423,22 @@ class EventInlet:
         )
 
     # -- the operator's routes (GET and POST /api/arrivals/default) ---------------------
+    def _live_id(self) -> Optional[str]:
+        """The daemon's live conversation's id now, or None (none, or no way to ask)."""
+        asker = self._host.live_conversation
+        return asker() if asker is not None else None
+
+    def _is_live(self, conversation: Optional[str]) -> bool:
+        return conversation is not None and conversation == self._live_id()
+
     def default_view(self) -> dict[str, Any]:
-        """``{"ok", "conversation_id" (or None), "exists"}``."""
+        """``{"ok", "conversation_id" (or None), "exists", "live"}``; *live* is true when the
+        default is the daemon's live conversation now."""
         with self._lock:
             current = self._current_default()
             exists = current is not None and self._host.conversation_exists(current)
-        return _default_answer(current, exists)
+            live = self._is_live(current)
+        return _default_answer(current, exists, live)
 
     def move_default(self, conversation_id: Any) -> dict[str, Any]:
         """Make a conversation Gwen has the default. One she lacks is refused (404) and
@@ -436,7 +449,21 @@ class EventInlet:
             if not self._default.set(conversation_id, SET_BY_MOVE):
                 return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
             self._default_counts[_D_MOVES] += 1
-        return _default_answer(conversation_id, True)
+            live = self._is_live(conversation_id)
+        return _default_answer(conversation_id, True, live)
+
+    def move_default_live(self) -> dict[str, Any]:
+        """Make the daemon's live conversation the default, whatever its id is, read now. It
+        may have no turn yet (so no log: only the daemon knows it). With none, refused (404)
+        and nothing changes. It writes no first row: the live conversation is not new."""
+        with self._lock:
+            live = self._live_id()
+            if live is None or not valid_id(live):
+                return _refusal(ARRIVALS_DEFAULT_MISSING_CODE, 404)
+            if not self._default.set(live, SET_BY_MOVE):
+                return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
+            self._default_counts[_D_MOVES] += 1
+        return _default_answer(live, True, True)
 
     def new_default(self) -> dict[str, Any]:
         """Open a new conversation for events (its first row the operator's kind) and make
@@ -449,14 +476,15 @@ class EventInlet:
             if not self._default.set(conversation, SET_BY_OPERATOR):
                 return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
             self._default_counts[_D_CREATED] += 1
-        return _default_answer(conversation, True)
+        return _default_answer(conversation, True, False)
 
     def default_controls(self) -> dict[str, Callable[..., dict[str, Any]]]:
-        """The three controls the server binds to ``/api/arrivals/default``."""
+        """The four controls the server binds to ``/api/arrivals/default``."""
         return {
             "arrivals_default_get": self.default_view,
             "arrivals_default_move": self.move_default,
             "arrivals_default_new": self.new_default,
+            "arrivals_default_live": self.move_default_live,
         }
 
     # -- status -------------------------------------------------------------------------
@@ -475,10 +503,12 @@ class EventInlet:
             }
             current = self._current_default()
             counts = dict(self._default_counts)
+            live = self._is_live(current)
         exists = current is not None and self._host.conversation_exists(current)
         block["default"] = {
             _CONVERSATION: current,
             _EXISTS: exists,
+            _LIVE: live,
             **counts,
             "unreadable": self._default.unreadable,
             "save_failures": self._default.save_failures,

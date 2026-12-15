@@ -725,12 +725,14 @@ class Controls:
     arrivals_seen: Optional[Callable[[list[str]], dict[str, Any]]] = None
     #: The default conversation for events (owner decision, 2026-12-15;
     #: :mod:`embodiment.http.arrival_default_routes`): ``arrivals_default_get()``,
-    #: ``arrivals_default_move(conversation_id)``, ``arrivals_default_new()``; each answers
-    #: ``{"ok": True, "conversation_id", "exists"}`` or ``{"ok": False, "code",
+    #: ``arrivals_default_move(conversation_id)``, ``arrivals_default_new()``,
+    #: ``arrivals_default_live()`` (the daemon's live conversation); each answers
+    #: ``{"ok": True, "conversation_id", "exists", "live"}`` or ``{"ok": False, "code",
     #: "http_status"}``. Unbound: 503 ``arrivals-default-not-configured``.
     arrivals_default_get: Optional[Callable[[], dict[str, Any]]] = None
     arrivals_default_move: Optional[Callable[[str], dict[str, Any]]] = None
     arrivals_default_new: Optional[Callable[[], dict[str, Any]]] = None
+    arrivals_default_live: Optional[Callable[[], dict[str, Any]]] = None
     #: ``chat_result(request_id) -> {"state": "pending"|"done"|"unknown", "result"}``:
     #: ``GET /api/chat/{request_id}``, a typed answer that outlived its request.
     chat_result: Optional[Callable[[Any], dict[str, Any]]] = None

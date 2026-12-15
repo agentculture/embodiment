@@ -184,8 +184,12 @@ Both are in 0.26.0 (D5), and both are narrow.
   event creates a conversation whose first row (written once) is her own note that an event
   arrived (`via: "event"`, no words of the event and none of the operator), and it becomes the
   default. Only the operator changes the default: `GET /api/arrivals/default` answers `{"ok",
-  "conversation_id" (or null), "exists"}`, and `POST` with `{"conversation_id": "<id>"}` moves
-  it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, nothing changes) or
+  "conversation_id" (or null), "exists", "live"}` (`live` is true when the default is the live
+  conversation), and `POST` with `{"conversation_id": "<id>"}` moves
+  it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, nothing changes),
+  with `{"live": true}` moves it to the live conversation the daemon names at that moment (also
+  404 `arrivals-default-missing` when it has none; a live conversation with no turn has no log, so
+  after a restart that default no longer exists) or
   with `{"new": true}` opens a new one for events; behind the page's guard (the inlet's
   credential opens neither), a body of at most 1024 bytes (413), any other body 400
   `http-bad-request`. Arrivals already stored stay where they are. The file

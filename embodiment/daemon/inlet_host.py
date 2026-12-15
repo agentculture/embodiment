@@ -11,7 +11,7 @@ None of them raises.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from embodiment.arrivals.inlet import OPERATOR_ROW_TEXT, conversation_row_text
 from embodiment.daemon.history import VIA_EVENT, ConversationHistory
@@ -28,6 +28,12 @@ def conversation_exists(history: ConversationHistory, live: Any, conversation: s
         return history.conversation(conversation) is not None
     except OSError:
         return False
+
+
+def live_conversation(live: Any) -> Optional[str]:
+    """The live session's id now, or ``None`` when the daemon has no live conversation."""
+    session_id = getattr(live, "session_id", None)
+    return str(session_id) if session_id else None
 
 
 def open_row(state: Any, conversation: str, source: str, kind: str) -> bool:

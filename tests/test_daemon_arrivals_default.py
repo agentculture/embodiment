@@ -33,6 +33,7 @@ harness = base.harness
 
 CONV_ID = "conversation_id"
 EXISTS = "exists"
+LIVE = "live"
 K_INLET = "inlet"
 K_DEFAULT = "default"
 ROUTE = dr.ARRIVALS_DEFAULT_ROUTE
@@ -100,6 +101,43 @@ class TestInTheDaemon:
         send(w)
         assert conv_of(w, "wf-1") == live
 
+    def test_a_move_to_live_before_any_turn_then_an_event_adds_no_opening_row(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path)
+        w.app._ensure_session()  # a fresh "Now": a session, no user turn, so not listed
+        assert w.app.controls().arrivals_default_live()["ok"] is True
+        send(w)
+        live = str(w.app._session.session_id)
+        assert conv_of(w, "wf-1") == live
+        assert [c["id"] for c in conversations(w)] == []
+        assert w.app.status()[K_INLET][K_DEFAULT][LIVE] is True
+
+    def test_a_default_that_was_the_live_one_is_not_live_after_the_session_ends(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path)
+        w.live()
+        w.app.controls().arrivals_default_live()
+        w.app._session = None
+        view = w.app.controls().arrivals_default_get()
+        assert view[LIVE] is False
+        assert view[EXISTS] is True  # it had a turn, so it has a log and is still a past one
+
+    def test_a_live_default_with_no_turns_is_gone_after_a_restart(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path)
+        w.app._ensure_session()
+        gone = w.app.controls().arrivals_default_live()[CONV_ID]
+        w.app._session = None  # what a restart leaves: no live session, and no log for it
+        view = w.app.controls().arrivals_default_get()
+        assert view[CONV_ID] == gone
+        assert view[EXISTS] is False
+        send(w)
+        assert conv_of(w, "wf-1") != gone
+        assert w.app.controls().arrivals_default_get()[CONV_ID] == conv_of(w, "wf-1")
+
     def test_a_new_default_is_listed_with_the_operators_first_row(
         self, harness: Any, tmp_path: Path
     ) -> None:
@@ -154,7 +192,7 @@ def call(wire: Wire, method: str, body: Any = None, raw: Any = None) -> tuple[in
 
 class TestTheRoute:
     def test_get_with_no_default(self, wire: Wire) -> None:
-        assert call(wire, "GET") == (200, {"ok": True, CONV_ID: None, EXISTS: False})
+        assert call(wire, "GET") == (200, {"ok": True, CONV_ID: None, EXISTS: False, LIVE: False})
 
     def test_post_new_answers_the_new_default(self, wire: Wire) -> None:
         status, body = call(wire, "POST", {"new": True})
@@ -166,8 +204,35 @@ class TestTheRoute:
         live = wire.world.live()
         assert call(wire, "POST", {CONV_ID: live}) == (
             200,
-            {"ok": True, CONV_ID: live, EXISTS: True},
+            {"ok": True, CONV_ID: live, EXISTS: True, LIVE: True},
         )
+
+    def test_post_live_moves_to_the_live_conversation_and_says_so(self, wire: Wire) -> None:
+        live = wire.world.live()
+        assert call(wire, "POST", {"live": True}) == (
+            200,
+            {"ok": True, CONV_ID: live, EXISTS: True, LIVE: True},
+        )
+        assert call(wire, "GET")[1][LIVE] is True
+
+    def test_live_is_false_after_a_move_elsewhere(self, wire: Wire) -> None:
+        wire.world.live()
+        call(wire, "POST", {"live": True})
+        made = call(wire, "POST", {"new": True})[1]
+        assert made[LIVE] is False
+        assert call(wire, "GET")[1][LIVE] is False
+
+    def test_post_live_with_no_live_conversation_is_a_declared_404(self, wire: Wire) -> None:
+        status, body = call(wire, "POST", {"live": True})
+        assert status == 404
+        assert body["code"] == il.ARRIVALS_DEFAULT_MISSING_CODE
+        assert call(wire, "GET")[1][CONV_ID] is None
+
+    def test_the_inlet_credential_cannot_move_to_live(self, wire: Wire) -> None:
+        wire.world.live()
+        status, _ = wire.request("POST", ROUTE, json.dumps({"live": True}).encode())
+        assert status == 401
+        assert call(wire, "GET")[1][CONV_ID] is None
 
     def test_a_move_to_a_missing_conversation_is_a_declared_404(self, wire: Wire) -> None:
         status, body = call(wire, "POST", {CONV_ID: "nobody-has-this"})
@@ -186,6 +251,11 @@ class TestTheRoute:
             {},
             {"new": False},
             {"new": "yes"},
+            {"live": False},
+            {"live": "yes"},
+            {"live": 1},
+            {"live": True, "new": True},
+            {"live": True, CONV_ID: "a"},
             {CONV_ID: 5},
             {CONV_ID: "has space"},
             {CONV_ID: "a", "new": True},

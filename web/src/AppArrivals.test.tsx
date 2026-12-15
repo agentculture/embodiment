@@ -29,7 +29,7 @@ describe("App — arrivals", () => {
         return json({ ok: true, changed: ids.length, unseen: store.filter((r) => !r.seen).length });
       }
       if (u.startsWith("/api/arrivals/default")) {
-        return json({ ok: true, conversation_id: null, exists: false });
+        return json({ ok: true, conversation_id: null, exists: false, live: false });
       }
       if (u.startsWith("/api/arrivals")) {
         reads.push(u);

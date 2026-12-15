@@ -7,8 +7,9 @@
 //
 // The default conversation for events (owner decision, 2026-12-15): its row carries one word
 // with a neutral ink dot, "Events" (no state colour: it is not a state). Each other row, and
-// "Now", has one control, "Events here", only beside the conversation that is open (the live one
-// or the past one in the middle) and only when it is not the default; to move the default, open
+// "Now", has one control, "Events here", only beside the conversation that is open (the live one,
+// listed or not, or the past one in the middle) and only when it is not the default; on "Now" it
+// asks the daemon for the live conversation, so it needs no id; to move the default, open
 // the conversation and press it. The list has "New for events". The mark moves only on the daemon's answer (`eventsDefault` comes from
 // useArrivalsDefault); while a change is out the controls are disabled, and a refusal is one line.
 
@@ -42,12 +43,16 @@ export interface HistoryPaneProps {
 export interface EventsDefaultProps {
   /** The default's id (null: none yet). */
   conversationId: string | null;
+  /** The default is the live conversation ("Now"), whatever its id (the daemon says so). */
+  live: boolean;
   /** A change is out: the controls wait for the daemon's answer. */
   busy: boolean;
   /** The declared code of the last refused change, or null. */
   error: string | null;
   /** Make this conversation the default. */
   onMove: (conversationId: string) => void;
+  /** Make the live conversation the default (the daemon names it; "Now" may be unlisted). */
+  onMoveLive: () => void;
   /** Open a new conversation for events. */
   onCreate: () => void;
 }
@@ -63,14 +68,14 @@ function EventsMark() {
 }
 
 interface EventsHereProps {
-  conversationId: string | null;
+  conversationId?: string | null;
   titleId: string;
   events: EventsDefaultProps | null | undefined;
 }
 
 /** "Events here" beside the open row when it is not the default (none while the default is unknown). */
 function EventsHere({ conversationId, titleId, events, open }: EventsHereProps & { open: boolean }) {
-  if (!open || !events || conversationId === null || conversationId === events.conversationId) return null;
+  if (!open || !events || !conversationId || conversationId === events.conversationId) return null;
   return (
     <button
       type="button"
@@ -79,6 +84,16 @@ function EventsHere({ conversationId, titleId, events, open }: EventsHereProps &
       disabled={events.busy}
       onClick={() => events.onMove(conversationId)}
     >
+      Events here
+    </button>
+  );
+}
+
+/** "Events here" on "Now": the live conversation needs no id from the list. */
+function EventsHereLive({ titleId, events, open, liveId }: EventsHereProps & { open: boolean; liveId: string | null }) {
+  if (!open || !events || events.live || (liveId !== null && liveId === events.conversationId)) return null;
+  return (
+    <button type="button" className="conv-events" aria-describedby={titleId} disabled={events.busy} onClick={events.onMoveLive}>
       Events here
     </button>
   );
@@ -182,12 +197,12 @@ export function HistoryPane({
               Now
             </span>
             <span className="row-side row-side--dot">
-              {isDefault(liveId) && <EventsMark />}
+              {(eventsDefault?.live || isDefault(liveId)) && <EventsMark />}
               {nowUnread > 0 && <StateDot state="unread" />}
               current
             </span>
           </button>
-          <EventsHere conversationId={liveId} titleId={nowTitleId} events={eventsDefault} open={openId === null} />
+          <EventsHereLive liveId={liveId} titleId={nowTitleId} events={eventsDefault} open={openId === null} />
         </div>
         {error && (
           <p className="library-error" role="alert">

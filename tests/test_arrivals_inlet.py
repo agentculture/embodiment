@@ -47,6 +47,11 @@ class Host:
         self.opened_for_events: list[str] = []
         self.published: list[tuple[str, dict[str, Any]]] = []
         self.recorded: list[tuple[str, str]] = []
+        #: The live conversation's id, or None when the daemon has none.
+        self.live: Optional[str] = None
+
+    def live_conversation(self) -> Optional[str]:
+        return self.live
 
     def conversation_exists(self, conversation_id: str) -> bool:
         return conversation_id in self.existing
@@ -76,6 +81,7 @@ class Host:
             publish=self.publish,
             record=self.record,
             open_for_events=self.open_for_events,
+            live_conversation=self.live_conversation,
         )
 
 

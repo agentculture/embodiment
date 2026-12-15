@@ -28,6 +28,8 @@ from tests.test_arrivals_inlet import EXISTING, Host, Rig
 
 CONV_ID = "conversation_id"
 EXISTS = "exists"
+LIVE = "live"
+LIVE_ID = "conv-live"
 K_DEFAULT = "default"
 MISSING = "conv-nobody-has"
 OTHER = "conv-other"
@@ -118,7 +120,7 @@ class TestTheOperatorMovesIt:
         rig.send()
         answer = rig.inlet.move_default(EXISTING)
         rig.send(id="e2")
-        assert answer == {"ok": True, CONV_ID: EXISTING, EXISTS: True}
+        assert answer == {"ok": True, CONV_ID: EXISTING, EXISTS: True, LIVE: False}
         assert conv_of(rig, "e2") == EXISTING
 
     def test_events_already_stored_stay_where_they_are(self, rig: Rig) -> None:
@@ -163,7 +165,7 @@ class TestTheOperatorCreatesOne:
     def test_a_create_opens_a_conversation_that_becomes_the_default(self, rig: Rig) -> None:
         answer = rig.inlet.new_default()
         (made,) = rig.host.opened_for_events
-        assert answer == {"ok": True, CONV_ID: made, EXISTS: True}
+        assert answer == {"ok": True, CONV_ID: made, EXISTS: True, LIVE: False}
 
     def test_its_first_row_is_the_operators_kind_not_an_events(self, rig: Rig) -> None:
         rig.inlet.new_default()
@@ -201,7 +203,7 @@ class TestTheOperatorCreatesOne:
 
 class TestTheView:
     def test_no_default_yet(self, rig: Rig) -> None:
-        assert rig.inlet.default_view() == {"ok": True, CONV_ID: None, EXISTS: False}
+        assert rig.inlet.default_view() == {"ok": True, CONV_ID: None, EXISTS: False, LIVE: False}
 
     def test_a_default_that_no_longer_exists_says_so(self, rig: Rig) -> None:
         rig.send()
@@ -210,10 +212,11 @@ class TestTheView:
         assert view[CONV_ID] == conv_of(rig, "e1")
         assert view[EXISTS] is False
 
-    def test_the_controls_are_the_three_named(self, rig: Rig) -> None:
+    def test_the_controls_are_the_four_named(self, rig: Rig) -> None:
         controls = rig.inlet.default_controls()
         assert sorted(controls) == [
             "arrivals_default_get",
+            "arrivals_default_live",
             "arrivals_default_move",
             "arrivals_default_new",
         ]
@@ -363,3 +366,78 @@ class TestStatus:
         block = rig.inlet.status()[K_DEFAULT]
         assert block["unreadable"] == 0
         assert block["save_failures"] == 0
+
+
+def with_live(rig: Rig, live: Any = LIVE_ID) -> Rig:
+    """*rig*'s daemon has a live conversation (its id *live*, or none when None)."""
+    rig.host.live = live
+    if live is not None:
+        rig.host.existing.add(live)
+    return rig
+
+
+class TestMoveToTheLiveConversation:
+    def test_it_answers_the_live_id_as_the_default(self, rig: Rig) -> None:
+        answer = with_live(rig).inlet.move_default_live()
+        assert answer == {"ok": True, CONV_ID: LIVE_ID, EXISTS: True, LIVE: True}
+
+    def test_an_event_with_no_conversation_then_lands_in_it(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        rig.send()
+        assert conv_of(rig, "e1") == LIVE_ID
+
+    def test_joining_it_writes_no_opening_row(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        rig.send()
+        assert rig.host.opened == []
+        assert rig.host.opened_for_events == []
+
+    def test_live_is_true_in_the_view_afterwards(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        assert rig.inlet.default_view()[LIVE] is True
+
+    def test_live_is_false_after_a_move_elsewhere(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        rig.inlet.move_default(EXISTING)
+        assert rig.inlet.default_view()[LIVE] is False
+
+    def test_live_is_false_when_the_live_conversation_changes(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        rig.host.live = "conv-live-next"
+        assert rig.inlet.default_view()[LIVE] is False
+
+    def test_live_is_false_with_no_live_conversation_even_for_no_default(self, rig: Rig) -> None:
+        assert rig.inlet.default_view()[LIVE] is False
+
+    def test_a_new_default_is_not_live(self, rig: Rig) -> None:
+        assert with_live(rig).inlet.new_default()[LIVE] is False
+
+    def test_no_live_conversation_is_refused_and_changes_nothing(self, rig: Rig) -> None:
+        rig.inlet.move_default(EXISTING)
+        answer = with_live(rig, None).inlet.move_default_live()
+        assert answer == {"ok": False, "code": il.ARRIVALS_DEFAULT_MISSING_CODE, "http_status": 404}
+        assert rig.inlet.default_view()[CONV_ID] == EXISTING
+
+    def test_a_host_without_the_live_callable_refuses(self, tmp_path: Path) -> None:
+        host = Host()
+        hooks = il.InletHost(
+            conversation_exists=host.conversation_exists,
+            open_conversation=host.open_conversation,
+            publish=host.publish,
+            record=host.record,
+        )
+        inlet = il.EventInlet(st.ArrivalStore(tmp_path / st.ARRIVALS_NAME), hooks)
+        assert inlet.move_default_live()["code"] == il.ARRIVALS_DEFAULT_MISSING_CODE
+
+    def test_the_move_is_counted_and_status_says_live(self, rig: Rig) -> None:
+        with_live(rig).inlet.move_default_live()
+        block = rig.inlet.status()[K_DEFAULT]
+        assert block[LIVE] is True
+        assert block["moves"] == 1
+
+    def test_a_failed_save_is_refused_and_changes_nothing(self, tmp_path: Path) -> None:
+        blocker = tmp_path / "file"
+        blocker.write_text("x", encoding="utf-8")
+        rig = with_live(Rig(tmp_path, default=df.DefaultConversation(blocker / df.DEFAULT_NAME)))
+        assert rig.inlet.move_default_live()["code"] == il.ARRIVALS_DEFAULT_SAVE_FAILED_CODE
+        assert rig.inlet.default_view()[CONV_ID] is None

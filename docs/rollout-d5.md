@@ -66,7 +66,12 @@ a conversation she has goes there and changes nothing. With no default yet, or o
 was deleted, the next such event creates a conversation (one first row) and it becomes the
 default. Only the operator changes it, from the page or with `GET` and `POST
 /api/arrivals/default` behind the page's guard (`{"conversation_id": "<id>"}` moves it to a
-conversation Gwen has, `{"new": true}` opens a new one; the inlet's credential opens neither).
+conversation Gwen has, `{"new": true}` opens a new one, `{"live": true}` moves it to the live conversation
+the daemon names at that moment, one with no turn yet included; exactly one key, and the inlet's
+credential opens none of them; the answer's `live` is true when the default is the live
+conversation). A live conversation with no turn has no log, so after a restart such a default no
+longer exists (the daemon's new live conversation has another id) and the next event with no
+conversation creates a new default.
 `arrivals-default.json` keeps it across a restart; an unreadable file, or one of another
 version, is set aside and read as "no default yet" (`arrivals-default-unreadable` in the ledger,
 once). Rolling back to a release without it leaves the file unread, and each event that names
@@ -145,7 +150,7 @@ never moves is not evidence that a lane works; a counter that moves is.
 
 - `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`, and the cap.
 - `status["inlet"]["default"]`: the default conversation's `conversation_id` (or null) and
-  whether it `exists`, `sent_to_default`, `defaults_created`, `moves`, and the file's
+  whether it `exists` and is `live`, `sent_to_default`, `defaults_created`, `moves`, and the file's
   `unreadable` and `save_failures`.
 - `arrivals`: the store's `kept`, `unseen`, the drops since the file began (kept in the file),
   `save_failures` and `unreadable`.
