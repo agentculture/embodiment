@@ -209,3 +209,25 @@ class TestNoDeciderHasItsOwnSentence:
         reply = str(replies_module.honest_reply(gate_module.REFUSE_NO_DECIDER, "en"))
         assert "run control is off" in reply.lower()
         assert "again" not in reply
+
+
+# ── S6: a run tool that raises is still recorded as called ──────────────────────────
+
+
+class TestARaisingToolIsRecordedAsCalled:
+    def _raise(self, rig: Rig) -> None:
+        def boom(*_args: Any, **_kwargs: Any) -> str:
+            raise RuntimeError("the core took it, then this broke")
+
+        rig.lane.submit = boom  # type: ignore[method-assign]
+        rig.words = "start a run to fix it"
+        with pytest.raises(RuntimeError):
+            rig.call(tool_module.START_RUN_TOOL_NAME, task="fix it")
+
+    def test_the_turn_records_a_run_tool_call(self, rig: Rig) -> None:
+        self._raise(rig)
+        assert rig.lane.run_tool_called((CONVERSATION, "typed-9")) is True
+
+    def test_the_call_is_counted(self, rig: Rig) -> None:
+        self._raise(rig)
+        assert rig.lane.tool_counts()[0] == 1

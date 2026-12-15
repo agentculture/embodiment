@@ -156,20 +156,32 @@ class _RunTools:
 
         def run(*args: Any, **kwargs: Any) -> str:
             self._lane.begin_tool()
-            result = tool(*args, **kwargs)
-            refused = replies.refusal_code(result)
-            if refused is not None:
-                self._lane.note_refusal(tool.__name__, refused)
-            here = self._turn()
-            self._lane.note_tool(
-                result.startswith(STARTED_RESULT),
-                result.startswith(SENT_RESULTS),
-                refused,
-                turn=(here.conversation_id, here.turn_id) if here is not None else None,
-            )
+            result: Optional[str] = None
+            try:
+                result = tool(*args, **kwargs)
+            finally:
+                # Recorded as called even when the tool raised (review S6 of PR 133): a
+                # raise may come after the core took the run, so the reply of this turn
+                # must not be read by the run-claim check as one with no run tool call.
+                self._note(tool.__name__, result)
             return result
 
         return run
+
+    def _note(self, name: str, result: Optional[str]) -> None:
+        """One run tool call of this turn: what it did, or (``None``: it raised) nothing
+        known to have acted and no refusal."""
+        text = result if isinstance(result, str) else ""
+        refused = replies.refusal_code(text) if result is not None else None
+        if refused is not None:
+            self._lane.note_refusal(name, refused)
+        here = self._turn()
+        self._lane.note_tool(
+            text.startswith(STARTED_RESULT),
+            text.startswith(SENT_RESULTS),
+            refused,
+            turn=(here.conversation_id, here.turn_id) if here is not None else None,
+        )
 
     def _operator(self, tool: str) -> tuple[Optional[TurnRef], str]:
         """The turn when it is the operator's own and holds words; else the refusal."""
