@@ -114,6 +114,9 @@ function Detail({ run, arrivals, data, secret, clientOptions }: { run: Run } & P
   );
 }
 
+/** How often the list's time labels are read again: they count whole minutes. */
+const CLOCK_TICK_MS = 15_000;
+
 const STATUS_LINES: Partial<Record<RunsData["status"], string>> = {
   loading: "Loading runs",
   off: "Runs are not set up here.",
@@ -121,8 +124,16 @@ const STATUS_LINES: Partial<Record<RunsData["status"], string>> = {
 };
 
 export function RunsView({ data, arrivals, secret = "", clientOptions, selectedId, onSelect, now }: RunsViewProps) {
-  const [fallbackNow] = useState(() => Date.now() / 1000);
-  const clock = now ?? fallbackNow;
+  // The clock moves (review of PR 133, S10): it had been fixed when the view mounted, so a run
+  // updated later read "now" until a remount. A tick re-renders the labels; a render reads the
+  // time again. A given `now` (tests) is used as it is.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (now !== undefined) return;
+    const id = window.setInterval(() => setTick((t) => t + 1), CLOCK_TICK_MS);
+    return () => window.clearInterval(id);
+  }, [now]);
+  const clock = now ?? Date.now() / 1000;
   const list = sortRuns(data.runs);
   // The run shown stays the run shown: the poll re-sorts the list, and a Stop confirmation or a
   // typed steer belongs to the run it was opened on. The first of the list is only the start.

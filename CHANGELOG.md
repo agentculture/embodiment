@@ -50,6 +50,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The run-claim check writes no correction while the daemon is closing (review of PR 133, S7): `DaemonApp._run_claim_write` read `_stopping` only while it waited for the conversation's lock, so a lock that was free when the close began still let the row be written; it now reads it again once it holds the lock.
 - The page: a successful answer keeps its key (review of PR 133, S8; `web/src/components/RunControls.tsx`): the buttons come back before the answered question leaves the list, and a second press of the same answer sent a second answer under a new key; it now replays the first. A different answer still gets its own key; the steer field is unchanged.
 - The page: a read of arrivals never un-sets `seen` (review of PR 133, S9; `web/src/api/arrivals.ts` `mergeArrivals`, used by `useArrivals`): an older read that answered after a newer "seen" showed the arrival unread again until the next read, about 1.2 seconds later. The daemon's copy still wins for every other field.
+- The page: the Runs view's time labels follow the clock (review of PR 133, S10; `web/src/components/RunsView.tsx`): the view kept the time it was mounted at, so a run updated later read "now" until a remount; it reads the time on each render and re-renders every 15 seconds.
 
 ## [0.26.0] - 2026-12-13
 
