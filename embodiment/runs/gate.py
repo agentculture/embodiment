@@ -151,11 +151,22 @@ MAX_TEXT_CHARS = 2000
 #: Tool results when the gate does not let a call act.
 REFUSE_NOT_CONFIRMED = "run-refused-not-confirmed"
 REFUSE_NO_DECIDER = "run-refused-no-decider"
+#: The action (or an answer's part) is longer than the decider is shown: the gate never
+#: judges a prefix of what would be sent (review M2 of PR 133), so nothing is sent.
+REFUSE_TOO_LONG = "run-refused-too-long"
 #: Degradation codes (source ``runs``): one per refused call, naming its cause.
 NOT_ASKED = "runs-gate-not-asked"
 NOT_MATCHING = "runs-gate-not-matching"
+TOO_LONG = "runs-gate-too-long"
 UNDECIDED_PREFIX = "runs-gate-"
-_COUNTER_OF = {"": "allowed", NOT_ASKED: "refused_asked", NOT_MATCHING: "refused_matches"}
+#: The gate's status counter of calls refused as :data:`REFUSE_TOO_LONG`.
+REFUSED_TOO_LONG = "refused_too_long"
+_COUNTER_OF = {
+    "": "allowed",
+    NOT_ASKED: "refused_asked",
+    NOT_MATCHING: "refused_matches",
+    TOO_LONG: REFUSED_TOO_LONG,
+}
 #: Counted in the gate's status: an approval answered by words whose free text the model
 #: attached was dropped before anything was sent (review M1 of PR 133; the owner's decision
 #: of 2026-12-15: an approval by words is judged from his words alone, so only the decision
@@ -186,8 +197,19 @@ class Decision:
     latency_s: Optional[float] = None
 
 
+def _folded(value: object) -> str:
+    return " ".join(str(value or "").split())
+
+
 def _cap(value: object) -> str:
-    return " ".join(str(value or "").split())[:MAX_TEXT_CHARS]
+    return _folded(value)[:MAX_TEXT_CHARS]
+
+
+def would_cut(value: object) -> bool:
+    """Would :func:`_cap` cut *value* (after folding its spaces)? Such an action is refused,
+    never judged by its prefix; the operator's own words may be cut (that only removes
+    evidence)."""
+    return len(_folded(value)) > MAX_TEXT_CHARS
 
 
 def _block(value: object) -> str:
@@ -288,7 +310,8 @@ class RunGate:
         self._record: Callable[[str, str], None] = _ignore
         self._lock = threading.Lock()
         self._counts = dict.fromkeys(
-            ("allowed", "refused_asked", "refused_matches", "undecided", *_NOTED), 0
+            ("allowed", "refused_asked", "refused_matches", REFUSED_TOO_LONG, "undecided", *_NOTED),
+            0,
         )
         self._served = "unknown" if decider is not None else "not-configured"
         self._last_latency: Optional[float] = None
@@ -307,6 +330,8 @@ class RunGate:
         """Ask the decider; allowed only when both questions reach their thresholds."""
         if self._decider is None:
             return self._done(Decision(False, UNDECIDED_PREFIX + DECIDER_NOT_CONFIGURED), proposal)
+        if would_cut(proposal.action):
+            return self.too_long(proposal.tool)
         got = self._decider.ask(state_text(proposal), questions_for(proposal))
         with self._lock:
             self._last_latency = got.latency_s
@@ -330,6 +355,11 @@ class RunGate:
             self._record(decision.code, f"{proposal.tool}: the call did not act")
         return decision
 
+    def too_long(self, tool: str) -> Decision:
+        """A call whose action, or an answer's part, the decider would be shown cut: refused
+        and counted, the decider not asked (review M2 of PR 133)."""
+        return self._done(Decision(False, TOO_LONG), Proposal(tool, "", ""))
+
     def note(self, counter: str) -> None:
         """Count one of the declared events the gate's status names (:data:`_NOTED`)."""
         if counter not in _NOTED:
@@ -339,6 +369,11 @@ class RunGate:
 
     def refusal(self, decision: Decision) -> str:
         """The tool result for a call the gate stopped: plain, so Gwen says so."""
+        if decision.code == TOO_LONG:
+            return (
+                f"{REFUSE_TOO_LONG}: it was too long to be confirmed in full. Nothing was "
+                "done. Tell the user, and ask them to say it more briefly."
+            )
         if decision.code.endswith(_OFF_CODES):
             return (
                 f"{REFUSE_NO_DECIDER}: run control is off because the gateway has no decision "

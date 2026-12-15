@@ -30,6 +30,8 @@ REFUSED_BY_CORE = "refused-by-core"
 RUN_BOOK = "run-book"
 #: The call failed here, before any answer from the core: nothing is known to be sent.
 FAILED_HERE = "failed-here"
+#: Too long for the decision model to be shown whole: nothing was sent (review M2, PR 133).
+TOO_LONG = "too-long"
 KINDS = (
     NOT_CONFIRMED,
     WHICH,
@@ -39,6 +41,7 @@ KINDS = (
     REFUSED_BY_CORE,
     RUN_BOOK,
     FAILED_HERE,
+    TOO_LONG,
 )
 
 #: A refusal code -> its class. A code not listed is DID_NOT_FIT. Only a code for a request
@@ -49,6 +52,7 @@ _KIND_OF = {
     "run-refused-no-decider": NOT_CONFIRMED,
     "run-refused-not-asked": NOT_CONFIRMED,
     "run-refused-not-operator-turn": NOT_CONFIRMED,
+    "run-refused-too-long": TOO_LONG,
     "run-refused-unknown-run": WHICH,
     "run-refused-which-run": WHICH,
     "run-refused-no-question": WHICH,
@@ -95,6 +99,7 @@ SENTENCES = {
         REFUSED_BY_CORE: "מערכת ההרצות סירבה, אז זה לא בוצע.",
         RUN_BOOK: "לא שלחתי, כי ספר ההרצות שלי לא נשמר או חסר בו מה שצריך.",
         FAILED_HERE: "לא שלחתי, כי משהו נכשל אצלי.",
+        TOO_LONG: "לא שלחתי, כי הבקשה ארוכה מכדי שאוכל לוודא את כולה. אפשר לומר אותה בקצרה?",
     },
     _ENGLISH: {
         NOT_CONFIRMED: (
@@ -107,6 +112,10 @@ SENTENCES = {
         REFUSED_BY_CORE: "The control plane refused it, so it wasn't done.",
         RUN_BOOK: "I didn't send it: my run book couldn't be saved or lacks what it needs.",
         FAILED_HERE: "I didn't send it: something failed on my side.",
+        TOO_LONG: (
+            "I didn't send it: it was too long for me to confirm in full. "
+            "Could you say it more briefly?"
+        ),
     },
 }
 

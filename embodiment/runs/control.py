@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 from embodiment.runs import book as book_module
 from embodiment.runs import history
 from embodiment.runs.client import CoreRefused
+from embodiment.runs.gate import ANSWER as ANSWER_TOOL
 from embodiment.runs.gate import APPROVAL_TEXT_DROPPED
 from embodiment.runs.lane import (
     ARRIVAL_EVENT,
@@ -604,6 +605,12 @@ class RunControl:
         """An approval by words came with free text, which was dropped before anything was
         sent (review M1 of PR 133): counted in the gate's status."""
         self._lane.gate.note(APPROVAL_TEXT_DROPPED)
+
+    def refuse_too_long(self) -> str:
+        """An answer by words with a part longer than the decider is shown: the gate's
+        refusal, counted there; nothing is asked or sent (review M2 of PR 133)."""
+        gate = self._lane.gate
+        return gate.refusal(gate.too_long(ANSWER_TOOL))
 
     def waiting(self) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
         """Every question waiting on every unfinished run: ``{run, question, task}``."""

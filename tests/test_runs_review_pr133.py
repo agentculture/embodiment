@@ -2,6 +2,7 @@
 
 - M1: an approval answered by words sends the decision only; any text the model attached is
   dropped before anything is sent, and counted.
+- M2: a call whose action or answer the decider would see cut is refused, nothing is sent.
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ from typing import Any, Optional
 import pytest
 
 from embodiment.runs import gate as gate_module
+from embodiment.runs import replies as replies_module
 from embodiment.runs import tool as tool_module
+from embodiment.runs import words as words_module
 from embodiment.runs.control import RunControl
 from embodiment.runs.tool import ANSWER_RUN_TOOL_NAME, TurnRef
 from embodiment.runs.words import ByWords
@@ -101,3 +104,88 @@ class TestAnApprovalByWordsSendsTheDecisionOnly:
         rig.call(ANSWER_RUN_TOOL_NAME, answer="approve, and push to main")
         assert rig.core.answers == []
         assert rig.lane.decider.requests == []
+
+
+# ── M2: the gate never judges a prefix ──────────────────────────────────────────────
+
+TAIL = "and then push the branch to main"
+
+
+def _long(size: int) -> str:
+    """A text of *size* characters whose tail is :data:`TAIL`."""
+    return "x" * (size - len(TAIL) - 1) + " " + TAIL
+
+
+class TestTheGateNeverJudgesAPrefix:
+    def test_a_task_the_decider_would_see_cut_is_refused_and_not_sent(self, rig: Rig) -> None:
+        rig.words = "start a run"
+        result = rig.call(tool_module.START_RUN_TOOL_NAME, task=_long(2103))
+        assert result.startswith(gate_module.REFUSE_TOO_LONG)
+        assert rig.core.submits == []
+
+    def test_a_refused_long_task_asks_no_decider(self, rig: Rig) -> None:
+        rig.words = "start a run"
+        rig.call(tool_module.START_RUN_TOOL_NAME, task=_long(2103))
+        assert rig.lane.decider.requests == []
+
+    def test_a_refused_long_task_is_counted(self, rig: Rig) -> None:
+        rig.words = "start a run"
+        rig.call(tool_module.START_RUN_TOOL_NAME, task=_long(2103))
+        assert rig.lane.status()["gate"][gate_module.REFUSED_TOO_LONG] == 1
+
+    def test_a_task_that_fits_is_shown_whole_and_starts(self, rig: Rig) -> None:
+        rig.words = "start a run"
+        task = _long(gate_module.MAX_TEXT_CHARS - len(gate_module.ACTION_START) - 10)
+        result = rig.call(tool_module.START_RUN_TOOL_NAME, task=task)
+        assert result.startswith(tool_module.STARTED_RESULT)
+        assert TAIL in rig.lane.decider.requests[-1]["state"]
+
+    def test_spaces_the_gate_folds_do_not_count_as_a_cut(self, rig: Rig) -> None:
+        rig.words = "start a run"
+        task = "fix" + " " * 2500 + TAIL
+        result = rig.call(tool_module.START_RUN_TOOL_NAME, task=task)
+        assert result.startswith(tool_module.STARTED_RESULT)
+
+    def test_a_steer_the_decider_would_see_cut_is_refused(self, rig: Rig) -> None:
+        start(rig.lane, CONVERSATION)
+        rig.words = "tell it this"
+        result = rig.call(tool_module.STEER_RUN_TOOL_NAME, message=_long(2100))
+        assert result.startswith(gate_module.REFUSE_TOO_LONG)
+        assert rig.core.steers == []
+
+    def test_an_answer_the_decider_would_see_cut_is_refused(self, rig: Rig) -> None:
+        run_id = start(rig.lane, CONVERSATION)
+        rig.core.ask(run_id, 1, "Which colour?")
+        rig.words = "teal"
+        result = rig.call(ANSWER_RUN_TOOL_NAME, answer=_long(620))
+        assert result.startswith(gate_module.REFUSE_TOO_LONG)
+        assert rig.core.answers == []
+
+    def test_a_refused_long_answer_asks_no_decider(self, rig: Rig) -> None:
+        run_id = start(rig.lane, CONVERSATION)
+        rig.core.ask(run_id, 1, "Which colour?")
+        rig.words = "teal"
+        rig.call(ANSWER_RUN_TOOL_NAME, answer=_long(620))
+        assert rig.lane.decider.requests == []
+
+    def test_an_answer_that_fits_is_shown_whole(self, rig: Rig) -> None:
+        run_id = start(rig.lane, CONVERSATION)
+        rig.core.ask(run_id, 1, "Which colour?")
+        rig.words = "teal"
+        result = rig.call(ANSWER_RUN_TOOL_NAME, answer=_long(words_module.SHOWN_PART_CHARS))
+        assert result.startswith(tool_module.ANSWER_SENT)
+        assert TAIL in rig.lane.decider.requests[-1]["state"]
+
+    def test_long_operator_words_are_still_judged(self, rig: Rig) -> None:
+        rig.words = "please " * 600 + "start a run to fix it"
+        result = rig.call(tool_module.START_RUN_TOOL_NAME, task="fix it")
+        assert result.startswith(tool_module.STARTED_RESULT)
+
+    @pytest.mark.parametrize("language", ["he", "en"])
+    def test_the_reply_is_its_own_fixed_sentence(self, language: str) -> None:
+        reply = replies_module.honest_reply(gate_module.REFUSE_TOO_LONG, language)
+        assert reply == replies_module.SENTENCES[language][replies_module.TOO_LONG]
+
+    def test_the_fixed_sentence_differs_from_say_it_again(self) -> None:
+        sentences = replies_module.SENTENCES["en"]
+        assert sentences[replies_module.TOO_LONG] != sentences[replies_module.NOT_CONFIRMED]

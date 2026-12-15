@@ -247,7 +247,11 @@ Both are in 0.26.0 (D5), and both are narrow.
   `runs-gate-not-matching`, or `runs-gate-decider-*` when the decider is unavailable,
   slow or answers in another shape). It fails closed: there is no fallback and no
   ungated mode; a gateway without a decider, or without this domain, or no gateway URL
-  at all, turns run control off (`run-refused-no-decider`). Cheap checks come first (an
+  at all, turns run control off (`run-refused-no-decider`). It never judges a prefix: an
+  action longer than the decider is shown (2000 characters, spaces folded), or an answer
+  with a part longer than 500, is refused before the decider is asked and nothing is sent
+  (`run-refused-too-long`, degradation `runs-gate-too-long`); only the operator's own words
+  may be shown cut. Cheap checks come first (an
   empty or over-long message or answer, a run not in the book, no run to stop, more
   than one question waiting with none named), so the decider is asked only about a call
   that could act. The decider can be wrong: its accuracy is what the live measurement
@@ -468,7 +472,8 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
 - **Runs lane, refusals a tool call or a route answers**, by the fixed sentence each class
   gets. Not the operator's own turn, or no words in it: `run-refused-not-operator-turn`,
   `run-refused-not-asked`. Not confirmed by the decision model: `run-refused-not-confirmed`,
-  `run-refused-no-decider`. Not clear which run or question, or none to act on:
+  `run-refused-no-decider`. Too long for the decision model to be shown whole:
+  `run-refused-too-long`. Not clear which run or question, or none to act on:
   `run-refused-unknown-run`, `run-refused-which-run`, `run-refused-no-question`,
   `run-refused-no-run`, `run-refused-finished`. The request did not fit:
   `run-refused-bad-task`, `run-refused-not-allowed`, `run-refused-bad-message`,
@@ -482,7 +487,7 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
 - **Run book refusals.** `run-refused-save-failed`, `run-refused-unknown`,
   `run-refused-bad-state`, `run-refused-bad-value`, `run-refused-duplicate-key`.
 - **Gate.** `runs-gate-not-asked` and `runs-gate-not-matching` (the decision model's two
-  questions), and `runs-gate-decider-*` where the decider is unavailable, slow or answers in
+  questions), `runs-gate-too-long` (the action or an answer's part would be shown cut), and `runs-gate-decider-*` where the decider is unavailable, slow or answers in
   another shape. The decider's own codes: `decider-not-served`, `decider-domain-unknown`,
   `decider-not-configured`, `decider-unavailable`, `decider-timeout`, `decider-bad-answer`,
   `decider-refused`.
@@ -944,7 +949,8 @@ state (`unknown` before any call, `served` after a decision came back, `unavaila
 after a timeout, a failure or an answer of another shape, `not-served` when the gateway
 has no decider or not this domain, `not-configured` with no gateway URL), `domain`, the
 counts `allowed`,
-`refused_asked`, `refused_matches` and `undecided`, `approval_text_dropped` (an approval
+`refused_asked`, `refused_matches`, `refused_too_long` (an action or an answer's part
+longer than the decider is shown: refused unjudged), `undecided`, `approval_text_dropped` (an approval
 answered by words that came with free text from the model: only the decision was sent),
 `last_latency_s`, `last_code` and the two thresholds. It never holds a token, the operator's words or a task.
 

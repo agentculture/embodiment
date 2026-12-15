@@ -26,6 +26,7 @@ _MODULES: tuple[ModuleType, ...] = (gate_module, tool_module, lane_module, contr
 EXPECTED = {
     gate_module.REFUSE_NOT_CONFIRMED: (R.NOT_CONFIRMED, False),
     gate_module.REFUSE_NO_DECIDER: (R.NOT_CONFIRMED, False),
+    gate_module.REFUSE_TOO_LONG: (R.TOO_LONG, False),
     tool_module.REFUSE_NOT_OPERATOR: (R.NOT_CONFIRMED, False),
     tool_module.REFUSE_NOT_ASKED: (R.NOT_CONFIRMED, False),
     tool_module.REFUSE_UNKNOWN_RUN: (R.WHICH, False),

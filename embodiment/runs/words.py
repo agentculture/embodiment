@@ -43,6 +43,9 @@ if TYPE_CHECKING:
 
 #: Longest label or task named in a result, in characters.
 NAMED_CHARS = 60
+#: Longest part of an answer (its text, a chosen label) shown to the decider. A longer part
+#: is refused, never shown cut (review M2 of PR 133).
+SHOWN_PART_CHARS = 500
 MAX_NAMED_RUNS = 6
 _LABEL = "label"
 _QUESTION = "question"
@@ -53,10 +56,15 @@ Confirm = Callable[[dict[str, Any], dict[str, Any], str], str]
 _ALREADY_TEXT = "that question was already answered; nothing changed. Say so briefly."
 
 
-def _one_line(value: object, limit: int = NAMED_CHARS) -> str:
-    """Untrusted text as one short plain line (no line breaks, no control characters)."""
+def _plain(value: object) -> str:
+    """Untrusted text as one plain line (no line breaks, no control characters)."""
     text = " ".join(str(value or "").split())
-    return "".join(c for c in text if c.isprintable())[:limit]
+    return "".join(c for c in text if c.isprintable())
+
+
+def _one_line(value: object, limit: int = NAMED_CHARS) -> str:
+    """Untrusted text as one short plain line."""
+    return _plain(value)[:limit]
 
 
 def sentence(result: dict[str, Any], sent: str, done: str) -> str:
@@ -209,6 +217,8 @@ class ByWords:
         )
         if parts is None:
             return f"{REFUSE_BAD_ANSWER}: the answer was empty or the wrong type. Nothing was sent."
+        if answer_cut(question, parts):
+            return self._control.refuse_too_long()
         refused = confirm(question, parts, shown_answer(question, parts)) if confirm else ""
         if refused:
             return refused
@@ -273,14 +283,23 @@ def _which_question(items: list[dict[str, Any]]) -> str:
     )
 
 
-def shown_answer(question: dict[str, Any], parts: dict[str, Any]) -> str:
-    """The answer as it would be sent, in words: the text, the chosen labels, a decision."""
+def _said(question: dict[str, Any], parts: dict[str, Any]) -> list[str]:
     labels = {c["id"]: c[_LABEL] for c in question.get(K_CHOICES) or []}
     decided = parts.get("decision")
     said = [parts.get("answer") or ""]
     said += [labels.get(i, i) for i in parts.get("choice_ids") or []]
     said += [f"decision: {decided}"] if decided else []
-    return "; ".join(_one_line(s, 500) for s in said if s)
+    return [s for s in said if s]
+
+
+def shown_answer(question: dict[str, Any], parts: dict[str, Any]) -> str:
+    """The answer as it would be sent, in words: the text, the chosen labels, a decision."""
+    return "; ".join(_one_line(s, SHOWN_PART_CHARS) for s in _said(question, parts))
+
+
+def answer_cut(question: dict[str, Any], parts: dict[str, Any]) -> bool:
+    """Would :func:`shown_answer` cut a part of this answer? Then it is refused."""
+    return any(len(_plain(s)) > SHOWN_PART_CHARS for s in _said(question, parts))
 
 
 def _choice_ids(question: dict[str, Any], choices: object) -> Any:
