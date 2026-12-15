@@ -71,6 +71,15 @@ export function unavailableBecause(env: PushEnv): PushState | null {
   return null;
 }
 
+/** True when the subscription was made with another key than `key`; false when it cannot tell. */
+function madeWithAnotherKey(subscription: PushSubscription, key: string): boolean {
+  const made = subscription.options?.applicationServerKey;
+  if (!made) return false;
+  const have = new Uint8Array(made);
+  const want = keyBytes(key);
+  return have.length !== want.length || have.some((b, i) => b !== want[i]);
+}
+
 export interface UsePushOptions {
   secret?: string;
   env?: PushEnv;
@@ -123,9 +132,31 @@ export function usePush({ secret = "", env, clientOptions, register }: UsePushOp
       const existing = await worker.registration.pushManager.getSubscription().catch(() => null);
       held.current = { registration: worker.registration, subscription: existing };
       if (!existing) return setState("off");
-      // The browser holds one: it is on only once the daemon holds it too.
+      // The browser holds one: it is on only once the daemon holds it too, and only when it was
+      // made with the key the daemon has now (a regenerated key makes every push to it fail).
       const { secret: s, clientOptions: o } = access.current;
-      const stored = await subscribePush(existing.toJSON(), s, o);
+      let current: PushSubscription = existing;
+      const key = await fetchPushKey(s, o);
+      if (cancelled) return;
+      if (!key.ok && key.code === PUSH_NOT_CONFIGURED) return fail(key.code);
+      // A key that cannot be read leaves the comparison undone: the store below then says why.
+      if (key.ok && madeWithAnotherKey(existing, key.value)) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => false);
+        try {
+          current = await worker.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: keyBytes(key.value) as BufferSource,
+          });
+        } catch {
+          held.current = { registration: worker.registration, subscription: null };
+          return fail("subscribe-failed");
+        }
+        held.current = { registration: worker.registration, subscription: current };
+        void unsubscribePush(endpoint, s, o); // the daemon forgets the old one; best effort
+        if (cancelled) return;
+      }
+      const stored = await subscribePush(current.toJSON(), s, o);
       if (cancelled) return;
       if (stored.ok) return setState("on");
       if (stored.code === PUSH_NOT_CONFIGURED) return fail(stored.code);
