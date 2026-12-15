@@ -110,7 +110,7 @@ that does not read as stated and roll back.
    `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
    is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false and
    `status["push"]["reason"]` reads `switch-off` (the public hostname the unit already sets
-   does not turn it on); no new code in
+   does not turn it on); `status["run_claims"]["enabled"]` is false; no new code in
    `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
    and the Runs view load (what the Runs view shows with the lane off was not checked for
    this document).
