@@ -35,6 +35,7 @@ import { StateDot } from "./components/StateDot";
 import { PushSwitch } from "./components/PushSwitch";
 import { arrivalsFor, newestArrivalId, unreadByConversation } from "./api/arrivals";
 import { useArrivals } from "./hooks/useArrivals";
+import { useArrivalsDefault } from "./hooks/useArrivalsDefault";
 import { useRuns } from "./hooks/useRuns";
 import { RunsView } from "./components/RunsView";
 import { RunsPane } from "./components/RunsPane";
@@ -311,6 +312,13 @@ export default function App({
   useEffect(() => {
     if (newestArrival !== "") setHistoryKey((k) => k + 1);
   }, [newestArrival]);
+  // The default conversation for events (owner decision, 2026-12-15): read on connect, after a
+  // new arrival (which may have created it) and from the answer to the page's own change.
+  const eventsDefault = useArrivalsDefault({
+    connected: stream.status === "connected",
+    secret: appliedSecret,
+    refreshKey: newestArrival,
+  });
   // "New conversation" (operator, 2026-10-24): a fresh thread, and the voice
   // transcript from this point on; the ended one is in the history pane.
   const [liveKey, setLiveKey] = useState(0);
@@ -665,6 +673,19 @@ export default function App({
               refreshKey={historyKey}
               unread={unread}
               onItems={(items) => setLiveId(items.find((c) => c.current)?.id ?? null)}
+              eventsDefault={
+                // No mark and no control until the daemon has named the default.
+                eventsDefault.current && {
+                  conversationId: eventsDefault.current.conversationId,
+                  busy: eventsDefault.busy,
+                  error: eventsDefault.error,
+                  onMove: (id) => void eventsDefault.move(id),
+                  onCreate: () =>
+                    void eventsDefault.create().then((ok) => {
+                      if (ok) setHistoryKey((k) => k + 1);
+                    }),
+                }
+              }
               onOpen={(c) => {
                 setPast(c && !c.current ? c : null);
                 if (!wide(861)) setLeftOpen(false);

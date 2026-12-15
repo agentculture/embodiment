@@ -29,6 +29,7 @@ route                   guarded   what it is
 ``POST /api/runs/{id}/steer|stop|answer``  **yes**  steer, stop or answer a run
 ``GET /api/arrivals?after=&since=&unseen=``  **yes**  arrivals after an id or a time
 ``POST /api/arrivals/seen``  **yes**  ``{"ids": [...]}``: mark arrivals seen
+``GET|POST /api/arrivals/default``  **yes**  the default conversation for events: read, move, new
 ``GET /api/context/points``  **yes**  the context's points for the strip: vectors, no text (D5 t20)
 ``GET /api/reading``       **yes**   ``{"positions": [...]}``: Gwen's saved reading positions
 ``GET /api/reading/{id}/next?section=&paragraph=``  **yes**  one unit, or ``{"done": true}``
@@ -138,6 +139,7 @@ from embodiment.daemon.text_turns import (
     SPEAK_DEADLINE_S,
     STT_DEADLINE_S,
 )
+from embodiment.http import arrival_default_routes as default_routes_module
 from embodiment.http import guard as guard_module
 from embodiment.http import push_routes as push_routes_module
 from embodiment.http import run_routes as run_routes_module
@@ -721,6 +723,14 @@ class Controls:
     run_answer: Optional[Callable[..., dict[str, Any]]] = None
     arrivals_after: Optional[Callable[..., dict[str, Any]]] = None
     arrivals_seen: Optional[Callable[[list[str]], dict[str, Any]]] = None
+    #: The default conversation for events (owner decision, 2026-12-15;
+    #: :mod:`embodiment.http.arrival_default_routes`): ``arrivals_default_get()``,
+    #: ``arrivals_default_move(conversation_id)``, ``arrivals_default_new()``; each answers
+    #: ``{"ok": True, "conversation_id", "exists"}`` or ``{"ok": False, "code",
+    #: "http_status"}``. Unbound: 503 ``arrivals-default-not-configured``.
+    arrivals_default_get: Optional[Callable[[], dict[str, Any]]] = None
+    arrivals_default_move: Optional[Callable[[str], dict[str, Any]]] = None
+    arrivals_default_new: Optional[Callable[[], dict[str, Any]]] = None
     #: ``chat_result(request_id) -> {"state": "pending"|"done"|"unknown", "result"}``:
     #: ``GET /api/chat/{request_id}``, a typed answer that outlived its request.
     chat_result: Optional[Callable[[Any], dict[str, Any]]] = None
@@ -904,7 +914,12 @@ class _HttpServer(ThreadingHTTPServer):
         self.app._degrade("http-handler-crashed", "a request handler raised out of its own guard")
 
 
-class _Handler(run_routes_module.RunRoutes, push_routes_module.PushRoutes, BaseHTTPRequestHandler):
+class _Handler(
+    run_routes_module.RunRoutes,
+    push_routes_module.PushRoutes,
+    default_routes_module.ArrivalDefaultRoutes,
+    BaseHTTPRequestHandler,
+):
     """One request. Every path through here answers or closes; none raises."""
 
     protocol_version = "HTTP/1.1"
@@ -1002,6 +1017,9 @@ class _Handler(run_routes_module.RunRoutes, push_routes_module.PushRoutes, BaseH
             return True
         if _under(route, run_routes_module.RUNS_ROUTE):
             self._runs_route(route, method)
+            return True
+        if route == default_routes_module.ARRIVALS_DEFAULT_ROUTE:
+            self._arrivals_default_route(method)
             return True
         if _under(route, run_routes_module.ARRIVALS_ROUTE):
             self._arrivals_route(route, method)

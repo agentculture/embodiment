@@ -149,6 +149,8 @@ from embodiment import silence as silence_module
 from embodiment import vectors
 from embodiment import voice_latency as voice_latency_module
 from embodiment.arrivals import inlet as inlet_module
+from embodiment.arrivals.default import DEFAULT_NAME as DEFAULT_CONVERSATION_NAME
+from embodiment.arrivals.default import DefaultConversation
 from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ
 from embodiment.audio.endpoint import NullEndpoint
@@ -3347,7 +3349,10 @@ class DaemonApp:
                 record=lambda code, reason: self._record(
                     code, reason, source=inlet_host.INLET_SOURCE
                 ),
+                open_for_events=lambda c: inlet_host.open_events_row(self._state, c),
             ),
+            # The one default conversation for events (owner decision, 2026-12-15).
+            default=DefaultConversation(Path(self._state.dir) / DEFAULT_CONVERSATION_NAME),
         )
         store = (
             lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None)
@@ -9544,6 +9549,7 @@ class DaemonApp:
             **runs_control_module.runs_controls(self._run_control),
             **push_relay_module.push_controls(self._push.service if self._push else None),
             event_inlet=self._inlet.accept,
+            **self._inlet.default_controls(),
         )
 
     def _history(self) -> ConversationHistory:

@@ -61,9 +61,10 @@ from embodiment.daemon.arrival_fence import (  # noqa: F401  # re-exported for t
 )
 from embodiment.silence import STAY_SILENT_TOOL_NAME
 
-#: The switch. Unset (the released configuration) is ON; ``0``, ``off``, ``false`` or
-#: ``no`` turns daemon-started turns off. Arrivals are still stored and still enter the
-#: operator's next completion: only the turns Gwen starts herself stop (c46, h34).
+#: The switch. Unset is OFF (owner decision, 2026-12-15); ``on``, ``1``, ``true`` or ``yes``
+#: turns daemon-started turns on, and any other word is off. While off, arrivals are still
+#: stored and still enter the operator's next completion: only the turns Gwen starts
+#: herself do not happen (c46, h34).
 ENV_PROACTIVE_TURNS = "EMBODIMENT_PROACTIVE_TURNS"
 _OFF_WORDS = frozenset({"0", "off", "false", "no"})
 #: The words that turn it on: those of the daemon's other flags (``_env_flag``).

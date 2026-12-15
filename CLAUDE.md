@@ -156,11 +156,18 @@ source: dropped); each answers 200 and is counted in `status()["inlet"]` with `r
 503 `inlet-store-failed` so the relay retries). A relayed event is kept under its own key,
 `relay:<id>`, so no relayed id can take the arrival of a run Gwen started (`arrivals.json`
 format 2; a format 1 file is migrated when read). A stored event wakes the arrival
-worker. An event that names a conversation Gwen has goes there; any other starts a new
-conversation whose first row is the daemon's own note with `via: "event"` (no operator words);
+worker. An event that names a conversation Gwen has goes there; any other goes to the one
+default conversation (owner decision, 2026-12-15), which the first such event creates (and the
+next one after the default is deleted), its first row the daemon's own note with `via: "event"`
+(no operator words), written once;
 the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the operator's next
 turn when the operator's own words did not ask. The text limit is one number, `MAX_TEXT_CHARS`
 (4000), in `arrivals/store.py`. The relay's own rules in culture-rules are not here.
+The default conversation (`arrivals/default.py`, `arrivals-default.json` format 1 in the state
+directory, set aside when unreadable): only the operator moves it or opens a new one, through
+`GET`/`POST /api/arrivals/default` (`http/arrival_default_routes.py`, the page's guard, never
+the inlet's credential) or the page's "Events here" and "New for events"; nothing in an event
+chooses it; `status()["inlet"]["default"]` shows it and its counts.
 Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).
 Also wired (t19): an arrival in the audio (`daemon/arrival_voice.py`): a short tone, then her
@@ -606,6 +613,8 @@ embodiment/
                         relayed pruned first, an unfinished run's never; a pruned relayed
                         id stays a duplicate for 24 h; `seen` (the operator's) and
                         `entered` (read by a completion) kept apart
+  arrivals/default.py   the default conversation for events (arrivals-default.json, 0600, format 1)
+  http/arrival_default_routes.py  GET/POST /api/arrivals/default: read, move, new; guarded
   daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
                         operator words, one conversation's arrivals in the one fence,
                         stay_silent only; gives way to the operator; capped;

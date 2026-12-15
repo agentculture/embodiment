@@ -2,9 +2,9 @@
 
 Spec claims c31/h20 (the inlet and its dedupe), c76/h59 (an old event is dropped and
 counted), c77/h60 (a run in the run book is dropped and counted) and c40 (an event names a
-conversation, or starts one); obligation o1's store half. The store is the real
-:class:`ArrivalStore` on disk; the daemon's side (conversations, bus, wake-up) is a fake
-host that records what it was asked.
+conversation, or goes to the one default conversation); obligation o1's store half. The
+store is the real :class:`ArrivalStore` on disk; the daemon's side (conversations, bus,
+wake-up) is a fake host that records what it was asked.
 """
 
 from __future__ import annotations
@@ -43,6 +43,8 @@ class Host:
         self.existing = set(existing)
         self.opens = opens
         self.opened: list[tuple[str, str, str]] = []
+        #: Conversations the operator opened for events (their own first row).
+        self.opened_for_events: list[str] = []
         self.published: list[tuple[str, dict[str, Any]]] = []
         self.recorded: list[tuple[str, str]] = []
 
@@ -51,6 +53,12 @@ class Host:
 
     def open_conversation(self, conversation_id: str, source: str, kind: str) -> bool:
         self.opened.append((conversation_id, source, kind))
+        if self.opens:
+            self.existing.add(conversation_id)
+        return self.opens
+
+    def open_for_events(self, conversation_id: str) -> bool:
+        self.opened_for_events.append(conversation_id)
         if self.opens:
             self.existing.add(conversation_id)
         return self.opens
@@ -67,6 +75,7 @@ class Host:
             open_conversation=self.open_conversation,
             publish=self.publish,
             record=self.record,
+            open_for_events=self.open_for_events,
         )
 
 
@@ -455,18 +464,19 @@ class TestTheConversation:
         assert len(conversation) == 32  # the session id's own shape: 16 random bytes in hex
         assert set(conversation) <= set("0123456789abcdef")
 
-    def test_two_events_that_name_none_start_two(self, rig: Rig) -> None:
+    def test_two_events_that_name_none_share_the_default(self, rig: Rig) -> None:
+        """Owner decision 2026-12-15: one default conversation, not one per event."""
         rig.send()
         rig.send(id="e2")
         first, second = (rig.store.get(st.relay_key(i))[CONV_ID] for i in ("e1", "e2"))
-        assert first != second
+        assert first == second
 
     def test_an_event_that_names_one_gwen_has_goes_there(self, rig: Rig) -> None:
         rig.send(conversation=EXISTING)
         assert rig.store.get(E1)[CONV_ID] == EXISTING
         assert rig.host.opened == []
 
-    def test_an_event_that_names_one_gwen_lacks_starts_a_new_one(self, rig: Rig) -> None:
+    def test_an_event_that_names_one_gwen_lacks_goes_to_the_default(self, rig: Rig) -> None:
         rig.send(conversation="conv-nobody-has")
         assert rig.store.get(E1)[CONV_ID] != "conv-nobody-has"
         assert len(rig.host.opened) == 1

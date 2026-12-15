@@ -103,7 +103,8 @@ function codeOf(body: unknown): string {
   return str(o?.code) ?? str(rec(o?.error)?.code) ?? FAILED_CODE;
 }
 
-async function call(
+/** One request to an arrivals route; never throws. Shared with api/arrivalsDefault.ts. */
+export async function call(
   method: "GET" | "POST",
   path: string,
   secret: string,

@@ -28,6 +28,9 @@ describe("App — arrivals", () => {
         for (const r of store) if (ids.includes(String(r.id))) r.seen = true;
         return json({ ok: true, changed: ids.length, unseen: store.filter((r) => !r.seen).length });
       }
+      if (u.startsWith("/api/arrivals/default")) {
+        return json({ ok: true, conversation_id: null, exists: false });
+      }
       if (u.startsWith("/api/arrivals")) {
         reads.push(u);
         const after = new URL(u, "http://x").searchParams.get("after");

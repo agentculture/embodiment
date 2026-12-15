@@ -373,6 +373,13 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
   `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
   not); the payload is a level and a count, never content.
+- **The default conversation for events** (owner decision, 2026-12-15). An event that names no
+  conversation, or one Gwen does not have, goes to one default conversation, made by the first
+  such event (one first row); an event that names a conversation she has goes there. The
+  operator moves the default (**Events here** on a conversation) or opens a new one (**New for
+  events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
+  event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
+  `status()["inlet"]["default"]` shows it.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
