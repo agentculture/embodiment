@@ -48,6 +48,7 @@ from embodiment.daemon.recall_events import (
     DROP_FLOOR_HELD,
     DROP_OUTSIDE_WINDOW,
     DROP_SPEAK_FAILED,
+    DROP_SUPERSEDED,
     Unprompted,
     UnpromptedEvent,
 )
@@ -94,6 +95,8 @@ WAITING, QUEUED, CAPPED, FAILED = "waiting", "queued", "capped", "failed"
 SKIPPED_LEVEL, SKIPPED_VOICE_OFF = "level", "voice-off"
 SKIPPED_FLOOR_HELD, SKIPPED_BUSY = DROP_FLOOR_HELD, DROP_BUSY
 OUTSIDE_WINDOW, CLOSED = DROP_OUTSIDE_WINDOW, DROP_CLOSED
+#: Words dropped at the gap because every arrival they were for had been seen meanwhile.
+ALREADY_SEEN = "seen"
 _RETRY = frozenset({DROP_FLOOR_HELD, DROP_BUSY})
 #: The arrival field this module reads for the cap.
 _LEVEL = "level"
@@ -138,7 +141,8 @@ class AudioHost:
     *play*: raw samples to the playback path, ``False`` when it failed (already recorded).
     *speak*: one sentence to the voice. *live*: live voice is on (an ear and a voice).
     *floor_held*: someone holds the floor, or a turn is in flight. *busy*: Gwen is
-    speaking. *record*: a degradation (code, reason).
+    speaking. *record*: a degradation (code, reason). *unseen*: whether the arrival under
+    an id is still not seen by the operator (none: every arrival counts as unseen).
     """
 
     play: Callable[[bytes], bool]
@@ -147,6 +151,7 @@ class AudioHost:
     floor_held: Callable[[], bool]
     busy: Callable[[], bool]
     record: Callable[[str, str], None]
+    unseen: Optional[Callable[[str], bool]] = None
 
 
 class QuietReplies:
@@ -191,6 +196,7 @@ class _Words:
     key: str
     text: str
     not_after: float
+    still_relevant: Optional[Callable[[], bool]] = None
 
 
 class ArrivalVoice:
@@ -256,7 +262,12 @@ class ArrivalVoice:
             return self._count(self._words, SKIPPED_VOICE_OFF)
         received = max(_received(a, self._wall) for a in heard)
         key = "arrival:" + ",".join(sorted(str(a.get("arrival_id")) for a in heard))
-        words = _Words(key=key, text=text, not_after=received + self._window_s)
+        words = _Words(
+            key=key,
+            text=text,
+            not_after=received + self._window_s,
+            still_relevant=self._any_unseen([str(a.get("arrival_id")) for a in heard]),
+        )
         with self._lock:
             if len(self._waiting) >= MAX_WAITING_WORDS:
                 self._words[CAPPED] = self._words.get(CAPPED, 0) + 1
@@ -265,6 +276,13 @@ class ArrivalVoice:
             self._words[QUEUED] = self._words.get(QUEUED, 0) + 1
         self._kick.set()
         return WAITING
+
+    def _any_unseen(self, ids: list[str]) -> Optional[Callable[[], bool]]:
+        """The check asked at the gap: some arrival the words are for is still unseen."""
+        unseen = self._host.unseen
+        if unseen is None:
+            return None
+        return lambda: any(unseen(arrival_id) for arrival_id in ids)
 
     # -- one look -----------------------------------------------------------------------
 
@@ -318,7 +336,11 @@ class ArrivalVoice:
             return WAITING
         outcome = self._unprompted.offer(
             UnpromptedEvent(
-                source=SOURCE, key=words.key, text=words.text, not_after=words.not_after
+                source=SOURCE,
+                key=words.key,
+                text=words.text,
+                not_after=words.not_after,
+                still_relevant=words.still_relevant,
             )
         )
         if not outcome.spoken and outcome.reason in _RETRY:
@@ -330,6 +352,8 @@ class ArrivalVoice:
             return INTERRUPTED if outcome.reason else SPOKEN
         if outcome.reason == DROP_SPEAK_FAILED and self._unprompted.floor_held():
             return INTERRUPTED  # the floor was taken before the first sentence
+        if outcome.reason == DROP_SUPERSEDED:
+            return ALREADY_SEEN  # the only relevance check these words carry
         return outcome.reason
 
     def _done(self, words: _Words, outcome: str) -> None:

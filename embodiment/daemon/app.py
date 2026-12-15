@@ -3378,6 +3378,7 @@ class DaemonApp:
                 floor_held=self._arrival_floor_held,
                 busy=self._arrival_speaking,
                 record=lambda code, reason: self._record(code, reason, source=ARRIVALS_SOURCE),
+                unseen=self._arrival_unseen,
             ),
             level=self._config.speech_level,
         )
@@ -3526,6 +3527,14 @@ class DaemonApp:
         return self._safely(
             lambda: endpoint.play(pcm), arrival_voice_module.ARRIVAL_TONE_FAILED, "arrival tone"
         )
+
+    def _arrival_unseen(self, arrival_id: str) -> bool:
+        """The arrival under *arrival_id* is kept and not yet seen by the operator."""
+        store = self._arrivals
+        if store is None:
+            store = getattr(self._runs, "arrivals", None)
+        record = store.get(arrival_id) if store is not None else None
+        return bool(record) and not record.get("seen")
 
     def _arrival_speak(self, sentence: str) -> None:
         """One sentence of an arrival's words through the voice, with no second ``reply``

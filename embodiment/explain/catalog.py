@@ -895,7 +895,8 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 `arrival_audio` is an arrival in the audio: `enabled` (false by default: the cap is `off`, nothing
 is heard, and `state` names `EMBODIMENT_SPEECH_LEVEL` as the setting that turns it on with `normal`
 or `urgent`), the level cap in effect and whether its setting was valid (a value it does not know
-reads as `off`), `tones` and `words` by outcome, `waiting` and `faults`. `push` is web push:
+reads as `off`), `tones` and `words` by outcome (`seen`: words dropped at the gap because
+every arrival they were for had been seen by then), `waiting` and `faults`. `push` is web push:
 `enabled` (false by default; off, `reason` says why: `switch-off`, `switch-invalid`,
 `no-public-hostname`, `no-arrivals-store` or `not-opened`, `missing` names each setting still
 unset, `switch` names `EMBODIMENT_WEB_PUSH` with `switch_valid`, and `turn_on_with` says what

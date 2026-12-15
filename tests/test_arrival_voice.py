@@ -494,3 +494,51 @@ def test_the_chosen_normal_cap_speaks(level: str) -> None:
 @pytest.mark.parametrize("level", [NORMAL, URGENT, QUIET])
 def test_the_default_cap_speaks_nothing(level: str) -> None:
     assert _voice(Room(), level="").speaks(level) is False
+
+
+# ── words for arrivals the operator has seen (review finding 6) ─────────────────────
+
+
+class TestSeenBeforeTheGap:
+    def _room(self, unseen: set[str]) -> tuple[Room, av.ArrivalVoice]:
+        room = Room()
+        host = room.host()
+        voice = av.ArrivalVoice(
+            av.AudioHost(
+                play=host.play,
+                speak=host.speak,
+                live=host.live,
+                floor_held=host.floor_held,
+                busy=host.busy,
+                record=host.record,
+                unseen=lambda arrival_id: arrival_id in unseen,
+            ),
+            level=NORMAL,
+            wall=lambda: room.now,
+        )
+        return room, voice
+
+    def test_all_seen_drops_the_words_under_their_reason(self) -> None:
+        unseen = {"a1"}
+        room, voice = self._room(unseen)
+        room.held = True
+        voice.say([_arrival("a1")], "It finished.")
+        voice.pump()
+        unseen.clear()
+        room.held = False
+        voice.pump()
+        assert room.said == []
+        assert voice.status()["words"][av.ALREADY_SEEN] == 1
+
+    def test_one_of_two_unseen_still_speaks(self) -> None:
+        room, voice = self._room({"a2"})
+        voice.say([_arrival("a1"), _arrival("a2")], "Both finished.")
+        voice.pump()
+        assert room.said == ["Both finished."]
+
+    def test_with_no_seam_every_arrival_counts_as_unseen(self) -> None:
+        room = Room()
+        voice = _voice(room)
+        voice.say([_arrival("a1")], "It finished.")
+        voice.pump()
+        assert room.said == ["It finished."]

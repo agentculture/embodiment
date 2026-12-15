@@ -186,6 +186,38 @@ class TestTheWords:
         w.app._arrival_voice.pump()
         assert _voiced(w) == [base.SAID]
 
+    def test_words_for_an_arrival_seen_before_the_gap_are_dropped(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """Review finding 6: the operator saw it while the floor was held; at the gap the
+        words are no longer said, and the drop is counted under its own reason."""
+        w = _world(harness, tmp_path)
+        _replied(w)
+        _floor_taken(w)
+        w.app._arrival_voice.pump()
+        w.store.mark_seen(["run:r1:5"])
+        _floor_free(w)
+        w.app._arrival_voice.pump()
+        assert _voiced(w) == []
+        assert _audio(w)[K_WORDS][av.ALREADY_SEEN] == 1
+
+    def test_words_for_two_arrivals_are_spoken_while_one_is_unseen(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = _world(harness, tmp_path)
+        w.live()
+        w.arrive("run:r1:5")
+        w.arrive("run:r2:7")
+        w.h.clear()
+        assert w.tick() == at.REPLIED
+        _floor_taken(w)
+        w.app._arrival_voice.pump()
+        w.store.mark_seen(["run:r1:5"])
+        _floor_free(w)
+        w.app._arrival_voice.pump()
+        assert _voiced(w) == [base.SAID]
+        assert _audio(w)[K_WORDS][av.SPOKEN] == 1
+
     def test_past_the_window_they_are_not_spoken(self, harness: Any, tmp_path: Path) -> None:
         w = _world(harness, tmp_path)
         _replied(w)

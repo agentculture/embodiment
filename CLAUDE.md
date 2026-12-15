@@ -167,7 +167,8 @@ Also wired (t19): an arrival in the audio (`daemon/arrival_voice.py`): a short t
 words at a gap, only while live voice is on and nobody holds the floor; `EMBODIMENT_SPEECH_LEVEL`
 is `off` (nothing is heard, the default: no tone and no words; any other value than the two below is also `off`,
 with `cap_valid` false), `normal` (normal and urgent are heard) or `urgent`; quiet is never heard.
-`status()["arrival_audio"]["state"]` says plainly that it is off and which setting turns it on. It
+`status()["arrival_audio"]["state"]` says plainly that it is off and which setting turns it on.
+Words whose arrivals were all seen before the gap are dropped (counted as `seen` under `words`). It
 leaves the ears thread, barge-in and the recall head start as they are.
 Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
 and cryptography): OFF unless `EMBODIMENT_WEB_PUSH=on` (also `1`, `true`, `yes`; any other value is
