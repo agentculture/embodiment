@@ -4,7 +4,7 @@
 // dot and one word, and the run that is open with its question, the choices, an answer field,
 // steer, stop and its History. The controls are RunControls.tsx; the colour is only ever in a
 // dot (app.css, runs.css). A run's task, harness and words are untrusted: text with dir="auto".
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { arrivalTime, shortRunId, STATE_WORDS, type Arrival, type StateId } from "../api/arrivals";
 import { mergeHistory } from "../api/runHistory";
 import { isFinished, runState, runWord, sortRuns, type Run, type RunsClientOptions } from "../api/runs";
@@ -124,7 +124,15 @@ export function RunsView({ data, arrivals, secret = "", clientOptions, selectedI
   const [fallbackNow] = useState(() => Date.now() / 1000);
   const clock = now ?? fallbackNow;
   const list = sortRuns(data.runs);
-  const open = list.find((r) => r.runId === selectedId) ?? list[0] ?? null;
+  // The run shown stays the run shown: the poll re-sorts the list, and a Stop confirmation or a
+  // typed steer belongs to the run it was opened on. The first of the list is only the start.
+  const [shown, setShown] = useState<string | null>(null);
+  const byId = (id: string | null) => (id === null ? undefined : list.find((r) => r.runId === id));
+  const open = byId(selectedId) ?? byId(shown) ?? list[0] ?? null;
+  const openId = open?.runId ?? null;
+  useEffect(() => {
+    setShown(openId);
+  }, [openId]);
   const line = STATUS_LINES[data.status];
   return (
     <div className="runs">
@@ -144,7 +152,7 @@ export function RunsView({ data, arrivals, secret = "", clientOptions, selectedI
           ))}
         </ul>
       </section>
-      {open && <Detail run={open} arrivals={arrivals} data={data} secret={secret} clientOptions={clientOptions} />}
+      {open && <Detail key={open.runId} run={open} arrivals={arrivals} data={data} secret={secret} clientOptions={clientOptions} />}
     </div>
   );
 }
