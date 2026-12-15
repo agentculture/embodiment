@@ -159,6 +159,23 @@ class TestNoCheck:
         assert h.decider.claim_requests() == []
         assert _status(h)["asked"] == 0
 
+    def test_a_run_tool_acted_in_a_spoken_turn(self, harness: Any, tmp_path: Path) -> None:
+        """The lane's record of tool calls is per thread: the spoken turn's loop and the
+        hand-over to the check run on the same one (second-opinion review, 2026-12-15)."""
+        core = FakeCore()
+        h = _built(
+            harness,
+            tmp_path,
+            _call(tool_module.START_RUN_TOOL_NAME, task="fix"),
+            _says(CLAIM),
+            core=core,
+        )
+        h.app.run_turn(runs_base.ASK)
+        _drain(h)
+        assert len(core.submits) == 1
+        assert h.decider.claim_requests() == []
+        assert _corrections(h) == []
+
     def test_a_run_tool_was_refused(self, harness: Any, tmp_path: Path) -> None:
         h = _built(
             harness,
