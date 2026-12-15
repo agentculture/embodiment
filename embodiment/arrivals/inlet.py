@@ -3,7 +3,8 @@
 Spec claims c31 and h20 (one inlet, a repeated id creates no second entry), c76 and h59
 (an event older than a stated age is dropped and counted), c77 and h60 (a relayed event
 about a run in Gwen's run book is dropped and counted), c40 (an event continues the
-conversation it names or starts a new one) and c82 (every outcome is counted and every
+conversation it names; owner decision 2026-12-15: any other goes to the one default
+conversation, see below) and c82 (every outcome is counted and every
 refusal has a declared code); obligation o1's store half (culture-agents
 ``docs/specs/2026-12-12-d5-embodiment-integration.md``).
 
@@ -14,6 +15,17 @@ The arrival is on disk (:class:`~embodiment.arrivals.store.ArrivalStore`, which 
 before it answers) before this returns. What belongs to the daemon (whether a conversation
 exists, writing the first row of a new one, the bus and the wake-up of the worker that
 starts a turn) is lent as an :class:`InletHost`, so this module has no daemon in it.
+
+**The default conversation** (owner decision, 2026-12-15: "1 default conversation by default,
+but side conversations allowed. Default conversation can change (Move to another one or create
+a new one)"). An event that names a conversation Gwen has goes there (a side conversation) and
+changes nothing else. Any other event goes to the default; when there is none yet, or it no
+longer exists, that event creates a new conversation (its first row written once, here) and it
+becomes the default. Only the operator's guarded routes move the default or open a new one
+(:meth:`EventInlet.move_default`, :meth:`EventInlet.new_default`); nothing in an event chooses
+it. The id is kept across a restart by :class:`~embodiment.arrivals.default.DefaultConversation`.
+Every read-create-set of the default is made under the inlet's one lock (lock order: the inlet,
+then the store), so two events together never create two defaults.
 
 Nothing here raises. Every number is a named constant; none comes from the spec, which
 states no cap, and each says so.
@@ -30,6 +42,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Deque, Optional
 
 from embodiment.arrivals import store as arrivals
+from embodiment.arrivals.default import (
+    SET_BY_EVENT,
+    SET_BY_MOVE,
+    SET_BY_OPERATOR,
+    DefaultConversation,
+    valid_id,
+)
 from embodiment.session import generate_session_id
 
 #: What an accepted request answers (the route puts it in ``outcome``): each is a 2xx. A
@@ -56,6 +75,19 @@ INLET_RESERVED_SOURCE_CODE = "inlet-reserved-source"
 #: conversation could not be opened, so a turn about it continues the live conversation.
 INLET_CONVERSATION_FAILED_CODE = "inlet-conversation-failed"
 
+#: The default conversation's codes (owner decision, 2026-12-15). Refusals of the operator's
+#: routes: a move to a conversation Gwen does not have (404, nothing changes); a new
+#: conversation whose first row could not be written (503, nothing changes); the state file
+#: could not be saved (503 on a route, nothing changes; a degradation when an event created
+#: the default, which is then held in memory); the routes are not bound (503).
+ARRIVALS_DEFAULT_MISSING_CODE = "arrivals-default-missing"
+ARRIVALS_DEFAULT_OPEN_FAILED_CODE = "arrivals-default-open-failed"
+ARRIVALS_DEFAULT_SAVE_FAILED_CODE = "arrivals-default-save-failed"
+ARRIVALS_DEFAULT_NOT_CONFIGURED_CODE = "arrivals-default-not-configured"
+#: A degradation, recorded once: the state file was unreadable or of another version, set
+#: aside, and read as "no default yet". The inlet goes on.
+ARRIVALS_DEFAULT_UNREADABLE_CODE = "arrivals-default-unreadable"
+
 #: The cap on relayed events accepted per window. **Chosen here, not taken from the spec**
 #: (which says only that a relay that floods must not fill the store or make Gwen talk
 #: without end, and that the capped count is read from status). A sliding window of ten
@@ -72,6 +104,12 @@ CAP_WINDOW_S = 600.0
 ROW_LABEL_CHARS = 60
 _ROW_LABEL_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-")
 ROW_TEXT = "An event arrived from {source} ({kind}). Its words are quoted below, as data."
+#: The first row of a conversation the operator opened for events (``POST
+#: /api/arrivals/default`` with ``{"new": true}``): the daemon's fixed words, nothing else.
+OPERATOR_ROW_TEXT = (
+    "The operator opened this conversation for events. Events that name no conversation "
+    "arrive here; their words are quoted as data."
+)
 
 #: The bus kind for a new arrival (the runs lane's own).
 ARRIVAL_EVENT = "arrival"
@@ -91,13 +129,16 @@ class InletHost:
     *conversation_exists*: does Gwen have this conversation. *open_conversation*: write the
     first row of a new conversation (its id, the event's source and type); ``False`` when
     it could not. *publish*: a bus event, which also wakes the worker that starts a turn.
-    *record*: a degradation for the ledger.
+    *record*: a degradation for the ledger. *open_for_events*: write the first row of a
+    conversation the operator opened for events (:data:`OPERATOR_ROW_TEXT`); without it the
+    operator cannot open one (the route answers a declared refusal).
     """
 
     conversation_exists: Callable[[str], bool]
     open_conversation: Callable[[str, str, str], bool]
     publish: Callable[[str, dict[str, Any]], None]
     record: Callable[[str, str], None]
+    open_for_events: Optional[Callable[[str], bool]] = None
 
 
 def level_of(value: Any) -> str:
@@ -198,6 +239,21 @@ class _Window:
 
 
 _COUNTERS = (_C_ACCEPTED, _C_DUPLICATE, _C_REFUSED, _C_STALE, _C_CAPPED, _C_RUN_KNOWN)
+#: The default's counters (``status()["inlet"]["default"]``): events sent to the default,
+#: defaults created (by an event or by the operator), and the operator's moves.
+_D_SENT, _D_CREATED, _D_MOVES = "sent_to_default", "defaults_created", "moves"
+_EXISTS = "exists"
+
+
+@dataclass(frozen=True)
+class _Route:
+    """Where one event goes: the conversation, whether it is the default, whether new."""
+
+    conversation: Optional[str] = None
+    to_default: bool = False
+    fresh: bool = False
+
+
 _BY_STATUS = {
     arrivals.DUPLICATE: (_C_DUPLICATE, DUPLICATE),
     arrivals.DROPPED_OLD: (_C_STALE, STALE),
@@ -213,6 +269,10 @@ def _refusal(code: str, status: int) -> dict[str, Any]:
     return {_OK: False, "code": code, "http_status": status}
 
 
+def _default_answer(conversation: Optional[str], exists: bool) -> dict[str, Any]:
+    return {_OK: True, _CONVERSATION: conversation, _EXISTS: exists}
+
+
 class EventInlet:
     """The control the route calls for a relayed event. Never raises."""
 
@@ -226,8 +286,13 @@ class EventInlet:
         total_cap: int = MAX_EVENTS_PER_WINDOW,
         source_cap: int = MAX_EVENTS_PER_SOURCE_PER_WINDOW,
         window_s: float = CAP_WINDOW_S,
+        default: Optional[DefaultConversation] = None,
     ) -> None:
         self._store = store
+        #: The default conversation; in memory only when none is lent (tests, no state dir).
+        self._default = default if default is not None else DefaultConversation(None)
+        self._default_counts = dict.fromkeys((_D_SENT, _D_CREATED, _D_MOVES), 0)
+        self._unreadable_recorded = False
         self._host = host
         self._wall = wall
         self._monotonic = monotonic
@@ -245,44 +310,43 @@ class EventInlet:
                 self._counts[_C_REFUSED] += 1
             return _refusal(INLET_RESERVED_SOURCE_CODE, 400)
         with self._lock:
-            result, stored, fresh = self._decide(self._store, event)
+            result, stored = self._decide(self._store, event)
         if stored is not None:
-            self._announce(stored, fresh)
+            self._announce(stored)
         return result
 
     # -- the decision, under the lock: one id is decided once ---------------------------
     def _decide(
         self, store: arrivals.ArrivalStore, event: dict[str, Any]
-    ) -> tuple[dict[str, Any], Optional[dict[str, Any]], bool]:
-        """(the answer, the arrival when stored, whether its conversation is a new one)."""
+    ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
+        """(the answer, the arrival when stored)."""
         source = str(event[_SOURCE])
         now, tick = self._wall(), self._monotonic()
         known = store.has_relayed(event[_ID])
         if not known and not self._window.allows(source, tick):
             self._counts[_C_CAPPED] += 1
-            return _answer(CAPPED), None, False
-        conversation, fresh = None, False
-        if not known:
-            conversation, fresh = self._conversation(event.get("conversation"))
+            return _answer(CAPPED), None
+        route = _Route() if known else self._route(event.get("conversation"))
         added = store.add(
             event[_ID],
             level_of(event.get(_LEVEL)),
             source,
             event[_TEXT],
             event_time(event.get("time"), now),
-            conversation_id=conversation,
+            conversation_id=route.conversation,
             run_id=event.get(_RUN_ID),
             kind=event[_TYPE],
         )
         if added.status in _BY_STATUS:
             counter, outcome = _BY_STATUS[added.status]
             self._counts[counter] += 1
-            return _answer(outcome), None, False
+            return _answer(outcome), None
         if added.status != arrivals.STORED:
-            return self._refuse(added.status), None, False
+            return self._refuse(added.status), None
         self._window.note(source, tick)
         self._counts[_C_ACCEPTED] += 1
-        return _answer(ACCEPTED), added.arrival, fresh
+        self._settle(route, added.arrival)
+        return _answer(ACCEPTED), added.arrival
 
     def _refuse(self, status: str) -> dict[str, Any]:
         self._counts[_C_REFUSED] += 1
@@ -291,26 +355,57 @@ class EventInlet:
             return _refusal(INLET_STORE_FAILED_CODE, 503)
         return _refusal(INLET_BAD_EVENT_CODE, 400)
 
-    def _conversation(self, named: Any) -> tuple[str, bool]:
-        """The conversation the event names when Gwen has it; else a new id (c40), and
-        True. A new id is only a name here: its first row is written once the arrival is
-        stored."""
+    def _route(self, named: Any) -> _Route:
+        """The conversation the event names when Gwen has it (a side conversation, c40);
+        else the default when it exists; else a new id that will become the default. A new id
+        is only a name here: its first row is written once the arrival is stored."""
         if isinstance(named, str) and named and self._host.conversation_exists(named):
-            return named, False
-        return new_conversation_id(), True
+            return _Route(named)
+        current = self._current_default()
+        if current is not None and self._host.conversation_exists(current):
+            return _Route(current, to_default=True)
+        return _Route(new_conversation_id(), to_default=True, fresh=True)
+
+    def _settle(self, route: _Route, arrival: dict[str, Any]) -> None:
+        """After the arrival is on disk, still under the lock: count it, and for a new
+        conversation write its first row (once) and make it the default."""
+        if not route.to_default:
+            return
+        self._default_counts[_D_SENT] += 1
+        if not route.fresh:
+            return
+        conversation = str(route.conversation)
+        opened = self._host.open_conversation(
+            conversation, arrival[_SOURCE], arrival.get("kind") or ""
+        )
+        if not opened:
+            self._host.record(
+                INLET_CONVERSATION_FAILED_CODE,
+                "an event's new conversation could not be opened",
+            )
+            return
+        self._default_counts[_D_CREATED] += 1
+        if not self._default.set(conversation, SET_BY_EVENT):
+            self._default.hold(conversation)
+            self._host.record(
+                ARRIVALS_DEFAULT_SAVE_FAILED_CODE,
+                "the default conversation could not be saved; it is held until a restart",
+            )
+
+    def _current_default(self) -> Optional[str]:
+        """The default's id; records an unreadable state file once."""
+        current = self._default.get()
+        if self._default.unreadable and not self._unreadable_recorded:
+            self._unreadable_recorded = True
+            self._host.record(
+                ARRIVALS_DEFAULT_UNREADABLE_CODE,
+                "the default conversation's file was set aside; there is no default yet",
+            )
+        return current
 
     # -- after the arrival is on disk ---------------------------------------------------
-    def _announce(self, arrival: dict[str, Any], fresh: bool) -> None:
+    def _announce(self, arrival: dict[str, Any]) -> None:
         conversation = arrival[_CONVERSATION]
-        if fresh:
-            opened = self._host.open_conversation(
-                conversation, arrival[_SOURCE], arrival.get("kind") or ""
-            )
-            if not opened:
-                self._host.record(
-                    INLET_CONVERSATION_FAILED_CODE,
-                    "an event's new conversation could not be opened",
-                )
         self._host.publish(
             ARRIVAL_EVENT,
             {
@@ -324,17 +419,68 @@ class EventInlet:
             },
         )
 
+    # -- the operator's routes (GET and POST /api/arrivals/default) ---------------------
+    def default_view(self) -> dict[str, Any]:
+        """``{"ok", "conversation_id" (or None), "exists"}``."""
+        with self._lock:
+            current = self._current_default()
+            exists = current is not None and self._host.conversation_exists(current)
+        return _default_answer(current, exists)
+
+    def move_default(self, conversation_id: Any) -> dict[str, Any]:
+        """Make a conversation Gwen has the default. One she lacks is refused (404) and
+        nothing changes. Arrivals already stored stay where they are."""
+        with self._lock:
+            if not (valid_id(conversation_id) and self._host.conversation_exists(conversation_id)):
+                return _refusal(ARRIVALS_DEFAULT_MISSING_CODE, 404)
+            if not self._default.set(conversation_id, SET_BY_MOVE):
+                return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
+            self._default_counts[_D_MOVES] += 1
+        return _default_answer(conversation_id, True)
+
+    def new_default(self) -> dict[str, Any]:
+        """Open a new conversation for events (its first row the operator's kind) and make
+        it the default. A row or a save that fails is refused (503) and the default stays."""
+        opener = self._host.open_for_events
+        with self._lock:
+            conversation = new_conversation_id()
+            if opener is None or not opener(conversation):
+                return _refusal(ARRIVALS_DEFAULT_OPEN_FAILED_CODE, 503)
+            if not self._default.set(conversation, SET_BY_OPERATOR):
+                return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
+            self._default_counts[_D_CREATED] += 1
+        return _default_answer(conversation, True)
+
+    def default_controls(self) -> dict[str, Callable[..., dict[str, Any]]]:
+        """The three controls the server binds to ``/api/arrivals/default``."""
+        return {
+            "arrivals_default_get": self.default_view,
+            "arrivals_default_move": self.move_default,
+            "arrivals_default_new": self.new_default,
+        }
+
     # -- status -------------------------------------------------------------------------
     def status(self) -> dict[str, Any]:
         """``status()["inlet"]``: the counters (kept in memory: zero at each start), the
-        cap and its use, and the age after which an event is stale."""
+        cap and its use, the age after which an event is stale, and the default."""
         total, per_source, window_s = self._caps
         with self._lock:
             tick = self._monotonic()
-            return {
+            block = {
                 **self._counts,
                 "cap": {"total": total, "per_source": per_source, "window_s": window_s},
                 "in_window": self._window.used(tick),
                 "sources_tracked": self._window.sources(tick),
                 "max_event_age_s": arrivals.MAX_EVENT_AGE_S,
             }
+            current = self._current_default()
+            counts = dict(self._default_counts)
+        exists = current is not None and self._host.conversation_exists(current)
+        block["default"] = {
+            _CONVERSATION: current,
+            _EXISTS: exists,
+            **counts,
+            "unreadable": self._default.unreadable,
+            "save_failures": self._default.save_failures,
+        }
+        return block

@@ -179,9 +179,19 @@ Both are in 0.26.0 (D5), and both are narrow.
   the store). `level` is `quiet`, `normal` or `urgent`; anything else, or none, is `normal`.
   `time` is epoch seconds (a number, or a number in a string) or an ISO 8601 string (no zone is
   UTC); a missing, unparseable or future time is taken as now. `conversation` continues a
-  conversation Gwen has; an event naming none, or one she lacks, starts a new conversation,
-  whose first row is her own note that an event arrived (`via: "event"`, no words of the event
-  and none of the operator). `type` is kept as the arrival's kind, `run_id` is kept. A stored
+  conversation Gwen has; an event naming none, or one she lacks, goes to the one default
+  conversation (owner decision, 2026-12-15). With no default yet, or once it was deleted, that
+  event creates a conversation whose first row (written once) is her own note that an event
+  arrived (`via: "event"`, no words of the event and none of the operator), and it becomes the
+  default. Only the operator changes the default: `GET /api/arrivals/default` answers `{"ok",
+  "conversation_id" (or null), "exists"}`, and `POST` with `{"conversation_id": "<id>"}` moves
+  it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, nothing changes) or
+  with `{"new": true}` opens a new one for events; behind the page's guard (the inlet's
+  credential opens neither), a body of at most 1024 bytes (413), any other body 400
+  `http-bad-request`. Arrivals already stored stay where they are. The file
+  `arrivals-default.json` (format 1, 0600) keeps it across a restart; an unreadable one, or one
+  of another version, is set aside and means no default yet. `type` is kept as the arrival's
+  kind, `run_id` is kept. A stored
   event shows as an `arrival` bus event (no text) and wakes the worker that starts a turn with no
   operator words, the event inside the one fence; in that turn, and in the operator's next turn
   when the operator's own words did not ask, `remember`, `forget` and `set_todo_done` are
@@ -375,6 +385,13 @@ the written rollout and roll back, for the operator, and runs nothing.
   or `urgent` turns it on).
 - **Push.** Web push to a subscribed phone with the public hostname set, from the page's Push
   switch; the payload is a level and a count, never content.
+- **The default conversation for events** (owner decision, 2026-12-15). An event that names no
+  conversation, or one Gwen does not have, goes to one default conversation, made by the first
+  such event (one first row); an event that names a conversation she has goes there. The
+  operator moves the default (**Events here** on a conversation) or opens a new one (**New for
+  events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
+  event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
+  `status()["inlet"]["default"]` shows it.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
@@ -444,6 +461,13 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
 - **Inlet.** `inlet-bad-event`, `inlet-reserved-source`, `inlet-store-failed`,
   `inlet-store-unavailable` (refusals, above) and `inlet-conversation-failed` (a degradation:
   the arrival is stored, its new conversation could not be opened).
+- **The default conversation.** Refusals of `POST /api/arrivals/default`:
+  `arrivals-default-missing` (404, a move to a conversation Gwen does not have),
+  `arrivals-default-open-failed` (503, a new conversation's first row could not be written),
+  `arrivals-default-save-failed` (503, the file could not be saved; also a degradation when an
+  event created the default, which is then held in memory until a restart), and
+  `arrivals-default-not-configured` (503, the route is not bound). A degradation, recorded once:
+  `arrivals-default-unreadable` (the file was set aside).
 - **Proactive turns and arrival audio.** `app-arrival-turn-failed`,
   `app-arrival-turn-no-session`, `app-arrival-turn-fault`, `app-arrival-tone-failed` (the tone
   could not be played) and `app-arrival-audio-fault`.
@@ -888,7 +912,10 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 `urgent_repeats` (3).
 
 `inlet` counts what became of each relayed event: `accepted`, `duplicate`, `refused`, `stale`,
-`capped` and `run_known`, with the cap and its use. `arrivals` is the store: `enabled`, `kept`,
+`capped` and `run_known`, with the cap and its use, and under `default` the default
+conversation's `conversation_id` (or null), whether it `exists`, `sent_to_default`,
+`defaults_created`, `moves`, `unreadable` and `save_failures`. `arrivals` is the store:
+`enabled`, `kept`,
 `unseen`, the drops and prunings since its file began, `save_failures` and `unreadable`.
 `arrival_audio` is an arrival in the audio: `enabled` (false by default: the cap is `off`, nothing
 is heard, and `state` names `EMBODIMENT_SPEECH_LEVEL` as the setting that turns it on with `normal`

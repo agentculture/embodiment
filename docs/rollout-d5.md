@@ -54,9 +54,22 @@ All are in the daemon's state directory (`embodiment status` prints it as `state
 | `push-vapid.json` | 1 | The push signing key. | push |
 | `push-subscriptions.json` | 1 | The subscribed browsers' endpoints and keys. | push |
 | `inlet-credential` | none (one line) | The inlet's credential. | the guard, at the first start |
+| `arrivals-default.json` | 1 | The default conversation for events: `{"version": 1, "default": {"conversation_id", "how", "at"}}`. | the inlet, and the operator's route |
 
 A file of a format its reader does not know is never read and never overwritten: it is moved
 aside as `<name>.unreadable` and a fresh file is made when something next needs one.
+
+**The default conversation for events** (owner decision, 2026-12-15). An event that names no
+conversation, or one Gwen does not have, goes to one default conversation; an event that names
+a conversation she has goes there and changes nothing. With no default yet, or once the default
+was deleted, the next such event creates a conversation (one first row) and it becomes the
+default. Only the operator changes it, from the page or with `GET` and `POST
+/api/arrivals/default` behind the page's guard (`{"conversation_id": "<id>"}` moves it to a
+conversation Gwen has, `{"new": true}` opens a new one; the inlet's credential opens neither).
+`arrivals-default.json` keeps it across a restart; an unreadable file, or one of another
+version, is set aside and read as "no default yet" (`arrivals-default-unreadable` in the ledger,
+once). Rolling back to a release without it leaves the file unread, and each event that names
+no conversation opens a new one again.
 
 **What an older release does with them.** The 0.26.0 daemon does not open the run book, the
 arrivals store or the push files at all (the stores exist in its package and nothing binds
@@ -119,6 +132,9 @@ All counters are kept in memory and start at zero at each start unless stated. A
 never moves is not evidence that a lane works; a counter that moves is.
 
 - `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`, and the cap.
+- `status["inlet"]["default"]`: the default conversation's `conversation_id` (or null) and
+  whether it `exists`, `sent_to_default`, `defaults_created`, `moves`, and the file's
+  `unreadable` and `save_failures`.
 - `arrivals`: the store's `kept`, `unseen`, the drops since the file began (kept in the file),
   `save_failures` and `unreadable`.
 - `proactive`: `started`, `replied`, `silent`, `empty`, `superseded`, `failed`, `skipped_off`,
