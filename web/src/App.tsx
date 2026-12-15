@@ -758,6 +758,7 @@ export default function App({
                   liveText: stream.liveText,
                   placeholder: narrow ? "Ask Gwen" : "Continue this conversation",
                   entries: entriesFor(past.id),
+                  corrections: stream.transcript,
                 }}
               />
               </>
@@ -778,6 +779,7 @@ export default function App({
               key={liveKey}
               secret={appliedSecret}
               replyEvents={transcriptNow}
+              corrections={transcriptNow}
               liveText={stream.liveText}
               entries={entriesFor(null)}
               s2sRole={stream.s2sRole ?? undefined}

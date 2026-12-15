@@ -38,10 +38,18 @@ default in the second column. **Every lane is off by default.**
 | `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. To turn arrival audio fully off, unset it or set it to `off`: `urgent` is not off, it still plays the tone and words for an urgent arrival. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
 | `EMBODIMENT_WEB_PUSH` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns web push on, together with the public hostname below. Any other value is off and `status()["push"]["switch_valid"]` reads false. Off, `status()["push"]["enabled"]` is false, `reason` says why (`switch-off`, `switch-invalid`, `no-public-hostname`), `missing` names each setting still unset and `turn_on_with` says what turns it on; the three push routes answer `push-not-configured`, and no push key or subscription file is made. |
 | `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no public name | The page's public name. The live unit already sets it for the page, so it does **not** turn push on by itself: push needs it and `EMBODIMENT_WEB_PUSH=on` (a service worker needs a secure origin). With the switch on and no hostname, `status()["push"]["reason"]` reads `no-public-hostname`. |
+| `EMBODIMENT_RUN_CLAIM_CHECK` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on the run-claim check, which needs the runs lane: after a reply of the operator's own turn in which no run tool was called, the gateway's decision model is asked whether the reply claims that Gwen started, stopped, steered or answered a run; at or above 0.8 a fixed correction follows the reply (in the transcript, on the page under the reply, and spoken through the Unprompted seam when the turn was spoken and live voice is on). Any other value is off and `status()["run_claims"]["switch_valid"]` reads false. Off, `status()["run_claims"]["state"]` says so and names the setting. The correction comes about a second after the reply; it does not prevent it. |
 
 Turn proactive turns and arrival audio on only after the first two steps below have been
 watched: set `EMBODIMENT_PROACTIVE_TURNS=on` first, then `EMBODIMENT_SPEECH_LEVEL=urgent` (the
 narrower level), then `normal` if you want it, one per start.
+
+Turn the run-claim check on (`EMBODIMENT_RUN_CLAIM_CHECK=on`) only with the runs lane on, and
+only once its measurement over its own list of replies (`scripts/measure-reply-claims.py` over
+`tests/fixtures/decider/reply-claims.json`) is recorded under `docs/live-test-results/`. It was
+measured on 2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in 80; of 16 replies the wording was not tuned on, 13 as expected, and 3 claims missed, 2 of them claims that name no action. Watch `status["run_claims"]`: `asked` moves with each
+operator reply that called no run tool, `claims` and `corrections_written` move together, and
+`undecided` (by code in `undecided_codes`) says the decider did not answer in time or in shape.
 
 ## The state files
 
@@ -165,6 +173,10 @@ never moves is not evidence that a lane works; a counter that moves is.
   and the `gate`'s counts.
 - `context_strip`: `enabled`, `state`, `reads`, `refreshes`, `embed_failures` and `failures`
   by code.
+- `run_claims` (the run-claim check, beside `runs`): `enabled`, `switch_valid`, `state`,
+  `asked`, `claims`, `clear`, `undecided` and `undecided_codes`, `dropped_full`,
+  `corrections_written`, `closed`, `faults`, `last_latency_s`, `waiting`, `worker` and
+  `spoken` (a spoken correction's words by outcome).
 
 Every refusal and failure has a declared code; `embodiment explain` lists the codes D5 adds.
 

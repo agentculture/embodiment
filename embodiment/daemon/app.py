@@ -167,6 +167,8 @@ from embodiment.daemon import push_relay as push_relay_module
 from embodiment.daemon import reading as daemon_reading
 from embodiment.daemon import todos as todos_module
 from embodiment.daemon.history import (
+    CORRECTION_FIELD,
+    CORRECTION_RUN_CLAIM,
     SETTLED_NAME,
     STAMP_GENERATED,
     STAMP_RECEIVED,
@@ -248,6 +250,7 @@ from embodiment.personas import (
 )
 from embodiment.realtime import wire
 from embodiment.realtime.client import RealtimeConfig, RealtimeEars
+from embodiment.runs import claims as run_claims_module
 from embodiment.runs import control as runs_control_module
 from embodiment.runs import lane as runs_lane_module
 from embodiment.runs import replies as runs_replies
@@ -1628,6 +1631,12 @@ class AppConfig:
     web_push: bool = False
     #: Whether ``EMBODIMENT_WEB_PUSH`` was unset or a word it knows (status shows it).
     web_push_valid: bool = True
+    #: The run-claim check (D5, ``runs/claims.py``): a reply of an operator's turn that
+    #: claims a run action no run tool performed gets a fixed correction after it. OFF
+    #: unless ``EMBODIMENT_RUN_CLAIM_CHECK=on`` (the owner's rule: off until turned on).
+    run_claim_check: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    run_claim_check_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT
@@ -3402,6 +3411,79 @@ class DaemonApp:
         if self._runs is not None:
             self._run_control = runs_control_module.RunControl(self._runs, self._runs.arrivals)
             self._run_words = runs_words_module.ByWords(self._run_control)
+        self._init_run_claims()
+
+    # -- the run-claim check (D5; runs/claims.py) ------------------------------------
+
+    def _init_run_claims(self) -> None:
+        """The check asks the runs gate's own decider (the same client and deadline); it
+        writes and publishes through this daemon and speaks through the Unprompted seam."""
+        gate = getattr(self._runs, "gate", None)
+        self._run_claims_stop = threading.Event()
+        self._run_claims = run_claims_module.ClaimCheck(
+            getattr(gate, "decider", None),
+            enabled=self._config.run_claim_check,
+            switch_valid=self._config.run_claim_check_valid,
+            lane_on=self._runs is not None,
+        )
+        self._run_claims.bind(
+            run_claims_module.ClaimHost(
+                write=self._run_claim_write,
+                publish=lambda data: self._publish("reply", data),
+                record=lambda code, reason: self._record(code, reason, source="runs"),
+                speak=self._voice_speak,
+                live=self._live_voice_on,
+                floor_held=self._arrival_floor_held,
+                busy=self._arrival_speaking,
+            )
+        )
+
+    def _run_claim_write(self, conversation: str, text: str) -> bool:
+        """The correction as Gwen's row, marked, once no turn writes the conversation (the
+        reply it follows is written first). ``False`` when busy past the bound, when the
+        daemon is stopping (its close does not wait on this), or when the conversation is gone."""
+        give_up = self._clock() + run_claims_module.WRITE_WAIT_S
+        while not self._conversation.acquire(timeout=run_claims_module.POLL_S):
+            if self._stopping or self._clock() > give_up:
+                return False
+        try:
+            session = self._session_for(conversation)
+            if session is None:
+                return False
+            generated = stamps(stamp(STAMP_GENERATED, time.time()))
+            session.add_assistant(
+                text,
+                metadata={"timestamps": generated, CORRECTION_FIELD: CORRECTION_RUN_CLAIM},
+            )
+            return True
+        finally:
+            self._conversation.release()
+
+    def _run_claims_after(self, turn: Any, text: str) -> None:
+        """Hand a finished operator reply to the check (it decides off this thread). Only
+        an operator's own turn: the run tools' rule (:meth:`_runs_turn_of`)."""
+        ref = self._runs_turn_of(turn)
+        if ref is None:
+            return
+        persona = turn.persona if turn.persona is not None else builtin_persona()
+        self._run_claims.after_reply(
+            self._runs,
+            run_claims_module.Reply(
+                conversation=ref.conversation_id,
+                turn_id=ref.turn_id,
+                text=text,
+                language="en" if tool_prompt_language(persona) == "en" else "he",
+                spoken=isinstance(turn, _VoiceTurn),
+                serial=turn.serial,
+            ),
+        )
+
+    def _start_run_claims(self) -> None:
+        if self._run_claims.active:
+            self._run_claims.start(self._run_claims_stop)
+
+    def _stop_run_claims(self, deadline: float) -> bool:
+        return self._run_claims.stop(self._run_claims_stop, deadline)
 
     def _add_secret(self, value: str) -> None:
         """A secret learned while running (a run token, D5 c75) joins every scrub set:
@@ -3423,7 +3505,10 @@ class DaemonApp:
         the page's mic. Refused by default: a turn another agent started on the mesh, an
         uploaded file (its words are not necessarily his), and any turn of another kind,
         such as one the daemon starts."""
-        turn = self._turn_here()
+        return self._runs_turn_of(self._turn_here())
+
+    def _runs_turn_of(self, turn: Any) -> Optional[runs_tool_module.TurnRef]:
+        """*turn* as the run tools name it, when it is an operator turn; else ``None``."""
         if not _operator_turn(turn):
             return None
         conversation = (
@@ -4039,6 +4124,7 @@ class DaemonApp:
         self._start_mesh()
         self._start_runs()
         self._start_arrival_turns()
+        self._start_run_claims()
         self._publish("state", {"component": "daemon", "status": "running"})
 
     def run(self, stop_event: threading.Event) -> int:
@@ -4139,7 +4225,10 @@ class DaemonApp:
         # call, and nothing is sent to the mesh once its client is closed.
         mesh_stopped = step(0.84, self._stop_mesh)
         # The runs lane only reads the core; its stop was asked for at the top of close.
-        runs_stopped = step(0.855, lambda d: self._stop_runs(d) & self._stop_arrival_turns(d))
+        runs_stopped = step(
+            0.855,
+            lambda d: self._stop_runs(d) & self._stop_arrival_turns(d) & self._stop_run_claims(d),
+        )
         turn_stopped = step(0.87, self._stop_turn_thread)
         abandoned = self._turn_queue.qsize()
         # Recall jobs in flight are READS: a late one is dropped as closed and
@@ -4983,6 +5072,8 @@ class DaemonApp:
                 "add_assistant",
             )
             self._fold_session(session)
+        if final:
+            self._run_claims_after(turn, final)  # queued only: decided off this thread
         self._publish(
             "turn",
             {"phase": "spoken", "step_count": result.steps, **timing.to_dict()},
@@ -5433,6 +5524,7 @@ class DaemonApp:
         if request_id:
             labels = {**labels, "request_id": request_id}
         self._publish("reply", {"text": reply, "typed": True, **labels})
+        self._run_claims_after(turn, reply)  # queued only: decided off this thread
         return reply
 
     def _text_turn_here(self) -> Optional[_TextTurn]:
@@ -9919,6 +10011,7 @@ class DaemonApp:
             "models": self._models_status(),
             "mesh": self._mesh_status(),
             "runs": self._runs_status(),
+            "run_claims": self._run_claims.status(),
             "proactive": self._arrival_turns.status(),
             "arrival_audio": self._arrival_voice.status(),
             "inlet": self._inlet.status(),
@@ -11248,6 +11341,12 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         web_push=push_relay_module.push_switch(os.environ.get(push_relay_module.ENV_WEB_PUSH)),
         web_push_valid=push_relay_module.push_switch_valid(
             os.environ.get(push_relay_module.ENV_WEB_PUSH)
+        ),
+        run_claim_check=run_claims_module.claim_check_switch(
+            os.environ.get(run_claims_module.ENV_RUN_CLAIM_CHECK)
+        ),
+        run_claim_check_valid=run_claims_module.claim_check_switch_valid(
+            os.environ.get(run_claims_module.ENV_RUN_CLAIM_CHECK)
         ),
     )
 

@@ -33,7 +33,7 @@
     },
     "reply": {
       "required": ["text"],
-      "note": "SPEECH-CARRYING. text: Gwen's reply. Optional, on a reply in a turn the daemon started for an arrival (D5 t17): started_by 'arrival', arrival_ids (the arrivals it answered) and conversation (its conversation id)."
+      "note": "SPEECH-CARRYING. text: Gwen's reply. Optional, on a reply in a turn the daemon started for an arrival (D5 t17): started_by 'arrival', arrival_ids (the arrivals it answered) and conversation (its conversation id). Optional, on Gwen's correction after a reply that claimed a run action no tool performed (D5, the run-claim check): correction 'run-claim', conversation, typed, and for a typed turn corrects_serial (the serial of the reply it follows; never turn_serial, which the page appends as an answer)."
     },
     "degradation": {
       "required": ["source", "code", "reason"],

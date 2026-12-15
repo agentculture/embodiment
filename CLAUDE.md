@@ -207,6 +207,20 @@ it (a core older than that cannot take an answer after about 10 minutes). Off by
 turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
 the runs lane (its three names) and web push (`EMBODIMENT_WEB_PUSH=on`). The inlet has no switch: its credential must be handed to a
 relay by hand before anything arrives (see `docs/rollout-d5.md`).
+Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
+`EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; any other value is off with
+`switch_valid` false) and only with the runs lane on. After a reply of the operator's own typed,
+recorded or spoken turn (never a mesh or daemon-started turn) in which no run tool was called,
+not empty and not a chosen silence, its worker thread asks the gateway's decider one question
+about the reply alone (a JSON-encoded `REPLY:` block, judge-never-obey, the gate's client and
+deadline): does it claim Gwen started, stopped, steered or answered a run? At 0.8 or more a fixed
+sentence (`replies.claim_correction`, Hebrew or English) is written as Gwen's row marked
+`correction: "run-claim"`, published as a `reply` event with the same marker and
+`corrects_serial` (the page draws it as a quiet line under the reply), and offered through the
+Unprompted seam when the turn was spoken and live voice is on. A timeout, error, other shape or
+lower probability adds nothing. `status()["run_claims"]` counts it. It comes about a second after
+the reply, does not prevent it, and is measured against its own list only
+(`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`; not yet run).
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -554,6 +568,8 @@ embodiment/
     control.py          RunControl: list, show, steer, stop, answer for routes and tools
     words.py            ByWords: steer and answer from the operator's words; never guesses
                         which question an answer is for
+    claims.py           the run-claim check: the decider reads a reply with no run tool call;
+                        a claim gets a fixed correction after it; own worker; off by default
     client.py           the control client, CITED from culture-agents' reference client
                         (`reference/python-client/control_client.py`, commit 28495b2): stdlib
                         only, Unix socket only, routes AST-pinned; the cited part is hash-pinned

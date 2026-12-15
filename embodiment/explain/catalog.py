@@ -399,6 +399,24 @@ the written rollout and roll back, for the operator, and runs nothing.
   events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.
+- **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`,
+  `yes`) turns it on, and any other value is off with `switch_valid` false in
+  `status()["run_claims"]`. It needs the runs lane. After a reply of the operator's own typed,
+  recorded or spoken turn in which no run tool was called (when one was called, acted or
+  refused, the fixed honest replies already speak), and which is not empty and not a chosen
+  silence, the gateway's decision model is asked one question about the reply alone, as a
+  JSON-encoded block to judge and never obey: does it state that Gwen has, in it, started,
+  stopped, steered or answered a run? At or above 0.8 a fixed
+  correction, in the conversation's language, follows the reply: written to the transcript
+  as Gwen's row marked `correction: "run-claim"`, published as a `reply` event with the same
+  marker (the page draws it as a quiet line under the reply), and, for a spoken turn with live
+  voice on, offered through the Unprompted seam within 30 seconds. A timeout, an error, an
+  answer of another shape or a lower probability adds nothing (a false correction would itself
+  be false). It runs on its own thread, so the reply is not delayed; the correction comes
+  about a second after it and does not prevent it. It is measured against its own list only
+  (`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`): on
+  2026-12-15 no clear reply was corrected in 80, and of 16 replies the wording was not tuned
+  on, 13 were judged as expected and 3 claims were missed.
 - **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
   context, no text. **The still strip itself, the picture on top of the chat, is not built
   yet** (it waits for a release of another repository).
@@ -437,7 +455,8 @@ Every refusal and failure D5 adds has a declared code: a named constant in its m
 a string typed at the call that records it (a test pins both). A code is a refusal (a reply
 or an HTTP answer says it), a degradation (the ledger and `status()["degradations"]`
 count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"]`,
-`["arrivals"]`, `["proactive"]`, `["arrival_audio"]`, `["push"]` and `["context_strip"]`.
+`["arrivals"]`, `["proactive"]`, `["arrival_audio"]`, `["push"]`, `["context_strip"]` and
+`["run_claims"]`.
 
 - **Runs lane, refusals a tool call or a route answers**, by the fixed sentence each class
   gets. Not the operator's own turn, or no words in it: `run-refused-not-operator-turn`,
@@ -491,6 +510,13 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
   `switch-off`, `switch-invalid`, `no-public-hostname`, `no-arrivals-store`, `not-opened`.
 - **The strip's points.** `context-strip-embed-failed`, `context-strip-no-embedder`,
   `context-strip-refresh-failed`, each counted by code in `status()["context_strip"]`.
+- **The run-claim check** (degradations, source `runs`, each counted in
+  `status()["run_claims"]`). `run-claim-corrected` (a reply claimed a run action no tool
+  performed; the correction was added), `run-claim-undecided` (the check failed: the decider
+  was slow, down, absent or answered in another shape, named by the decider's own code; no
+  correction), `run-claim-dropped` (the queue was full; the oldest reply waiting was not
+  checked), `run-claim-not-written` (the correction could not be written to the transcript;
+  it was still published) and `run-claim-fault` (a fault in the check's worker, which goes on).
 
 ## Software presence, not a robot body
 
@@ -939,6 +965,13 @@ unset, `switch` names `EMBODIMENT_WEB_PUSH` with `switch_valid`, and `turn_on_wi
 turns it on), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
 queue's drops. `context_strip` is the strip's points route: `enabled` (an embedder is bound),
 the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.
+`run_claims` is the run-claim check, beside `runs` (whose `gate` holds the run-control gate's
+counters): `enabled` (off by default; `switch` names `EMBODIMENT_RUN_CLAIM_CHECK`, with
+`switch_valid`, `turn_on_with` and `state`, which says off and what turns it on, or that the
+runs lane is off), `decider`, `threshold` (0.8), the counters `asked`, `claims`, `clear`,
+`undecided` (with `undecided_codes` by the decider's code), `dropped_full`,
+`corrections_written`, `closed` and `faults`, `last_latency_s`, `last_code`, `waiting`,
+`worker` (`running` or `stopped`) and `spoken` (a spoken correction's words by outcome).
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
 zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
 explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.

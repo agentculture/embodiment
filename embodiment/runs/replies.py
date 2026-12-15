@@ -6,8 +6,9 @@ closed meanwhile"). So the reply after such a round is a fixed, honest sentence 
 refusal's class, in the persona's language; the model's own words are dropped. And while
 a run's question waits in the conversation, the tool line says plainly that an answer is
 sent ONLY by calling ``answer_run`` and names the waiting run. A model can still claim an
-action it did not take without calling any tool: that remains possible (a known limit).
-Pure; never raises.
+action it did not take without calling any tool; the run-claim check
+(:mod:`embodiment.runs.claims`, off by default) asks the decision model about such a reply
+and adds :data:`CLAIM_CORRECTION` after it. Pure; never raises.
 """
 
 from __future__ import annotations
@@ -122,6 +123,19 @@ MIXED_LINE = {
     _ENGLISH: "{acted}. But another request did not go through: {refusal}",
 }
 
+#: The correction the run-claim check adds after a reply that claimed a run action no tool
+#: performed (:mod:`embodiment.runs.claims`): plain, and where to look.
+CLAIM_CORRECTION = {
+    _HEBREW: (
+        "לשם הדיוק: לא התחלתי, לא עצרתי, לא הכוונתי ולא עניתי לאף ריצה עכשיו. "
+        "מה שרץ מופיע בתצוגת הריצות."
+    ),
+    _ENGLISH: (
+        "To be clear: no run was started, stopped, steered or answered just now. "
+        "The Runs view shows what is running."
+    ),
+}
+
 #: The tool line while a question waits, per language.
 WAITING_LINE = {
     _HEBREW: (
@@ -137,6 +151,11 @@ WAITING_LINE = {
 
 def _language(language: str) -> str:
     return _ENGLISH if language == _ENGLISH else _HEBREW
+
+
+def claim_correction(language: str) -> str:
+    """:data:`CLAIM_CORRECTION` in *language* (English, else Hebrew: this module's rule)."""
+    return CLAIM_CORRECTION[_language(language)]
 
 
 def code_of(result: object) -> Optional[str]:
