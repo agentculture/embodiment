@@ -3496,7 +3496,9 @@ class DaemonApp:
 
     def _stop_arrival_turns(self, deadline: float) -> bool:
         turns = self._arrival_turns.stop(self._arrival_stop, deadline)
-        return self._arrival_voice.stop(self._arrival_stop, deadline) & turns
+        voice = self._arrival_voice.stop(self._arrival_stop, deadline)
+        pushed = self._push.stop(deadline) if self._push is not None else True
+        return voice & turns & pushed
 
     # -- an arrival in the audio (D5 t19; arrival_voice.py) ---------------------------
 

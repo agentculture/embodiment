@@ -203,3 +203,44 @@ class TestTheEnvironment:
         config = app_module._config_from_env(app_module.RealtimeConfig(), None, None)
         assert config.web_push is False
         assert config.web_push_valid is False
+
+
+class TestTheCloseStopsThePushWorker:
+    """Review finding 9: the push worker is stopped in the daemon's ordered shutdown, as the
+    arrival voice worker is, and the stop is bounded."""
+
+    def test_close_ends_the_worker(self, harness: Any, tmp_path: Path) -> None:
+        w = base._world(harness, tmp_path)
+        fake = pushing(w, tmp_path)
+        w.app.controls().event_inlet(event("urgent"))
+        assert w.app._push.drain()
+        worker = w.app._push._thread
+        assert worker is not None
+        w.app.close(deadline=2.0)
+        assert not worker.is_alive()
+        assert len(fake.calls) == 1
+
+    def test_no_worker_starts_again_after_the_stop(self, harness: Any, tmp_path: Path) -> None:
+        w = base._world(harness, tmp_path)
+        pushing(w, tmp_path)
+        push = w.app._push
+        assert push.stop(1.0) is True
+        push.on_publish("arrival", {"id": "x", "level": "urgent", "seen": False})
+        assert push._thread is None
+        assert push.status()["dropped_closed"] == 1
+
+    def test_a_send_that_hangs_does_not_hang_the_stop(self, tmp_path: Path) -> None:
+        import threading
+        import time
+
+        release = threading.Event()
+        relay = relay_module.open_push(
+            tmp_path, HOST, lambda: 1, lambda c, r: None, switch_on=True
+        )
+        assert relay is not None
+        relay.send = lambda _level: release.wait(10.0)  # a push service that never answers
+        relay.on_publish("arrival", {"id": "x", "level": "urgent", "seen": False})
+        started = time.monotonic()
+        assert relay.stop(0.2) is False
+        assert time.monotonic() - started < 2.0
+        release.set()

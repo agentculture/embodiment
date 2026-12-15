@@ -116,14 +116,16 @@ def project_event(event: object) -> Optional[dict[str, Any]]:
     }
 
 
-def project_events(events: object) -> tuple[list[dict[str, Any]], bool]:
+def project_events(events: object, *, read_after: int = 0) -> tuple[list[dict[str, Any]], bool]:
     """``(projected, truncated)``: oldest first, at most :data:`MAX_EVENTS`, with only the
-    newest :data:`OTHER_KEPT` of the ``other`` ones. *truncated* is true when any was cut."""
+    newest :data:`OTHER_KEPT` of the ``other`` ones. *truncated* is true when any was cut,
+    or when the read started after a cursor (*read_after*, from :func:`window_start`), so
+    older events exist that the window did not hold."""
     projected = [p for p in map(project_event, events if isinstance(events, list) else []) if p]
     notable = [p for p in projected if p[_KEY_KIND] != KIND_OTHER]
     others = deque((p for p in projected if p[_KEY_KIND] == KIND_OTHER), maxlen=OTHER_KEPT)
     kept = sorted(notable + list(others), key=lambda p: p["cursor"])[-MAX_EVENTS:]
-    return kept, len(kept) < len(projected)
+    return kept, len(kept) < len(projected) or read_after > 0
 
 
 def window_start(cursor: object) -> int:

@@ -87,6 +87,18 @@ class TestProjection:
         assert kept[0]["kind"] == "question"
         assert len(kept) == 1 + history.OTHER_KEPT
 
+    def test_events_before_the_window_are_truncated(self) -> None:
+        """Review finding 9: the read started after a cursor, so older events exist that
+        the window did not hold, however few came back."""
+        kept, truncated = history.project_events([question("r", 600, "q", "a")], read_after=100)
+        assert len(kept) == 1
+        assert truncated is True
+
+    def test_a_read_from_the_start_with_few_events_is_whole(self) -> None:
+        kept, truncated = history.project_events([question("r", 1, "q", "a")], read_after=0)
+        assert len(kept) == 1
+        assert truncated is False
+
     def test_the_count_is_bounded_to_the_newest(self) -> None:
         raw = [question("r", n, f"q{n}", "a") for n in range(1, 200)]
         kept, truncated = history.project_events(raw)
@@ -113,6 +125,16 @@ class TestTheRoute:
         rig.core.reads.clear()
         rig.call("GET", events_route(run_id))
         assert rig.core.reads == [(run_id, 799 - history.WINDOW)]
+
+    def test_the_route_says_truncated_when_the_window_missed_older_events(
+        self, rig: Rig
+    ) -> None:
+        run_id = rig.run()
+        older = [event(run_id, 1, "run.output", t="o") for _ in range(history.WINDOW + 20)]
+        rig.core.add(run_id, *older, question(run_id, 900, "Which?", "a"))
+        _, body = rig.call("GET", events_route(run_id))
+        assert [e["kind"] for e in body["events"]] == ["question"]
+        assert body["truncated"] is True
 
     def test_an_unknown_run_is_the_no_run_code(self, rig: Rig) -> None:
         status, body = rig.call("GET", events_route("thor-gwen.run.9999"))

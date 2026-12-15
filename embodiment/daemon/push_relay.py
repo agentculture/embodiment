@@ -121,6 +121,8 @@ class ArrivalPush:
         self.skipped_quiet = 0
         self.skipped_seen = 0
         self.worker_failures = 0
+        self.dropped_closed = 0
+        self._stopped = False
 
     @property
     def service(self) -> PushService:
@@ -142,7 +144,9 @@ class ArrivalPush:
             self._failed(PUSH_WORKER_FAILED_CODE, type(exc).__name__)
 
     def _enqueue(self, level: str) -> None:
-        self._ensure_worker()
+        if not self._ensure_worker():  # the daemon is closing: no worker starts again
+            self.dropped_closed += 1
+            return
         try:
             self._queue.put_nowait(level)
         except queue.Full:
@@ -151,12 +155,16 @@ class ArrivalPush:
             return
         self.queued += 1
 
-    def _ensure_worker(self) -> None:
+    def _ensure_worker(self) -> bool:
+        """A live worker, started if need be; ``False`` once :meth:`stop` was called."""
         with self._lock:
+            if self._stopped:
+                return False
             if self._thread is not None and self._thread.is_alive():
-                return
+                return True
             self._thread = threading.Thread(target=self._work, name="push-arrivals", daemon=True)
             self._thread.start()
+            return True
 
     # -- the worker -----------------------------------------------------------------------
     def _work(self) -> None:
@@ -195,12 +203,21 @@ class ArrivalPush:
         threading.Thread(target=lambda: (self._queue.join(), done.set()), daemon=True).start()
         return done.wait(timeout_s)
 
-    def stop(self) -> None:
-        """Ask the worker to end after what it holds. Never blocks."""
+    def stop(self, deadline: float = 0.0) -> bool:
+        """Ask the worker to end after what it holds and wait for it within *deadline*
+        (the daemon's ordered shutdown). Never waits longer, never raises; ``True`` when no
+        worker is left running. No worker starts after it."""
+        with self._lock:
+            self._stopped = True
+            thread = self._thread
+        if thread is None or not thread.is_alive():
+            return True
         try:
             self._queue.put_nowait(_STOP)
         except queue.Full:
             self.dropped_full += 1
+        thread.join(max(0.0, float(deadline)))
+        return not thread.is_alive()
 
     def status(self) -> dict[str, Any]:
         service = self._service
@@ -214,6 +231,7 @@ class ArrivalPush:
             "skipped_quiet": self.skipped_quiet,
             "skipped_seen": self.skipped_seen,
             "worker_failures": self.worker_failures,
+            "dropped_closed": self.dropped_closed,
             "sent": service.sent_total,
             "failed": service.failed_total,
             "removed": service.removed_total,

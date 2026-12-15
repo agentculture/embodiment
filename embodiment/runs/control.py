@@ -325,9 +325,12 @@ class RunControl:
         if run is None or not run.run_id:
             return refusal(REFUSE_NO_RUN, 404)
 
+        started_after: list[int] = [0]
+
         def read(client: Any) -> Any:
             shown = client.show(run.run_id)
             after = history.window_start(shown.get("cursor") if isinstance(shown, dict) else None)
+            started_after[0] = after
             return client.read_events(run.run_id, after, history.WINDOW)
 
         call = self._lane.call_core(read, reader=True)
@@ -335,7 +338,7 @@ class RunControl:
         if failed is not None:
             return failed
         page = call.value if isinstance(call.value, dict) else {}
-        events, truncated = history.project_events(page.get("events"))
+        events, truncated = history.project_events(page.get("events"), read_after=started_after[0])
         return {
             "ok": True,
             "core": "ok",
