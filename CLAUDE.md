@@ -186,7 +186,8 @@ VERIFIED:** an arrival through a real speaker and microphone, the points against
 backend, the page's Push switch on a phone after the probe, a real `arrivals.json` from the live
 unit through the format 2 migration, the rollout and the roll back on the live unit, and the rig.
 A long-waiting question (46 minutes) was answered through Gwen and the core's run did not
-continue: recorded in the live record as a defect on the core's side. Not defaults-off: proactive
+continue: the harness had stopped waiting after about 10 minutes; culture-agents 0.22.1 fixes
+it (a core older than that cannot take an answer after about 10 minutes). Not defaults-off: proactive
 turns and `normal` speech are on unless set otherwise, the inlet works from loopback once its
 credential file exists, and the runs lane is off until its three names are set.
 

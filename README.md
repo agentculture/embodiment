@@ -383,8 +383,10 @@ the written rollout and roll back, for the operator, and runs nothing.
 **What was run, and on what.** On a development machine's test instance, not the always-on
 unit: typed turns against a real gateway model and a private culture-agents core (runs started,
 stopped and answered; an answer sent 46 minutes after a run's question was accepted by the core
-and the run did not continue, a defect on the core's side that its own project was
-investigating, so a long-waiting question cannot yet be answered), relayed events through the
+and the run did not continue: the harness had stopped waiting after about 10 minutes. The fix
+is in culture-agents 0.22.1, which holds a question for the worker's 12 hours and refuses an
+answer the harness no longer waits for; with a core older than that, a question that waited
+longer than about 10 minutes cannot be answered), relayed events through the
 inlet, the decision model's gate measured over 121 sentences (117 as expected, no wrong act in
 the last run; the questions were tuned on the same sentences, so that says how well it fits the
 list, not how it does on new ones), and one web push to an iPhone from a throwaway page (`docs/live-test-results/2026-12-13-*.md`).
