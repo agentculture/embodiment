@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from embodiment.runs.control import (
     ALREADY_ANSWERED,
     HINTS,
+    K_APPROVAL,
     K_CHOICES,
     REFUSE_BAD_ANSWER,
     REFUSE_NO_QUESTION,
@@ -193,6 +194,8 @@ class ByWords:
         confirm: Optional[Confirm] = None,
     ) -> str:
         question = picked[_QUESTION]
+        if question.get("kind") == K_APPROVAL:
+            answer = self._approval_only(answer)
         ids = _choice_ids(question, choices)
         if ids is False:
             return self._bad_choices(question)
@@ -214,7 +217,18 @@ class ByWords:
         if result.get("ok") is True and result.get("already"):
             return f"{ALREADY_ANSWERED} {run_token(run_id)}: {_ALREADY_TEXT}"
         done = "the answer was sent; the run continues with it."
+        if parts.get("decision"):
+            done = f"the decision ({parts['decision']}) was sent; the run continues with it."
         return sentence(result, ANSWER_SENT, done)
+
+    def _approval_only(self, answer: object) -> None:
+        """An approval by words sends the decision only (review M1 of PR 133; the owner's
+        decision of 2026-12-15: an approval by words is judged from his words alone, and the
+        decider never sees the run's question). Free text the model attached would reach the
+        harness unjudged, so it is dropped here, before the gate is asked or anything is sent,
+        and counted."""
+        if not _empty(answer):
+            self._control.dropped_approval_text()
 
     def _bad_choices(self, question: dict[str, Any]) -> str:
         """The choices' ids only: a label is the run's text and could instruct (review N7)."""

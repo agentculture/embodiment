@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 from embodiment.runs import book as book_module
 from embodiment.runs import history
 from embodiment.runs.client import CoreRefused
+from embodiment.runs.gate import APPROVAL_TEXT_DROPPED
 from embodiment.runs.lane import (
     ARRIVAL_EVENT,
     REFUSE_CORE,
@@ -599,6 +600,11 @@ class RunControl:
         }
 
     # -- by words (the turn's tools) ---------------------------------------------------------
+    def dropped_approval_text(self) -> None:
+        """An approval by words came with free text, which was dropped before anything was
+        sent (review M1 of PR 133): counted in the gate's status."""
+        self._lane.gate.note(APPROVAL_TEXT_DROPPED)
+
     def waiting(self) -> tuple[list[dict[str, Any]], Optional[dict[str, Any]]]:
         """Every question waiting on every unfinished run: ``{run, question, task}``."""
         runs = self._book.unfinished()
@@ -640,6 +646,10 @@ def runs_controls(control: Optional[RunControl]) -> dict[str, Any]:
         "run_events": control.events,
         "run_steer": control.steer,
         "run_stop": control.stop,
+        # The page's own answer (``POST /api/runs/{id}/answer``) is the operator's own typing
+        # on the page, not the words path: what he types beside an approval's decision is
+        # sent as he wrote it. Only an approval answered by words (a turn's ``answer_run``)
+        # has the model's free text dropped (:meth:`embodiment.runs.words.ByWords.answer`).
         "run_answer": lambda run_id, question_id, body, key=None: control.answer(
             run_id, question_id, answer_parts(body), key
         ),

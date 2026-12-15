@@ -156,6 +156,12 @@ NOT_ASKED = "runs-gate-not-asked"
 NOT_MATCHING = "runs-gate-not-matching"
 UNDECIDED_PREFIX = "runs-gate-"
 _COUNTER_OF = {"": "allowed", NOT_ASKED: "refused_asked", NOT_MATCHING: "refused_matches"}
+#: Counted in the gate's status: an approval answered by words whose free text the model
+#: attached was dropped before anything was sent (review M1 of PR 133; the owner's decision
+#: of 2026-12-15: an approval by words is judged from his words alone, so only the decision
+#: goes).
+APPROVAL_TEXT_DROPPED = "approval_text_dropped"
+_NOTED = (APPROVAL_TEXT_DROPPED,)
 
 
 @dataclass(frozen=True)
@@ -282,7 +288,7 @@ class RunGate:
         self._record: Callable[[str, str], None] = _ignore
         self._lock = threading.Lock()
         self._counts = dict.fromkeys(
-            ("allowed", "refused_asked", "refused_matches", "undecided"), 0
+            ("allowed", "refused_asked", "refused_matches", "undecided", *_NOTED), 0
         )
         self._served = "unknown" if decider is not None else "not-configured"
         self._last_latency: Optional[float] = None
@@ -323,6 +329,13 @@ class RunGate:
         if decision.code:
             self._record(decision.code, f"{proposal.tool}: the call did not act")
         return decision
+
+    def note(self, counter: str) -> None:
+        """Count one of the declared events the gate's status names (:data:`_NOTED`)."""
+        if counter not in _NOTED:
+            raise ValueError(f"not a declared gate counter: {counter}")
+        with self._lock:
+            self._counts[counter] += 1
 
     def refusal(self, decision: Decision) -> str:
         """The tool result for a call the gate stopped: plain, so Gwen says so."""

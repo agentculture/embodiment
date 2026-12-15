@@ -195,7 +195,10 @@ class _RunTools:
     ) -> str:
         """An approval is decided on the operator's words and the decision alone (the run's
         question is not sent: :data:`~embodiment.runs.gate.APPROVAL_WITHOUT_QUESTION`); any
-        other answer with the question as encoded context."""
+        other answer with the question as encoded context. An approval's *parts* hold the
+        decision only: free text the model attached was dropped and counted before this is
+        asked (:meth:`embodiment.runs.words.ByWords.answer`, review M1 of PR 133), so what
+        is judged is what is sent."""
         text = str(question.get("text") or "")
         decided = parts.get(DECISION_PARAM)
         if question.get("kind") == "approval" and decided:

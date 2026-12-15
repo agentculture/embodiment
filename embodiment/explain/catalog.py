@@ -944,8 +944,9 @@ state (`unknown` before any call, `served` after a decision came back, `unavaila
 after a timeout, a failure or an answer of another shape, `not-served` when the gateway
 has no decider or not this domain, `not-configured` with no gateway URL), `domain`, the
 counts `allowed`,
-`refused_asked`, `refused_matches` and `undecided`, `last_latency_s`, `last_code` and the
-two thresholds. It never holds a token, the operator's words or a task.
+`refused_asked`, `refused_matches` and `undecided`, `approval_text_dropped` (an approval
+answered by words that came with free text from the model: only the decision was sent),
+`last_latency_s`, `last_code` and the two thresholds. It never holds a token, the operator's words or a task.
 
 `proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch, off
 by default, `EMBODIMENT_PROACTIVE_TURNS=on` turns it on; named in `switch`, with `switch_valid`

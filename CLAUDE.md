@@ -125,7 +125,8 @@ the run book, the lane that submits and follows runs, the tools `start_run`, `st
 `steer_run` and `answer_run` on spoken, typed and page-recorded turns, each call gated by a
 decision model (`runs/gate.py` over `decider.py`: the gateway's `decider` role reads the operator's
 own words and the proposed action, each JSON-encoded in its own block, and for a text or choice
-answer the run's question, which is untrusted; an approval is decided on his words alone; both of
+answer the run's question, which is untrusted; an approval is decided on his words alone, and by
+words only the decision is sent (free text the model attached is dropped and counted); both of
 its questions must reach 0.8, and it fails closed; accuracy is what the live record in
 `docs/live-test-results/` says), and the arrivals
 store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
