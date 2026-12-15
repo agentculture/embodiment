@@ -171,7 +171,8 @@ live conversation as the daemon names it, which may have no turn yet; every answ
 such a default has no log, so it is lost when that conversation is replaced, by "New conversation"
 or a restart, and the next event creates a new default; the page re-reads the default with the
 conversation list)
-or the page's "Events here" and "New for events"; nothing in an event
+or the page's "Events here" and "New for events"; never a conversation another agent holds over
+the mesh (409 `arrivals-default-agent`; no "Events here" on agent rows); nothing in an event
 chooses it; `status()["inlet"]["default"]` shows it and its counts.
 Seen once on a private core with typed turns
 (`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).

@@ -186,8 +186,10 @@ Both are in 0.26.0 (D5), and both are narrow.
   default. Only the operator changes the default: `GET /api/arrivals/default` answers `{"ok",
   "conversation_id" (or null), "exists", "live"}` (`live` is true when the default is the live
   conversation), and `POST` with `{"conversation_id": "<id>"}` moves
-  it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, nothing changes),
-  with `{"live": true}` moves it to the live conversation the daemon names at that moment (also
+  it to a conversation Gwen has (404 `arrivals-default-missing` otherwise, 409
+  `arrivals-default-agent` for one another agent holds over the mesh, whose
+  session a turn for an arrival would write into; nothing changes then), with
+  `{"live": true}` moves it to the live conversation the daemon names at that moment (also
   404 `arrivals-default-missing` when it has none; a live conversation with no turn has no log, so
   that default is lost when that conversation is replaced by a new one, by "New conversation"
   as well as by a restart, and the next event with no conversation then creates a new one) or
@@ -497,6 +499,9 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
   the arrival is stored, its new conversation could not be opened).
 - **The default conversation.** Refusals of `POST /api/arrivals/default`:
   `arrivals-default-missing` (404, a move to a conversation Gwen does not have),
+  `arrivals-default-agent` (409, a move to a conversation another agent holds over
+  the mesh: a turn the daemon starts there would write into the session the mesh lane answers
+  that agent from),
   `arrivals-default-open-failed` (503, a new conversation's first row could not be written),
   `arrivals-default-save-failed` (503, the file could not be saved; also a degradation when an
   event created the default, which is then held in memory until a restart), and

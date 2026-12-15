@@ -23,6 +23,7 @@ from embodiment.arrivals import inlet as il
 from embodiment.arrivals import store as st
 from embodiment.daemon import arrival_turns as at
 from embodiment.daemon import history
+from embodiment.daemon.state import SESSIONS_DIRNAME
 from embodiment.http import arrival_default_routes as dr
 from embodiment.http import run_routes as rr
 from embodiment.http import server as s
@@ -240,6 +241,25 @@ class TestTheRoute:
         assert body["code"] == il.ARRIVALS_DEFAULT_MISSING_CODE
         assert body["error"]["code"] == il.ARRIVALS_DEFAULT_MISSING_CODE
 
+    def test_a_move_to_an_agent_conversation_is_a_declared_409(self, wire: Wire) -> None:
+        """A conversation another agent holds over the mesh is never the events' default: an
+        arrival turn there would write into the session the mesh lane answers that agent
+        from (review finding 9). Its log names the agent on its rows."""
+        sessions = Path(wire.world.app._state.dir) / SESSIONS_DIRNAME
+        sessions.mkdir(parents=True, exist_ok=True)
+        rows = [
+            {"role": "user", "text": "hello", "ts": 1.0, "via": "mesh", "mesh_agent": "agent-a"},
+            {"role": "assistant", "text": "hi", "ts": 2.0},
+        ]
+        (sessions / "agent-conv.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+        )
+        made = call(wire, "POST", {"new": True})[1][CONV_ID]
+        status, body = call(wire, "POST", {CONV_ID: "agent-conv"})
+        assert status == 409
+        assert body["code"] == il.ARRIVALS_DEFAULT_AGENT_CODE
+        assert call(wire, "GET")[1][CONV_ID] == made
+
     def test_it_leaves_the_default_unchanged(self, wire: Wire) -> None:
         made = call(wire, "POST", {"new": True})[1][CONV_ID]
         call(wire, "POST", {CONV_ID: "nobody-has-this"})
@@ -310,3 +330,23 @@ class TestUnbound:
             built.server.shutdown(2.0)
         assert status == 503
         assert body["code"] == il.ARRIVALS_DEFAULT_NOT_CONFIGURED_CODE
+
+
+class TestTheAgentQuestion:
+    """``inlet_host.agent_conversation``: open on the mesh, or named by its log; else not."""
+
+    def test_open_on_the_mesh(self, tmp_path: Path) -> None:
+        from embodiment.daemon import inlet_host
+
+        nothing = history.ConversationHistory(tmp_path)
+        assert inlet_host.agent_conversation(nothing, lambda _c: object(), "c1") is True
+        assert inlet_host.agent_conversation(nothing, lambda _c: None, "c1") is False
+
+    def test_a_log_of_the_operators_is_not_an_agents(self, tmp_path: Path) -> None:
+        from embodiment.daemon import inlet_host
+
+        (tmp_path / "op.jsonl").write_text(
+            json.dumps({"role": "user", "text": "hi", "ts": 1.0}) + "\n", encoding="utf-8"
+        )
+        listed = history.ConversationHistory(tmp_path)
+        assert inlet_host.agent_conversation(listed, lambda _c: None, "op") is False

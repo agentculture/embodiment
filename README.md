@@ -376,7 +376,8 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **The default conversation for events** (owner decision, 2026-12-15). An event that names no
   conversation, or one Gwen does not have, goes to one default conversation, made by the first
   such event (one first row); an event that names a conversation she has goes there. The
-  operator moves the default (**Events here** on a conversation, **Now** included before it has
+  operator moves the default (**Events here** on a conversation of the operator's, never one
+  another agent holds over the mesh, **Now** included before it has
   a turn: such a default has no log, so it is lost when **New conversation** or a restart
   replaces that conversation, and the next event creates a new default) or opens a new one
   (**New for events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an

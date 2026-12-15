@@ -84,7 +84,30 @@ function Wired({ fetchFn, openId = null }: { fetchFn: typeof fetch; openId?: str
 const rowOf = (title: string) => screen.getByText(title).closest(".conv-line") as HTMLElement;
 const ok = (id: string | null, live = false) => ({ ok: true, conversation_id: id, exists: id !== null, live });
 
+/** The daemon's list with one conversation another agent holds over the mesh. */
+function agentFetch(d: ReturnType<typeof daemon>): typeof fetch {
+  const withAgent = {
+    conversations: [
+      ...LIST.conversations,
+      { id: "mesh", title: "an agent asks", started: DAY - 20, last: DAY - 10, turns: 1, current: false, agent: "agent-a" },
+    ],
+  };
+  return vi.fn((url: RequestInfo | URL, init?: RequestInit) =>
+    String(url).startsWith(DEFAULT_ROUTE)
+      ? d.fetchFn(url, init)
+      : Promise.resolve(new Response(JSON.stringify(withAgent), { status: 200 })),
+  ) as unknown as typeof fetch;
+}
+
 describe("HistoryPane — the default conversation for events", () => {
+  it("offers no Events here on a conversation another agent holds (review finding 9)", async () => {
+    const d = daemon();
+    render(<Wired fetchFn={agentFetch(d)} openId="mesh" />);
+    await screen.findByText("an agent asks");
+    await d.answer(200, ok("ev"));
+    expect(within(rowOf("an agent asks")).queryByRole("button", { name: HERE })).toBeNull();
+  });
+
   it("marks the default's row with one word and a neutral dot, never a state colour", async () => {
     const d = daemon();
     render(<Wired fetchFn={d.fetchFn} />);

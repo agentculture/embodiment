@@ -30,6 +30,18 @@ def conversation_exists(history: ConversationHistory, live: Any, conversation: s
         return False
 
 
+def agent_conversation(history: ConversationHistory, open_agent: Any, conversation: str) -> bool:
+    """True when another agent holds *conversation* over the mesh: the mesh lane has it open
+    (*open_agent*), or its log names the agent on its rows."""
+    if open_agent(conversation) is not None:
+        return True
+    try:
+        found = history.conversation(conversation)
+    except OSError:
+        return False
+    return bool(found and found["conversation"].get("agent"))
+
+
 def live_conversation(live: Any) -> Optional[str]:
     """The live session's id now, or ``None`` when the daemon has no live conversation."""
     session_id = getattr(live, "session_id", None)

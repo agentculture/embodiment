@@ -74,7 +74,8 @@ a conversation she has goes there and changes nothing. With no default yet, or o
 was deleted, the next such event creates a conversation (one first row) and it becomes the
 default. Only the operator changes it, from the page or with `GET` and `POST
 /api/arrivals/default` behind the page's guard (`{"conversation_id": "<id>"}` moves it to a
-conversation Gwen has, `{"new": true}` opens a new one, `{"live": true}` moves it to the live conversation
+conversation Gwen has, never one another agent holds over the mesh, which is refused with 409
+`arrivals-default-agent`, `{"new": true}` opens a new one, `{"live": true}` moves it to the live conversation
 the daemon names at that moment, one with no turn yet included; exactly one key, and the inlet's
 credential opens none of them; the answer's `live` is true when the default is the live
 conversation). A live conversation with no turn has no log, so such a default is lost when that

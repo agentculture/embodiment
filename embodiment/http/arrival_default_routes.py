@@ -15,7 +15,8 @@ route                          method  answers
 
 A refusal is ``{"ok": false, "code", "error": {"code", "message"}}``: 400 ``http-bad-request``
 for a body that is neither form, 404 ``arrivals-default-missing`` for a move to a conversation
-Gwen does not have (or ``{"live": true}`` when the daemon has no live conversation), 503
+Gwen does not have (or ``{"live": true}`` when the daemon has no live conversation), 409
+``arrivals-default-agent`` for a move to one another agent holds over the mesh, 503
 ``arrivals-default-open-failed`` or ``arrivals-default-save-failed``, and 503
 ``arrivals-default-not-configured`` when the controls are not bound. A refused change changes
 nothing; arrivals already stored stay where they are.

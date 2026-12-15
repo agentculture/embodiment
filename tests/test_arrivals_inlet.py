@@ -49,6 +49,11 @@ class Host:
         self.recorded: list[tuple[str, str]] = []
         #: The live conversation's id, or None when the daemon has none.
         self.live: Optional[str] = None
+        #: Conversations another agent holds over the mesh.
+        self.agents: set[str] = set()
+
+    def agent_conversation(self, conversation_id: str) -> bool:
+        return conversation_id in self.agents
 
     def live_conversation(self) -> Optional[str]:
         return self.live
@@ -82,6 +87,7 @@ class Host:
             record=self.record,
             open_for_events=self.open_for_events,
             live_conversation=self.live_conversation,
+            agent_conversation=self.agent_conversation,
         )
 
 

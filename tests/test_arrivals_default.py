@@ -145,6 +145,18 @@ class TestTheOperatorMovesIt:
         rig.inlet.move_default(MISSING)
         assert rig.inlet.default_view() == before
 
+    def test_a_move_to_an_agent_conversation_is_refused_and_changes_nothing(self, rig: Rig) -> None:
+        """Review finding 9: a turn the daemon starts there would write into the session the
+        mesh lane answers another agent from."""
+        rig.send()
+        before = rig.inlet.default_view()
+        rig.host.agents.add(EXISTING)
+        answer = rig.inlet.move_default(EXISTING)
+        assert answer["ok"] is False
+        assert answer["code"] == il.ARRIVALS_DEFAULT_AGENT_CODE
+        assert answer["http_status"] == 409
+        assert rig.inlet.default_view() == before
+
     @pytest.mark.parametrize("value", ["", None, 7])
     def test_a_move_to_no_id_is_refused_the_same_way(self, rig: Rig, value: Any) -> None:
         assert rig.inlet.move_default(value)["code"] == il.ARRIVALS_DEFAULT_MISSING_CODE

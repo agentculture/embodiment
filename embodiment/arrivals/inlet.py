@@ -84,6 +84,10 @@ ARRIVALS_DEFAULT_MISSING_CODE = "arrivals-default-missing"
 ARRIVALS_DEFAULT_OPEN_FAILED_CODE = "arrivals-default-open-failed"
 ARRIVALS_DEFAULT_SAVE_FAILED_CODE = "arrivals-default-save-failed"
 ARRIVALS_DEFAULT_NOT_CONFIGURED_CODE = "arrivals-default-not-configured"
+#: A move to a conversation another agent holds over the mesh is refused (409, nothing
+#: changes): a turn the daemon starts for an arrival there would write into the session the
+#: mesh lane answers that agent from, so the event's words would reach the agent's next reply.
+ARRIVALS_DEFAULT_AGENT_CODE = "arrivals-default-agent"
 #: A degradation, recorded once: the state file was unreadable or of another version, set
 #: aside, and read as "no default yet". The inlet goes on.
 ARRIVALS_DEFAULT_UNREADABLE_CODE = "arrivals-default-unreadable"
@@ -134,6 +138,8 @@ class InletHost:
     operator cannot open one (the route answers a declared refusal). *live_conversation*: the
     id of the daemon's live conversation at this moment, or ``None`` when it has none; without
     it the operator cannot move the default to the live conversation (refused as missing).
+    *agent_conversation*: is this a conversation another agent holds over the mesh (never the
+    default).
     """
 
     conversation_exists: Callable[[str], bool]
@@ -142,6 +148,7 @@ class InletHost:
     record: Callable[[str, str], None]
     open_for_events: Optional[Callable[[str], bool]] = None
     live_conversation: Optional[Callable[[], Optional[str]]] = None
+    agent_conversation: Optional[Callable[[str], bool]] = None
 
 
 def level_of(value: Any) -> str:
@@ -441,11 +448,16 @@ class EventInlet:
         return _default_answer(current, exists, live)
 
     def move_default(self, conversation_id: Any) -> dict[str, Any]:
-        """Make a conversation Gwen has the default. One she lacks is refused (404) and
-        nothing changes. Arrivals already stored stay where they are."""
+        """Make a conversation Gwen has the default. One she lacks is refused (404), one
+        another agent holds over the mesh too (409); nothing changes then. Arrivals already
+        stored stay where they are."""
+        asker = self._host.agent_conversation  # asked outside this lock: it reads the daemon's
+        agent = asker is not None and valid_id(conversation_id) and asker(conversation_id)
         with self._lock:
             if not (valid_id(conversation_id) and self._host.conversation_exists(conversation_id)):
                 return _refusal(ARRIVALS_DEFAULT_MISSING_CODE, 404)
+            if agent:
+                return _refusal(ARRIVALS_DEFAULT_AGENT_CODE, 409)
             if not self._default.set(conversation_id, SET_BY_MOVE):
                 return _refusal(ARRIVALS_DEFAULT_SAVE_FAILED_CODE, 503)
             self._default_counts[_D_MOVES] += 1

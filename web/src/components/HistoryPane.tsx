@@ -7,7 +7,8 @@
 //
 // The default conversation for events (owner decision, 2026-12-15): its row carries one word
 // with a neutral ink dot, "Events" (no state colour: it is not a state). Each other row, and
-// "Now", has one control, "Events here", only beside the conversation that is open (the live one,
+// "Now", has one control, "Events here" (never a conversation another agent holds), only beside
+// the conversation that is open (the live one,
 // listed or not, or the past one in the middle) and only when it is not the default; on "Now" it
 // asks the daemon for the live conversation, so it needs no id; to move the default, open
 // the conversation and press it. The list has "New for events". The mark moves only on the daemon's answer (`eventsDefault` comes from
@@ -231,7 +232,9 @@ export function HistoryPane({
                     {timeOf(c.last)}
                   </span>
                 </button>
-                <EventsHere conversationId={c.id} titleId={`${ids}-${c.id}`} events={eventsDefault} open={openId === c.id} />
+                {/* Never on a conversation another agent holds over the mesh: the daemon refuses
+                    it (`arrivals-default-agent`). */}
+                {!c.agent && <EventsHere conversationId={c.id} titleId={`${ids}-${c.id}`} events={eventsDefault} open={openId === c.id} />}
               </div>
             ))}
           </section>
