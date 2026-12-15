@@ -3479,6 +3479,8 @@ class DaemonApp:
             if self._stopping or self._clock() > give_up:
                 return None
         try:
+            if self._stopping:
+                return None  # read again under the lock: the close may have begun (S7)
             session = self._session_for(correction.conversation)
             if session is None:
                 return None
