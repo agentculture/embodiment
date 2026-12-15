@@ -3431,9 +3431,16 @@ class DaemonApp:
             )
         self._run_control = None
         self._run_words = None
+        #: The arrivals read and "mark seen" with the runs lane off (review S1 of PR 133);
+        #: with the lane on, the run control serves them as before.
+        self._arrivals_control = None
         if self._runs is not None:
             self._run_control = runs_control_module.RunControl(self._runs, self._runs.arrivals)
             self._run_words = runs_words_module.ByWords(self._run_control)
+        elif store is not None:
+            self._arrivals_control = runs_control_module.ArrivalsControl(
+                store, self._publish_and_kick, self._clock
+            )
         self._init_run_claims()
 
     # -- the run-claim check (D5; runs/claims.py) ------------------------------------
@@ -9705,8 +9712,10 @@ class DaemonApp:
             # The history pane: the session logs, read only (operator, 2026-10-24).
             conversations=self._history().conversations,
             conversation=self._history().conversation,
-            # The run routes and the arrivals read (D5 t16); none without the runs lane.
+            # The run routes and the arrivals read (D5 t16); the run routes none without the
+            # runs lane, the arrivals read and "mark seen" whenever the store exists (S1).
             **runs_control_module.runs_controls(self._run_control),
+            **runs_control_module.arrivals_controls(self._arrivals_control),
             **push_relay_module.push_controls(self._push.service if self._push else None),
             event_inlet=self._inlet.accept,
             **self._inlet.default_controls(),

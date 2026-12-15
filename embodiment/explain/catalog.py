@@ -75,7 +75,8 @@ events from the control plane, each only a cursor, a time, a kind from a closed 
 question, answered, steered, stop-asked, finished, other), a short clipped text where the event
 has one safe to show and the final state; never a token or a payload; a core down is a declared
 refusal), `POST /api/runs/{id}/steer`, `/stop` and `/answer`, and
-`GET /api/arrivals?after=&since=&unseen=` with `POST /api/arrivals/seen`. The run's token
+`GET /api/arrivals?after=&since=&unseen=` with `POST /api/arrivals/seen` (these two whenever
+the arrivals store exists, with the runs lane off too). The run's token
 never leaves the run book, and no response holds it; an answer goes once, and a second one
 is reported as answered. In a turn, `steer_run` and `answer_run` follow the operator's own
 words; with more than one question waiting nothing is sent until the run is named.

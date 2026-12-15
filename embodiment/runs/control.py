@@ -257,17 +257,79 @@ def _failed(call: CoreCall, *, sent: bool = False) -> Optional[dict[str, Any]]:
     return refusal(REFUSE_UNAVAILABLE, 503)
 
 
+class ArrivalsControl:
+    """The arrivals read and "mark seen" over one arrivals store (review S1 of PR 133): the
+    page uses them whenever the store exists, with the runs lane off too. *publish* sends a
+    bus event (the runs lane's, or the daemon's own with the lane off)."""
+
+    def __init__(
+        self,
+        arrivals: Any,
+        publish: Callable[[str, dict[str, Any]], None],
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._arrivals = arrivals
+        self._publish = publish
+        self._clock = clock
+
+    def arrivals_after(
+        self, after: Optional[str] = None, since: Optional[float] = None, unseen_only: bool = False
+    ) -> dict[str, Any]:
+        """The arrivals after the one named by id (every one, when that id is no longer
+        kept: ``after_found`` false) or received after a time; oldest first."""
+        found = self._arrivals.list(since=since, unseen_only=unseen_only)
+        after_found = True
+        if after is not None:
+            everything = self._arrivals.list(since=since)
+            ids = [a[K_ARRIVAL_ID] for a in everything]
+            after_found = after in ids
+            start = ids.index(after) + 1 if after_found else 0
+            kept = {a[K_ARRIVAL_ID] for a in found}
+            found = [a for a in everything[start:] if a[K_ARRIVAL_ID] in kept]
+        return {
+            "ok": True,
+            "arrivals": [arrival_view(a) for a in found],
+            "unseen": self._arrivals.unseen_count(),
+            "after_found": after_found,
+        }
+
+    def mark_seen(self, ids: list[str]) -> dict[str, Any]:
+        """Mark arrivals seen and publish each again with ``seen`` true, so open pages
+        update. Unknown ids are ignored; only a change is published."""
+        before = {i: self._arrivals.get(i) for i in ids}
+        changed = self._arrivals.mark_seen(ids)
+        for arrival_id, rec in before.items():
+            if rec is not None and not rec["seen"]:
+                self._publish(ARRIVAL_EVENT, self._seen_event(arrival_id, rec))
+        return {"ok": True, "changed": changed, "unseen": self._arrivals.unseen_count()}
+
+    def _seen_event(self, arrival_id: str, rec: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": arrival_id,
+            K_LEVEL: rec[K_LEVEL],
+            K_SOURCE: rec[K_SOURCE],
+            K_CONVERSATION_ID: rec.get(K_CONVERSATION_ID),
+            "seen": True,
+            "at": rec.get(K_RECEIVED_AT, self._clock()),
+            K_RUN_ID: rec.get(K_RUN_ID),
+        }
+
+
 class RunControl:
     """The run controls over one lane and its arrivals store. Thread-safe."""
 
     def __init__(self, lane: Any, arrivals: Any, clock: Callable[[], float] = time.time) -> None:
         self._lane = lane
         self._book = lane.book
-        self._arrivals = arrivals
         self._clock = clock
         self._lock = threading.Lock()
         self._answered: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+        #: The arrivals read and "mark seen", published through the lane (read at the call,
+        #: so the daemon's later binding of the lane's hooks holds).
+        self._arrivals_control = ArrivalsControl(
+            arrivals, lambda kind, data: self._lane.publish_event(kind, data), clock
+        )
 
     # -- reading ------------------------------------------------------------------------
     def _row(self, run: Any, core_run: Optional[dict[str, Any]]) -> dict[str, Any]:
@@ -561,44 +623,12 @@ class RunControl:
     def arrivals_after(
         self, after: Optional[str] = None, since: Optional[float] = None, unseen_only: bool = False
     ) -> dict[str, Any]:
-        """The arrivals after the one named by id (every one, when that id is no longer
-        kept: ``after_found`` false) or received after a time; oldest first."""
-        found = self._arrivals.list(since=since, unseen_only=unseen_only)
-        after_found = True
-        if after is not None:
-            everything = self._arrivals.list(since=since)
-            ids = [a[K_ARRIVAL_ID] for a in everything]
-            after_found = after in ids
-            start = ids.index(after) + 1 if after_found else 0
-            kept = {a[K_ARRIVAL_ID] for a in found}
-            found = [a for a in everything[start:] if a[K_ARRIVAL_ID] in kept]
-        return {
-            "ok": True,
-            "arrivals": [arrival_view(a) for a in found],
-            "unseen": self._arrivals.unseen_count(),
-            "after_found": after_found,
-        }
+        """The arrivals after an id or a time (:meth:`ArrivalsControl.arrivals_after`)."""
+        return self._arrivals_control.arrivals_after(after, since, unseen_only)
 
     def mark_seen(self, ids: list[str]) -> dict[str, Any]:
-        """Mark arrivals seen and publish each again with ``seen`` true, so open pages
-        update. Unknown ids are ignored; only a change is published."""
-        before = {i: self._arrivals.get(i) for i in ids}
-        changed = self._arrivals.mark_seen(ids)
-        for arrival_id, rec in before.items():
-            if rec is not None and not rec["seen"]:
-                self._lane.publish_event(ARRIVAL_EVENT, self._seen_event(arrival_id, rec))
-        return {"ok": True, "changed": changed, "unseen": self._arrivals.unseen_count()}
-
-    def _seen_event(self, arrival_id: str, rec: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "id": arrival_id,
-            K_LEVEL: rec[K_LEVEL],
-            K_SOURCE: rec[K_SOURCE],
-            K_CONVERSATION_ID: rec.get(K_CONVERSATION_ID),
-            "seen": True,
-            "at": rec.get(K_RECEIVED_AT, self._clock()),
-            K_RUN_ID: rec.get(K_RUN_ID),
-        }
+        """Mark arrivals seen (:meth:`ArrivalsControl.mark_seen`), published by the lane."""
+        return self._arrivals_control.mark_seen(ids)
 
     # -- by words (the turn's tools) ---------------------------------------------------------
     def dropped_approval_text(self) -> None:
@@ -641,6 +671,14 @@ class RunControl:
 def _present(parts: dict[str, Any]) -> dict[str, Any]:
     """The answer's given parts only (the client refuses a body with none)."""
     return {k: v for k, v in parts.items() if v is not None}
+
+
+def arrivals_controls(control: Optional[ArrivalsControl]) -> dict[str, Any]:
+    """The arrivals read and "mark seen" ``Controls`` fields, for a store with the runs lane
+    off; none without a store."""
+    if control is None:
+        return {}
+    return {"arrivals_after": control.arrivals_after, "arrivals_seen": control.mark_seen}
 
 
 def runs_controls(control: Optional[RunControl]) -> dict[str, Any]:

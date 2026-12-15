@@ -130,7 +130,8 @@ words only the decision is sent (free text the model attached is dropped and cou
 its questions must reach 0.8, and it fails closed; accuracy is what the live record in
 `docs/live-test-results/` says), and the arrivals
 store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
-guard); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
+guard; the arrivals read and `POST /api/arrivals/seen` answer whenever the store exists, with the
+lane off too); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
 Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, t17): a normal or
 urgent arrival with no turn running starts one completion with no operator words, the arrival
 inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked

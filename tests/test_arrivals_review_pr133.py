@@ -114,3 +114,54 @@ class TestTheDaemonNeverStartsATurnInAnAgentsSession:
         w = self._agent_world(harness, tmp_path)
         arrival = {at.CONVERSATION_ID: AGENT_CONV, "source": "workflow", "kind": "event"}
         assert w.app._arrival_session(arrival) == (None, "")
+
+
+# ── S1: the arrivals read and "mark seen" work with the runs lane off ──────────────
+
+
+def _stored(store: st.ArrivalStore, event_id: str = "e1") -> str:
+    added = store.add(
+        event_id,
+        st.URGENT,
+        "workflow",
+        "the nightly build failed",
+        1_800_000_000.0,
+        conversation_id="conv-1",
+        kind="event",
+    )
+    assert added.ok
+    return str(added.arrival["arrival_id"])
+
+
+def _no_lane(harness: Any, tmp_path: Path) -> tuple[Any, st.ArrivalStore]:
+    from tests.test_daemon_runs import Script, _built
+
+    store = st.ArrivalStore(tmp_path / "book" / st.ARRIVALS_NAME)
+    return _built(harness, Script(), arrivals=store), store
+
+
+class TestTheArrivalsWithTheRunsLaneOff:
+    def test_the_read_is_bound(self, harness: Any, tmp_path: Path) -> None:
+        h, store = _no_lane(harness, tmp_path)
+        arrival_id = _stored(store)
+        read = h.app.controls().arrivals_after(None, None, False)
+        assert [a["id"] for a in read["arrivals"]] == [arrival_id]
+
+    def test_marking_seen_is_bound(self, harness: Any, tmp_path: Path) -> None:
+        h, store = _no_lane(harness, tmp_path)
+        arrival_id = _stored(store)
+        assert h.app.controls().arrivals_seen([arrival_id])["changed"] == 1
+        assert store.unseen_count() == 0
+
+    def test_marking_seen_publishes_the_change(self, harness: Any, tmp_path: Path) -> None:
+        h, store = _no_lane(harness, tmp_path)
+        arrival_id = _stored(store)
+        h.clear()
+        h.app.controls().arrivals_seen([arrival_id])
+        (event,) = h.events("arrival")
+        assert event.data["id"] == arrival_id
+        assert event.data["seen"] is True
+
+    def test_the_run_routes_stay_unbound(self, harness: Any, tmp_path: Path) -> None:
+        h, _store = _no_lane(harness, tmp_path)
+        assert h.app.controls().runs_list is None
