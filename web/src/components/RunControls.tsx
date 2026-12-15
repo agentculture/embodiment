@@ -41,6 +41,26 @@ function newKey(verb: string): string {
   return `${verb}-${id}`;
 }
 
+/**
+ * The key of the send in hand: kept only for an identical retry (the same payload after a
+ * failed or unconfirmed send), new whenever the payload differs from the one the key was minted
+ * for, because the control plane answers one key with two bodies as a conflict for good.
+ */
+function useSendKey(verb: string): { keyFor: (payload: string) => string; clear: () => void } {
+  const held = useRef<{ payload: string; key: string } | null>(null);
+  const keyFor = useCallback(
+    (payload: string) => {
+      if (held.current?.payload !== payload) held.current = { payload, key: newKey(verb) };
+      return held.current.key;
+    },
+    [verb],
+  );
+  const clear = useCallback(() => {
+    held.current = null;
+  }, []);
+  return { keyFor, clear };
+}
+
 interface Action {
   busy: boolean;
   /** The one short line under the control: a refusal, or the word for what was sent. */
@@ -86,17 +106,17 @@ function Line({ line }: { line: Action["line"] }) {
 
 function QuestionBlock({ run, question, secret = "", clientOptions, onChanged, onNote }: RunControlProps & { question: RunQuestion }) {
   const { busy, line, go } = useAction();
-  const key = useRef<string | null>(null);
+  const sendKey = useSendKey("answer");
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const field = useId();
   const approval = question.kind === "approval";
 
   async function send(said: RunAnswer, what: string) {
-    key.current ??= newKey("answer");
-    const ok = await go(() => answerRun(run.runId, question.id, said, key.current as string, secret, clientOptions), "Sent");
+    const key = sendKey.keyFor(JSON.stringify([question.id, said]));
+    const ok = await go(() => answerRun(run.runId, question.id, said, key, secret, clientOptions), "Sent");
     if (!ok) return;
-    key.current = null;
+    sendKey.clear();
     setText("");
     setPicked([]);
     onNote?.("Answered", what);
@@ -183,16 +203,16 @@ export function RunQuestions(props: RunControlProps) {
 /** The steer field: an instruction that lands in the running turn (it is not preemption). */
 export function SteerForm({ run, secret = "", clientOptions, onChanged, onNote }: RunControlProps) {
   const { busy, line, go } = useAction();
-  const key = useRef<string | null>(null);
+  const sendKey = useSendKey("steer");
   const [text, setText] = useState("");
   const field = useId();
   async function submit() {
     const message = text.trim();
     if (!message) return;
-    key.current ??= newKey("steer");
-    const ok = await go(() => steerRun(run.runId, message, key.current as string, secret, clientOptions), "Sent");
+    const key = sendKey.keyFor(message);
+    const ok = await go(() => steerRun(run.runId, message, key, secret, clientOptions), "Sent");
     if (!ok) return;
-    key.current = null;
+    sendKey.clear();
     setText("");
     onNote?.("Steered", message);
     onChanged?.();
