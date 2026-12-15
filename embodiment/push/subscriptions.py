@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from embodiment.push._files import read_versioned, write_versioned
+from embodiment.push._files import FileUnavailable, read_versioned, write_versioned
 
 SUBSCRIPTIONS_NAME = "push-subscriptions.json"
 FORMAT_VERSION = 1
@@ -135,6 +135,11 @@ def parse_subscription(raw: Any, now: float) -> tuple[Optional[Subscription], Op
     return Subscription(raw["endpoint"], keys["p256dh"], keys["auth"], now), None
 
 
+class _NotRead(dict):  # type: ignore[type-arg]
+    """The subscriptions of a read that failed for a passing reason: empty, never cached and
+    never saved."""
+
+
 class SubscriptionStore:
     """The subscriptions, kept across restarts. Never raises."""
 
@@ -145,11 +150,19 @@ class SubscriptionStore:
         self._subs: Optional[dict[str, Subscription]] = None
         self.save_failures = 0
         self.unreadable = 0
+        #: Reads that failed for a passing reason: nothing moved (review S3 of PR 133).
+        self.read_failures = 0
 
     def _load(self) -> dict[str, Subscription]:
+        """The subscriptions, read once. A read that failed for a passing reason is an empty
+        :class:`_NotRead` for this call: never cached and never saved over the file."""
         if self._subs is not None:
             return self._subs
-        stored, moved = read_versioned(self._path, FORMAT_VERSION, _FIELD)
+        try:
+            stored, moved = read_versioned(self._path, FORMAT_VERSION, _FIELD)
+        except FileUnavailable:
+            self.read_failures += 1
+            return _NotRead()
         self.unreadable += 1 if moved else 0
         subs: dict[str, Subscription] = {}
         for rec in stored if isinstance(stored, list) else []:
@@ -163,6 +176,8 @@ class SubscriptionStore:
         return subs
 
     def _save(self, subs: dict[str, Subscription]) -> bool:
+        if isinstance(subs, _NotRead):
+            return False  # the file was not read: writing would replace what it holds
         records = [{**s.info(), "added_at": s.added_at} for s in subs.values()]
         if write_versioned(self._path, FORMAT_VERSION, _FIELD, records):
             return True
@@ -181,7 +196,7 @@ class SubscriptionStore:
             before = dict(subs)
             subs[sub.endpoint] = sub
             if not self._save(subs):
-                self._subs = before
+                self._keep(subs, before)
                 return AddResult(False, REFUSE_SAVE)
         return AddResult(True, subscription=sub)
 
@@ -194,9 +209,15 @@ class SubscriptionStore:
             before = dict(subs)
             del subs[endpoint]
             if not self._save(subs):
-                self._subs = before
+                self._keep(subs, before)
                 return False
         return True
+
+    def _keep(self, subs: dict[str, Subscription], before: dict[str, Subscription]) -> None:
+        """After a save that failed: the state before it, unless the file was never read
+        (then nothing is cached, so the next call reads the file again)."""
+        if not isinstance(subs, _NotRead):
+            self._subs = before
 
     def all(self) -> list[Subscription]:
         with self._lock:

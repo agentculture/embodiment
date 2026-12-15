@@ -242,6 +242,9 @@ class ArrivalPush:
             "removed": service.removed_total,
             "skipped": service.skipped_total,
             "regenerations": service.regenerations,
+            # reads of the key or subscriptions file that failed for a passing reason:
+            # nothing was moved or made (review S3 of PR 133)
+            "read_failures": service.keys.read_failures + service.subscriptions.read_failures,
         }
 
 

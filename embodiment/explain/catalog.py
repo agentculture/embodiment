@@ -176,7 +176,8 @@ Both are in 0.26.0 (D5), and both are narrow.
   be saved: send it again), and 503
   `inlet-store-unavailable` when no store is bound. `status()["inlet"]` counts `accepted`,
   `duplicate`, `refused`, `stale`, `capped`, `run_known` and `agent_named_to_default` (in
-  memory: zero at each start) and states the cap. `text` is kept whole up to 4000 characters (one number, shared by the route and
+  memory: zero at each start) and states the cap. `text` is kept whole up to 4000 characters (one
+  number, shared by the route and
   the store). `level` is `quiet`, `normal` or `urgent`; anything else, or none, is `normal`.
   `time` is epoch seconds (a number, or a number in a string) or an ISO 8601 string (no zone is
   UTC); a missing, unparseable or future time is taken as now. `conversation` continues a
@@ -491,7 +492,8 @@ count it) or a result word. Where each is counted: `status()["runs"]`, `["inlet"
 - **Run book refusals.** `run-refused-save-failed`, `run-refused-unknown`,
   `run-refused-bad-state`, `run-refused-bad-value`, `run-refused-duplicate-key`.
 - **Gate.** `runs-gate-not-asked` and `runs-gate-not-matching` (the decision model's two
-  questions), `runs-gate-too-long` (the action or an answer's part would be shown cut), and `runs-gate-decider-*` where the decider is unavailable, slow or answers in
+  questions), `runs-gate-too-long` (the action or an answer's part would be shown cut), and
+  `runs-gate-decider-*` where the decider is unavailable, slow or answers in
   another shape. The decider's own codes: `decider-not-served`, `decider-domain-unknown`,
   `decider-not-configured`, `decider-unavailable`, `decider-timeout`, `decider-bad-answer`,
   `decider-refused`.
@@ -956,9 +958,11 @@ after a timeout, a failure or an answer of another shape, `not-served` when the 
 has no decider or not this domain, `not-configured` with no gateway URL), `domain`, the
 counts `allowed`,
 `refused_asked`, `refused_matches`, `refused_too_long` (an action or an answer's part
-longer than the decider is shown: refused unjudged), `undecided`, `approval_text_dropped` (an approval
+longer than the decider is shown: refused unjudged), `undecided`, `approval_text_dropped` (an
+approval
 answered by words that came with free text from the model: only the decision was sent),
-`last_latency_s`, `last_code` and the two thresholds. It never holds a token, the operator's words or a task.
+`last_latency_s`, `last_code` and the two thresholds. It never holds a token, the operator's words
+or a task.
 
 `proactive` is the turns the daemon starts for an arrival (D5): `enabled` (the switch, off
 by default, `EMBODIMENT_PROACTIVE_TURNS=on` turns it on; named in `switch`, with `switch_valid`
@@ -973,11 +977,15 @@ counted once), `given_up` (arrivals no longer tried after two empty endings),
 
 `inlet` counts what became of each relayed event: `accepted`, `duplicate`, `refused`, `stale`,
 `capped`, `run_known` and `agent_named_to_default` (an event that named a conversation another
-agent holds over the mesh, sent to the default instead), with the cap and its use, and under `default` the default
+agent holds over the mesh, sent to the default instead), with the cap and its use, and under
+`default` the default
 conversation's `conversation_id` (or null), whether it `exists`, `sent_to_default`,
 `defaults_created`, `moves`, `unreadable` and `save_failures`. `arrivals` is the store:
 `enabled`, `kept`,
-`unseen`, the drops and prunings since its file began, `save_failures` and `unreadable`.
+`unseen`, the drops and prunings since its file began, `save_failures`, `unreadable` (a file
+read and found damaged or of another version, moved to a free `<name>.unreadable[.n]`, never
+over an earlier one), `read_failures` (a read that failed for a passing reason: nothing moved,
+nothing written over the file, read again next time) and `available` (false for such a read).
 `arrival_audio` is an arrival in the audio: `enabled` (false by default: the cap is `off`, nothing
 is heard, and `state` names `EMBODIMENT_SPEECH_LEVEL` as the setting that turns it on with `normal`
 or `urgent`), the level cap in effect and whether its setting was valid (a value it does not know
@@ -986,8 +994,10 @@ every arrival they were for had been seen by then), `waiting` and `faults`. `pus
 `enabled` (false by default; off, `reason` says why: `switch-off`, `switch-invalid`,
 `no-public-hostname`, `no-arrivals-store` or `not-opened`, `missing` names each setting still
 unset, `switch` names `EMBODIMENT_WEB_PUSH` with `switch_valid`, and `turn_on_with` says what
-turns it on), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped` and the
-queue's drops. `context_strip` is the strip's points route: `enabled` (an embedder is bound),
+turns it on), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped`, the
+queue's drops and `read_failures` (the key or subscriptions file could not be read for a passing
+reason: nothing moved, no key made). `context_strip` is the strip's points route: `enabled` (an
+embedder is bound),
 the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.
 `run_claims` is the run-claim check, beside `runs` (whose `gate` holds the run-control gate's
 counters): `enabled` (off by default; `switch` names `EMBODIMENT_RUN_CLAIM_CHECK`, with

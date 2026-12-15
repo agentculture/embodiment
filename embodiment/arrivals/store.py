@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from embodiment.set_aside import set_aside
+
 ARRIVALS_NAME = "arrivals.json"
 #: Format version of the file. A file of another version is left unread (moved aside),
 #: so a roll back to a previous release never misreads it (spec: the rollout steps).
@@ -126,6 +128,11 @@ def _sync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+class _NotRead(dict):  # type: ignore[type-arg]
+    """The arrivals of a read that failed for a passing reason: empty, never cached and
+    never saved (:meth:`ArrivalStore._save` refuses it)."""
+
+
 def _never_known(_run_id: str) -> bool:
     return False
 
@@ -219,6 +226,8 @@ class ArrivalStore:
         self._counters: dict[str, int] = dict.fromkeys(_COUNTERS, 0)
         self.save_failures = 0
         self.unreadable = 0
+        #: Reads that failed for a passing reason: nothing was moved (review S3 of PR 133).
+        self.read_failures = 0
 
     # -- persistence -------------------------------------------------------------------
     @staticmethod
@@ -235,22 +244,29 @@ class ArrivalStore:
         )
 
     def _set_aside(self) -> None:
+        """A file read and found damaged or of another version: moved to a free
+        ``<name>.unreadable[.n]``, never over an earlier one (review S3 of PR 133)."""
         self.unreadable += 1
-        try:
-            os.replace(self._path, self._path.with_name(f"{self._path.name}.unreadable"))
-        except OSError:
+        if set_aside(self._path) is None:
             self.save_failures += 1
 
     def _load(self) -> dict[str, dict[str, Any]]:
+        """The arrivals, read once. A read that failed for a reason other than "not found"
+        (too many open files, a passing I/O error) is unavailable for this call only: it
+        returns an empty :class:`_NotRead`, which no save writes over the file, moves
+        nothing and is counted in ``read_failures`` (review S3 of PR 133)."""
         if self._arrivals is not None:
             return self._arrivals
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except (FileNotFoundError, NotADirectoryError):
             data = None
-        except (OSError, ValueError):
+        except ValueError:
             self._set_aside()
             data = None
+        except OSError:
+            self.read_failures += 1
+            return _NotRead()
         if data is not None and (
             not isinstance(data, dict)
             or data.get("version") not in (FORMAT_VERSION, _MIGRATED_VERSION)
@@ -275,6 +291,8 @@ class ArrivalStore:
         return self._arrivals
 
     def _save(self, arrivals: dict[str, dict[str, Any]]) -> bool:
+        if isinstance(arrivals, _NotRead):
+            return False  # the file was not read: writing would replace what it holds
         body = {
             "version": FORMAT_VERSION,
             "counters": dict(self._counters),
@@ -530,9 +548,11 @@ class ArrivalStore:
         with self._lock:
             arrivals = self._load()
             return {
+                "available": not isinstance(arrivals, _NotRead),
                 "kept": len(arrivals),
                 "unseen": sum(1 for a in arrivals.values() if not a["seen"]),
                 **self._counters,
                 "save_failures": self.save_failures,
                 "unreadable": self.unreadable,
+                "read_failures": self.read_failures,
             }

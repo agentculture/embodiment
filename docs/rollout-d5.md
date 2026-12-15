@@ -65,8 +65,12 @@ All are in the daemon's state directory (`embodiment status` prints it as `state
 | `inlet-credential` | none (one line) | The inlet's credential. | the guard, at the first start |
 | `arrivals-default.json` | 1 | The default conversation for events: `{"version": 1, "default": {"conversation_id", "how", "at"}}`. | the inlet, and the operator's route |
 
-A file of a format its reader does not know is never read and never overwritten: it is moved
-aside as `<name>.unreadable` and a fresh file is made when something next needs one.
+A file of a format its reader does not know, or one it read and found damaged, is never
+overwritten: it is moved aside as `<name>.unreadable` (`.1`, `.2` and so on when that name is
+taken, so an earlier set-aside file is kept) and a fresh file is made when something next needs
+one. A read that fails for another reason (too many open files, a passing disk error) moves
+nothing: the arrivals store and the push files count it as `read_failures`, write nothing over
+the file, and read it again next time.
 
 **The default conversation for events** (owner decision, 2026-12-15). An event that names no
 conversation, one Gwen does not have, or one another agent holds over the mesh (counted as
@@ -166,13 +170,13 @@ never moves is not evidence that a lane works; a counter that moves is.
   whether it `exists` and is `live`, `sent_to_default`, `defaults_created`, `moves`, and the file's
   `unreadable` and `save_failures`.
 - `arrivals`: the store's `kept`, `unseen`, the drops since the file began (kept in the file),
-  `save_failures` and `unreadable`.
+  `save_failures`, `unreadable`, `read_failures` and `available`.
 - `proactive`: `started`, `replied`, `silent`, `empty`, `superseded`, `failed`, `skipped_off`,
   `capped`, `given_up`, `waiting`.
 - `arrival_audio`: `tones`, `words` (by outcome), `waiting`, `faults`.
 - `push`: `enabled`, `switch_valid`, and while off `reason` and `missing`; while on
   `subscriptions`, `sent`, `failed`, `removed`, `skipped`, `queued`, `dropped_full`,
-  `worker_failures`.
+  `worker_failures`, `read_failures`.
 - `runs`: the run book's count per state under `runs` (`planned`, `active`, `succeeded`,
   `failed`, `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code
   and the `gate`'s counts.

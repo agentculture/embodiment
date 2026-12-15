@@ -15,7 +15,7 @@ import base64
 from pathlib import Path
 from typing import Optional
 
-from embodiment.push._files import read_versioned, set_aside, write_versioned
+from embodiment.push._files import FileUnavailable, read_versioned, set_aside, write_versioned
 
 VAPID_NAME = "push-vapid.json"
 FORMAT_VERSION = 1
@@ -41,6 +41,8 @@ class VapidKeys:
         self.made = False
         self.unreadable = 0
         self.save_failures = 0
+        #: Reads that failed for a passing reason: no key, nothing moved, none made.
+        self.read_failures = 0
         self._open()
 
     def __repr__(self) -> str:
@@ -79,7 +81,13 @@ class VapidKeys:
         return self.made
 
     def _open(self) -> None:
-        stored, moved = read_versioned(self._path, FORMAT_VERSION, _KEY_FIELD)
+        try:
+            stored, moved = read_versioned(self._path, FORMAT_VERSION, _KEY_FIELD)
+        except FileUnavailable:
+            # Not read, so not known to be bad: a new key would replace the one every
+            # subscription was made against (review S3 of PR 133). No key this time.
+            self.read_failures += 1
+            return
         if isinstance(stored, str) and self._adopt(stored.encode("ascii", "ignore")):
             self.ok = True
             return
