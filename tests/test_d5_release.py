@@ -274,7 +274,9 @@ class TestTheRealtimePathIsLeftAlone:
     tone (``ArrivalVoice`` through ``DaemonApp._arrival_play``, on the arrival voice worker's
     thread) calls ``endpoint.play`` -- ``HostEndpoint.play`` on the rig -- which until D5 only
     the voice's sentences called. ``HostEndpoint.stop_playback``, which barge-in calls, is
-    pinned below and is unchanged; the new caller is not.
+    pinned below and is unchanged; the new caller is not. Because of that caller,
+    ``HostEndpoint.play`` now opens its player under a lock of its own (two threads could each
+    open one; ``tests/test_audio_host_play_race.py``), which ``stop_playback`` never takes.
     """
 
     @pytest.mark.parametrize(
