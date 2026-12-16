@@ -1,7 +1,7 @@
 # Rolling D5 out, and rolling it back
 
 This is the written procedure for moving the live Gwen unit from the previous release
-(0.26.0) to the D5 release (0.27.0), and back. It is for the operator. The document runs
+(0.26.0) to the D5 release (0.27.0; 0.28.0 adds the strip), and back. It is for the operator. The document runs
 nothing: every step is taken by hand, on the live machine, by the person who owns it, and
 nothing here is a script to paste. **With no D5 setting an upgrade to 0.27.0 changes nothing Gwen does** (owner decision, 2026-12-15): every lane below is off until the operator turns it on. It names no machine and holds no secret: the example
 node name used where one is needed is `thor`.
@@ -19,7 +19,7 @@ call gated by the gateway's decision model), the event inlet and the arrivals st
 runs and relays report back), turns the daemon starts for an arrival, an arrival in the
 audio, web push to a phone, the still strip on top of the chat with the context's points it
 draws (`GET /api/context/points`), and the page's arrivals, Runs view and Push switch. The
-strip is off until `EMBODIMENT_CONTEXT_STRIP=on` (the release after 0.27.0, task t23).
+strip is off until `EMBODIMENT_CONTEXT_STRIP=on` (0.28.0, task t23).
 
 ## The settings, and what each one does by default
 
@@ -114,7 +114,7 @@ Take one step per start, and check the key in `embodiment status --json` (the da
 snapshot, `GET /api/status`, holds the same keys) before the next. Stop at the first check
 that does not read as stated and roll back.
 
-1. **Install 0.27.0 with no D5 setting.** The release is built with the web app (the wheel
+1. **Install 0.28.0 with no D5 setting.** The release is built with the web app (the wheel
    carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
    `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]["enabled"]` is false
    and the state directory holds no `inlet-credential` file; `status["inlet"]` and

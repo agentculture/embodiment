@@ -597,7 +597,7 @@ class TestTheRolloutDocument:
         assert status["context_strip"]["enabled"] is False
 
     def test_step_one_names_every_switch_the_released_daemon_reads_off(self, text: str) -> None:
-        step = " ".join(text.split("1. **Install 0.27.0", 1)[1].split("\n2. ", 1)[0].split())
+        step = " ".join(text.split("1. **Install 0.28.0", 1)[1].split("\n2. ", 1)[0].split())
         for block in ("proactive", "arrival_audio", "push", "run_claims", "inlet", "context_strip"):
             assert f'`status["{block}"]["enabled"]`' in step, block
 
@@ -680,7 +680,7 @@ def test_the_changelog_entry_says_the_off_words() -> None:
 
 def test_the_unreleased_entry_says_the_strip_switch_and_its_off_words() -> None:
     text = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    entry = text.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+    entry = text.split("## [0.28.0]", 1)[1].split("\n## [", 1)[0]
     flat = " ".join(entry.split())
     assert f"`{cs.ENV_CONTEXT_STRIP}`" in flat
     assert _WRONG_OFF.search(flat) is None
