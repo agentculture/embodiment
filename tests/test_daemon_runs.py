@@ -437,21 +437,6 @@ class TestLifecycle:
         finally:
             application.close(deadline=2.0)
 
-    def test_main_creates_the_inlet_credential_and_scrubs_it(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
-        application = app_module.main()
-        try:
-            credential = (tmp_path / "state" / "inlet-credential").read_text().strip()
-            assert credential
-            assert (tmp_path / "state" / "inlet-credential").stat().st_mode & 0o777 == 0o600
-            assert (
-                application._scrub_reply(f"a {credential} b") == f"a {app_module.REPLY_REDACTED} b"
-            )
-        finally:
-            application.close(deadline=2.0)
-
 
 # ── the run controls and the tools in the daemon (D5 t16) ───────────────────────────────
 

@@ -1638,6 +1638,12 @@ class AppConfig:
     proactive_turns: bool = False
     #: Whether the setting above was unset or a word it knows (status shows it).
     proactive_turns_valid: bool = True
+    #: The event inlet (owner decision, 2026-12-16): off unless ``EMBODIMENT_EVENT_INLET=on``.
+    #: With it off a start reads and writes no credential file and the guard refuses every
+    #: caller of the inlet.
+    event_inlet: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    event_inlet_valid: bool = True
     #: Which arrival levels are heard (D5 t19, c44): ``off`` (none, the default),
     #: ``normal`` (normal and urgent) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it.
     #: Quiet is never heard.
@@ -3386,6 +3392,8 @@ class DaemonApp:
             ),
             # The one default conversation for events (owner decision, 2026-12-15).
             default=DefaultConversation(Path(self._state.dir) / DEFAULT_CONVERSATION_NAME),
+            enabled=self._config.event_inlet,
+            switch_valid=self._config.event_inlet_valid,
         )
         store = (
             lanes.arrivals if lanes.arrivals is not None else getattr(lanes.runs, "arrivals", None)
@@ -11393,6 +11401,18 @@ def _operator_turn(turn: Any) -> bool:
     )
 
 
+def inlet_credential_for(state_dir: Any, *, enabled: bool) -> Optional[guard_module.InstallSecret]:
+    """The event inlet's credential for this start, or ``None`` with the inlet off.
+
+    Off (the default): nothing is read and nothing is written, so an upgrade adds no file to
+    the state directory, and a credential file left from an earlier start is not used. On:
+    the file is read, or minted when there is none.
+    """
+    if not enabled:
+        return None
+    return guard_module.load_or_create_inlet_credential(state_dir)
+
+
 def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) -> AppConfig:
     """The :class:`AppConfig` the environment asks for."""
     return AppConfig(
@@ -11416,6 +11436,10 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         ),
         proactive_turns_valid=arrival_turns_module.proactive_switch_valid(
             os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
+        ),
+        event_inlet=inlet_module.inlet_switch(os.environ.get(inlet_module.ENV_EVENT_INLET)),
+        event_inlet_valid=inlet_module.inlet_switch_valid(
+            os.environ.get(inlet_module.ENV_EVENT_INLET)
         ),
         speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",
         web_push=push_relay_module.push_switch(os.environ.get(push_relay_module.ENV_WEB_PUSH)),
@@ -11470,14 +11494,18 @@ def main() -> DaemonApp:
     # every redaction list beside the gateway key and the install secret.
     library_config = LibraryConfig.from_env(os.environ)
     library_key = library_config.key if library_config is not None else ""
-    # The event inlet's credential (D5 t14, c75): its own 0600 file, read or minted here,
-    # in every scrub and redaction set beside the install secret. Nothing binds the
-    # inlet's control is bound by the app (t18) and the guard is given this credential.
-    inlet = guard_module.load_or_create_inlet_credential(state.dir)
-    if inlet.code:
+    # The event inlet's credential (D5 t14, c75): its own 0600 file, read or minted here
+    # only when the inlet is turned on (owner decision, 2026-12-16), and then in every scrub
+    # and redaction set beside the install secret. With the inlet off the guard is given no
+    # credential and refuses every caller of the inlet.
+    inlet = inlet_credential_for(
+        state.dir, enabled=inlet_module.inlet_switch(os.environ.get(inlet_module.ENV_EVENT_INLET))
+    )
+    if inlet is not None and inlet.code:
         state.ledger.append(inlet.code, _safe_reason_text(inlet.detail))
+    inlet_secret = inlet.secret if inlet is not None else ""
     secrets = tuple(
-        s for s in (realtime.api_key, secret.secret, library_key, agent_secret, inlet.secret) if s
+        s for s in (realtime.api_key, secret.secret, library_key, agent_secret, inlet_secret) if s
     )
     bus = Bus(redact=secrets)
 
@@ -11629,7 +11657,7 @@ def main() -> DaemonApp:
                     | frozenset(guard_host_of(host) for host in config.allowed_hosts),
                     allowed_origins=_allowed_origins(config),
                     public_hostname=config.public_hostname,
-                    inlet_credential=inlet.secret,
+                    inlet_credential=inlet_secret,
                 ),
                 assertion_verifier=verifier,
                 on_degrade=sink("http"),

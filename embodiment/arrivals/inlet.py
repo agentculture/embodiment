@@ -130,6 +130,28 @@ _C_ACCEPTED, _C_DUPLICATE, _C_REFUSED = "accepted", "duplicate", "refused"
 _C_STALE, _C_CAPPED, _C_RUN_KNOWN = "stale", "capped", "run_known"
 
 
+#: The inlet's switch (owner decision, 2026-12-16; review S2 of PR 133): off by default, like
+#: every D5 lane. With it off the daemon reads and writes no credential file at a start, so
+#: the guard refuses every caller of the inlet; with it on the credential is read, or minted
+#: at that start. The words are the daemon's other switches' words.
+ENV_EVENT_INLET = "EMBODIMENT_EVENT_INLET"
+ON_WORDS = frozenset({"1", "true", "yes", "on"})
+OFF_WORDS = frozenset({"0", "off", "false", "no"})
+
+
+def inlet_switch(value: Optional[str]) -> bool:
+    """:data:`ENV_EVENT_INLET` read as the switch: off unless it says on. An unknown value is
+    off, never on."""
+    return str(value or "").strip().lower() in ON_WORDS
+
+
+def inlet_switch_valid(value: Optional[str]) -> bool:
+    """Whether the setting is unset or a word it knows (on or off). An invalid one reads as
+    off and ``status()["inlet"]["switch_valid"]`` says so."""
+    word = str(value or "").strip().lower()
+    return not word or word in ON_WORDS or word in OFF_WORDS
+
+
 @dataclass(frozen=True)
 class InletHost:
     """What the daemon lends the inlet.
@@ -318,8 +340,13 @@ class EventInlet:
         source_cap: int = MAX_EVENTS_PER_SOURCE_PER_WINDOW,
         window_s: float = CAP_WINDOW_S,
         default: Optional[DefaultConversation] = None,
+        enabled: bool = False,
+        switch_valid: bool = True,
     ) -> None:
         self._store = store
+        #: What the daemon read from :data:`ENV_EVENT_INLET`, for ``status()``. The gate is
+        #: the guard: with the switch off it was given no credential and refuses every caller.
+        self._switch = (enabled, switch_valid)
         #: The default conversation; in memory only when none is lent (tests, no state dir).
         self._default = default if default is not None else DefaultConversation(None)
         self._default_counts = dict.fromkeys((_D_SENT, _D_CREATED, _D_MOVES, _D_ADOPTED), 0)
@@ -568,6 +595,10 @@ class EventInlet:
         with self._lock:
             tick = self._monotonic()
             block = {
+                "enabled": self._switch[0],
+                "switch": ENV_EVENT_INLET,
+                "switch_valid": self._switch[1],
+                "turn_on_with": f"{ENV_EVENT_INLET}=on",
                 **self._counts,
                 "cap": {"total": total, "per_source": per_source, "window_s": window_s},
                 "in_window": self._window.used(tick),

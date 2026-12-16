@@ -17,6 +17,7 @@ from typing import Any, Iterator
 import pytest
 
 from embodiment.arrivals import default as arrivals_default
+from embodiment.arrivals import inlet as inlet_module
 from embodiment.arrivals import store as arrivals_store
 from embodiment.daemon import context_strip as cs
 from embodiment.explain.catalog import ENTRIES
@@ -424,6 +425,7 @@ class TestTheRolloutDocument:
             push_relay.ENV_WEB_PUSH,
             push_relay.ENV_PUBLIC_HOSTNAME,
             run_claims.ENV_RUN_CLAIM_CHECK,
+            inlet_module.ENV_EVENT_INLET,
         ):
             assert f"`{name}`" in text, name
 
@@ -436,6 +438,8 @@ class TestTheRolloutDocument:
         code = AppConfig()
         assert _default(text, ENV_PROACTIVE).startswith(_bold_switch(code.proactive_turns))
         assert _default(text, push_relay.ENV_WEB_PUSH).startswith(_bold_switch(code.web_push))
+        inlet = _default(text, inlet_module.ENV_EVENT_INLET)
+        assert inlet.startswith(_bold_switch(code.event_inlet))
         claim_check = _default(text, run_claims.ENV_RUN_CLAIM_CHECK)
         assert claim_check.startswith(_bold_switch(code.run_claim_check))
         assert run_claims.claim_check_switch(None) is code.run_claim_check
@@ -463,8 +467,9 @@ class TestTheRolloutDocument:
     def test_the_words_that_turn_a_switch_on_are_the_codes(self, text: str) -> None:
         from embodiment.daemon import arrival_turns, push_relay
 
-        for name in (ENV_PROACTIVE, push_relay.ENV_WEB_PUSH, run_claims.ENV_RUN_CLAIM_CHECK):
+        for name in (*_SWITCHES, push_relay.ENV_WEB_PUSH):
             words = _on_words(_effect(text, name))
+            assert words == set(inlet_module.ON_WORDS), name
             assert words == set(arrival_turns._ON_WORDS), name
             assert words == set(push_relay._ON_WORDS), name
             assert words == set(run_claims.ON_WORDS), name
@@ -474,8 +479,9 @@ class TestTheRolloutDocument:
         in neither list reads ``switch_valid`` false."""
         from embodiment.daemon import arrival_turns, push_relay
 
-        for name in (ENV_PROACTIVE, push_relay.ENV_WEB_PUSH, run_claims.ENV_RUN_CLAIM_CHECK):
+        for name in (*_SWITCHES, push_relay.ENV_WEB_PUSH):
             words = _off_words(_effect(text, name))
+            assert words == set(inlet_module.OFF_WORDS), name
             assert words == set(arrival_turns._OFF_WORDS), name
             assert words == set(push_relay._OFF_WORDS), name
             assert words == set(run_claims.OFF_WORDS), name
@@ -487,6 +493,7 @@ class TestTheRolloutDocument:
             assert arrival_turns.proactive_switch_valid(word) is True, word
             assert push_relay.push_switch_valid(word) is True, word
             assert run_claims.claim_check_switch_valid(word) is True, word
+            assert inlet_module.inlet_switch_valid(word) is True, word
         assert run_claims.claim_check_switch_valid("maybe") is False
 
     def test_the_speech_levels_it_names_are_the_codes(self, text: str) -> None:
@@ -575,14 +582,17 @@ class TestTheRolloutDocument:
         assert status["arrival_audio"]["enabled"] is False
         assert status["push"]["enabled"] is False
         assert status["run_claims"]["enabled"] is False
+        assert status["inlet"]["enabled"] is False
 
     def test_step_one_names_every_switch_the_released_daemon_reads_off(self, text: str) -> None:
         step = " ".join(text.split("1. **Install 0.27.0", 1)[1].split("\n2. ", 1)[0].split())
-        for block in ("proactive", "arrival_audio", "push", "run_claims"):
+        for block in ("proactive", "arrival_audio", "push", "run_claims", "inlet"):
             assert f'`status["{block}"]["enabled"]`' in step, block
 
 
 ENV_PROACTIVE = "EMBODIMENT_PROACTIVE_TURNS"
+#: The switches whose words the rollout's table states (push is named where it is imported).
+_SWITCHES = (ENV_PROACTIVE, run_claims.ENV_RUN_CLAIM_CHECK, inlet_module.ENV_EVENT_INLET)
 _HOST = "gwen.example.test"
 _STATUS_CHAIN = re.compile(r'status(?:\(\))?((?:\["[a-z_]+"\])+)')
 

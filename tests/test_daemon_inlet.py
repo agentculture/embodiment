@@ -541,6 +541,7 @@ class TestBuiltFromTheEnvironment:
 
         monkeypatch.setattr(s, "DashboardServer", Keeps)
         monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setenv(il.ENV_EVENT_INLET, "on")
         application = app_module.main()
         try:
             state = tmp_path / "state"
@@ -556,5 +557,28 @@ class TestBuiltFromTheEnvironment:
             assert admitted.allowed
             assert refused.status == 401
             assert given["controls"].event_inlet is not None
+        finally:
+            application.close(deadline=2.0)
+
+    def test_with_the_inlet_off_the_guard_refuses_a_credential_left_on_disk(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Owner decision, 2026-12-16: off is the default, and off again after use closes it."""
+        given: dict[str, Any] = {}
+
+        class Keeps:
+            def __init__(self, **kwargs: Any) -> None:
+                given.update(kwargs)
+
+        left = g.load_or_create_inlet_credential(tmp_path / "state").secret
+        monkeypatch.setattr(s, "DashboardServer", Keeps)
+        monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.delenv(il.ENV_EVENT_INLET, raising=False)
+        application = app_module.main()
+        try:
+            headers = {"Host": "127.0.0.1:8787", "Authorization": f"Bearer {left}"}
+            refused = given["guard"].check("POST", g.INLET_ROUTE, headers)
+            assert refused.status == 401
+            assert refused.code == g.REFUSED_INLET_CREDENTIAL_CODE
         finally:
             application.close(deadline=2.0)

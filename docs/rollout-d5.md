@@ -33,7 +33,7 @@ default in the second column. **Every lane is off by default.**
 | `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS`, `EMBODIMENT_RUNS_REPOS` | unset: the runs lane is off | The three turn the lane on and are set together or not at all (a partial or malformed set leaves it off with `runs-config-incomplete` or `runs-config-invalid`). Off: no run tool is offered on any turn, nothing is sent to the core, `/api/runs` answers `runs-not-configured`; `GET /api/arrivals` and `POST /api/arrivals/seen` still answer, so arrivals from the inlet can be read and marked seen before this step. |
 | `EMBODIMENT_RUNS_SOCKET` | unset: the control client finds the core's socket as the `agents` command does | The core's control socket. |
 | `EMBODIMENT_RUNS_DECIDER_DOMAIN` | `general` | The domain of the gateway's `decider` role that gates every run tool call. The gate is on whenever the lane is; with no decider on the gateway, or not this domain, run control is off (`run-refused-no-decider`). There is no ungated mode. |
-| The inlet's credential | not a setting: minted at the first start | `POST /api/inlet/event` is served from this machine's loopback, but it refuses every caller that does not present the contents of the file `inlet-credential` (mode 0600) in the state directory, which the daemon mints at the first start. Nothing shows or sends that file: **no event can arrive until the operator hands it to a relay by hand** (a relay is configured in culture-rules, not here). That is the operator step; the inlet has no further switch. Status shows its counters at zero until then. |
+| `EMBODIMENT_EVENT_INLET` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns the event inlet on: at that start the daemon reads the file `inlet-credential` (mode 0600) in the state directory, or mints it when there is none, and `POST /api/inlet/event` (served from this machine's loopback) accepts a caller that presents its contents. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["inlet"]["switch_valid"]` false, and is off too. Off, no credential file is read or written (an upgrade adds no file to the state directory), the inlet refuses every caller with 401 `http-refused-inlet-credential`, a credential file left by an earlier start is kept and not used, `status()["inlet"]["enabled"]` is false and `turn_on_with` names the setting. On, nothing shows or sends the file: **no event can arrive until the operator also hands it to a relay by hand** (a relay is configured in culture-rules, not here). |
 | `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns it on: a normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["proactive"]["switch_valid"]` false, and is off too. Off, `status()["proactive"]["enabled"]` is false and `turn_on_with` names the setting; arrivals are still stored and still enter the operator's next turn. |
 | `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. To turn arrival audio fully off, unset it or set it to `off`: `urgent` is not off, it still plays the tone and words for an urgent arrival. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
 | `EMBODIMENT_WEB_PUSH` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns web push on, together with the public hostname below. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["push"]["switch_valid"]` false, and is off too. Off, `status()["push"]["enabled"]` is false, `reason` says why (`switch-off`, `switch-invalid`, `no-public-hostname`), `missing` names each setting still unset and `turn_on_with` says what turns it on; the three push routes answer `push-not-configured`, and no push key or subscription file is made. |
@@ -62,7 +62,7 @@ All are in the daemon's state directory (`embodiment status` prints it as `state
 | `arrivals.json` | 2 | The arrivals store. Version 2 keys a relayed event as `relay:<id>`, apart from a run's own arrival. A version 1 file is migrated when read. | the runs lane, the inlet |
 | `push-vapid.json` | 1 | The push signing key. | push |
 | `push-subscriptions.json` | 1 | The subscribed browsers' endpoints and keys. | push |
-| `inlet-credential` | none (one line) | The inlet's credential. | the guard, at the first start |
+| `inlet-credential` | none (one line) | The inlet's credential. | the guard, at the first start with `EMBODIMENT_EVENT_INLET=on` |
 | `arrivals-default.json` | 1 | The default conversation for events: `{"version": 1, "default": {"conversation_id", "how", "at"}}`. | the inlet, and the operator's route |
 
 A file of a format its reader does not know, or one it read and found damaged, is never
@@ -76,8 +76,12 @@ the file, and read it again next time.
 conversation, one Gwen does not have, or one another agent holds over the mesh (counted as
 `agent_named_to_default`), goes to one default conversation; an event that names a conversation
 she has goes there and changes nothing. With no default yet, or once the default
-was deleted, the next such event creates a conversation (one first row) and it becomes the
-default. Only the operator changes it, from the page or with `GET` and `POST
+was deleted, the next such event joins the live conversation, the one the operator is in, and
+it becomes the default (owner decision, 2026-12-16; no row is written, and it is counted as
+`live_adopted`). When the daemon has no live conversation (none since the last start), or
+another agent holds it over the mesh, that event creates a conversation instead (one first row,
+counted in `defaults_created`). An event never replaces a default that exists. Only the
+operator changes it, from the page or with `GET` and `POST
 /api/arrivals/default` behind the page's guard (`{"conversation_id": "<id>"}` moves it to a
 conversation Gwen has, never one another agent holds over the mesh, which is refused with 409
 `arrivals-default-agent`, `{"new": true}` opens a new one, `{"live": true}` moves it to the live conversation
@@ -85,8 +89,8 @@ the daemon names at that moment, one with no turn yet included; exactly one key,
 credential opens none of them; the answer's `live` is true when the default is the live
 conversation). A live conversation with no turn has no log, so such a default is lost when that
 conversation is replaced by a new one, by "New conversation" as well as by a restart (the new
-live conversation has another id); the next event with no conversation then creates a new
-default. The page reads the default again after "New conversation", so the Events mark leaves
+live conversation has another id); the next event with no conversation then makes the live
+conversation of that moment the default, or creates one when there is none. The page reads the default again after "New conversation", so the Events mark leaves
 "Now" then.
 `arrivals-default.json` keeps it across a restart; an unreadable file, or one of another
 version, is set aside and read as "no default yet" (`arrivals-default-unreadable` in the ledger,
@@ -112,7 +116,8 @@ that does not read as stated and roll back.
 
 1. **Install 0.27.0 with no D5 setting.** The release is built with the web app (the wheel
    carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
-   `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]` and
+   `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]["enabled"]` is false
+   and the state directory holds no `inlet-credential` file; `status["inlet"]` and
    `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
    is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false and
    `status["push"]["reason"]` reads `switch-off` (the public hostname the unit already sets
@@ -120,7 +125,9 @@ that does not read as stated and roll back.
    `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
    and the Runs view load (what the Runs view shows with the lane off was not checked for
    this document).
-2. **The inlet, with one test event from this machine.** Send one event as a relay would
+2. **The inlet, with one test event from this machine.** Set `EMBODIMENT_EVENT_INLET=on` and
+   start. Check: `status["inlet"]["enabled"]` is true and the state directory holds
+   `inlet-credential` (mode 0600). Send one event as a relay would
    (a JSON `POST` with a `Content-Length` and the header `Authorization: Bearer` followed by
    the contents of `inlet-credential`). Check: the answer's `outcome` is `accepted`;
    `status["inlet"]["accepted"]` is 1; `status["arrivals"]["kept"]` is 1; the arrival shows
@@ -164,10 +171,10 @@ The picture is not built.
 All counters are kept in memory and start at zero at each start unless stated. A counter that
 never moves is not evidence that a lane works; a counter that moves is.
 
-- `inlet`: `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`,
+- `inlet`: `enabled`, `switch_valid`, `accepted`, `duplicate`, `refused`, `stale`, `capped`, `run_known`,
   `agent_named_to_default`, and the cap.
 - `status["inlet"]["default"]`: the default conversation's `conversation_id` (or null) and
-  whether it `exists` and is `live`, `sent_to_default`, `defaults_created`, `moves`, and the file's
+  whether it `exists` and is `live`, `sent_to_default`, `defaults_created`, `live_adopted`, `moves`, and the file's
   `unreadable` and `save_failures`.
 - `arrivals`: the store's `kept`, `unseen`, the drops since the file began (kept in the file),
   `save_failures`, `unreadable`, `read_failures` and `available`.

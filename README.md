@@ -373,18 +373,21 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
   `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
   not); the payload is a level and a count, never content.
-- **The switches.** `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_WEB_PUSH` and
-  `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
+- **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`,
+  `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
   `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
-  too.
+  too. With the inlet's switch off (the default) a start reads and writes no
+  `inlet-credential` file and the inlet refuses every caller.
 - **The default conversation for events** (owner decision, 2026-12-15). An event that names no
   conversation, one Gwen does not have, or one another agent holds over the mesh, goes to one
-  default conversation, made by the first such event (one first row); an event that names a
+  default conversation; with none yet, the first such event joins the live conversation, the
+  one the operator is in, and it becomes the default (owner decision, 2026-12-16; with no live
+  conversation, or one another agent holds, the event opens a new one with one first row); an event that names a
   conversation she has goes there. The
   operator moves the default (**Events here** on a conversation of the operator's, never one
   another agent holds over the mesh, **Now** included before it has
   a turn: such a default has no log, so it is lost when **New conversation** or a restart
-  replaces that conversation, and the next event creates a new default) or opens a new one
+  replaces that conversation, and the next event makes the live conversation of that moment the default) or opens a new one
   (**New for events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.

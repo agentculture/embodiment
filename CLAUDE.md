@@ -146,8 +146,10 @@ remember, forget, to-do marks, `ask_culture` and `fetch_source` act only on his 
 replies about arrivals carry `started_by` in the window and are left out of the session summary.
 Its reply is text; an arrival is also heard (below).
 Also wired (t18): the event inlet. `POST /api/inlet/event` is opened by the inlet's own
-credential (the file `inlet-credential` in the state directory, mode 0600, minted at the first
-start; the guard is given it by `main()`), sent from this machine's loopback as
+credential (the file `inlet-credential` in the state directory, mode 0600, read or minted at a
+start only when `EMBODIMENT_EVENT_INLET=on` (off by default, owner decision 2026-12-16; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`status()["inlet"]["switch_valid"]` false, and is off too; off, no file is read or written and the guard,
+given no credential by `main()`, refuses every caller), sent from this machine's loopback as
 `Authorization: Bearer <credential>`; the install secret does not open it and it opens nothing
 else. `arrivals/inlet.py` (`EventInlet`) decides what became of a validated event, and the
 arrival is on disk before the route answers: `accepted` (stored), `duplicate` (the id was seen:
@@ -161,8 +163,10 @@ format 2; a format 1 file is migrated when read). A stored event wakes the arriv
 worker. An event that names a conversation Gwen has goes there, unless another agent holds it
 over the mesh (counted as `agent_named_to_default`, issue 134; a turn the daemon starts for an
 arrival never runs in a mesh session, `app-arrival-turn-agent-session`); any other goes to the one
-default conversation (owner decision, 2026-12-15), which the first such event creates (and the
-next one after the default is deleted), its first row the daemon's own note with `via: "event"`
+default conversation (owner decision, 2026-12-15). With no default (none yet, or it was deleted)
+the event joins the live conversation, which becomes the default with no row written (owner
+decision, 2026-12-16; `live_adopted` in status); with no live conversation, or one another
+agent holds, it creates one, its first row the daemon's own note with `via: "event"`
 (no operator words), written once;
 the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the operator's next
 turn when the operator's own words did not ask. The text limit is one number, `MAX_TEXT_CHARS`
@@ -173,7 +177,7 @@ directory, set aside when unreadable): only the operator moves it or opens a new
 the inlet's credential; bodies `{"conversation_id"}`, `{"new": true}` or `{"live": true}`, the
 live conversation as the daemon names it, which may have no turn yet; every answer carries `live`;
 such a default has no log, so it is lost when that conversation is replaced, by "New conversation"
-or a restart, and the next event creates a new default; the page re-reads the default with the
+or a restart, and the next event makes the then-live conversation the default; the page re-reads the default with the
 conversation list)
 or the page's "Events here" and "New for events"; never a conversation another agent holds over
 the mesh (409 `arrivals-default-agent`; no "Events here" on agent rows); nothing in an event
@@ -213,8 +217,8 @@ A long-waiting question (46 minutes) was answered through Gwen and the core's ru
 continue: the harness had stopped waiting after about 10 minutes; culture-agents 0.22.1 fixes
 it (a core older than that cannot take an answer after about 10 minutes). Off by default (owner decision, 2026-12-15): proactive
 turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
-the runs lane (its three names) and web push (`EMBODIMENT_WEB_PUSH=on`). The inlet has no switch: its credential must be handed to a
-relay by hand before anything arrives (see `docs/rollout-d5.md`).
+the runs lane (its three names) web push (`EMBODIMENT_WEB_PUSH=on`) and the event inlet (`EMBODIMENT_EVENT_INLET=on`; its credential must then also be handed to a
+relay by hand before anything arrives) (see `docs/rollout-d5.md`).
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,

@@ -148,7 +148,11 @@ Both are in 0.26.0 (D5), and both are narrow.
   at zero each time the daemon starts. The event is also not stored, so after a
   restart the reasons are gone.
 - **The event inlet, `POST /api/inlet/event`.** One relayed event per request, from
-  a relay on this machine. Its credential is the contents of the file
+  a relay on this machine. Off unless `EMBODIMENT_EVENT_INLET=on` (also `1`, `true`, `yes`;
+  `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+  `status()["inlet"]["switch_valid"]` false, and is off too): with it off a start reads and
+  writes no credential file and every caller is refused (401,
+  `http-refused-inlet-credential`). Its credential is the contents of the file
   `inlet-credential` in the daemon's state directory, sent as
   `Authorization: Bearer <credential>` and in no other header (no cookie, no Access
   assertion). The install secret is refused there (401, `http-refused-inlet-credential`),
@@ -196,7 +200,9 @@ Both are in 0.26.0 (D5), and both are narrow.
   `{"live": true}` moves it to the live conversation the daemon names at that moment (also
   404 `arrivals-default-missing` when it has none; a live conversation with no turn has no log, so
   that default is lost when that conversation is replaced by a new one, by "New conversation"
-  as well as by a restart, and the next event with no conversation then creates a new one) or
+  as well as by a restart, and the next event with no conversation then makes the live
+  conversation of that moment
+  the default, or creates one when there is none) or
   with `{"new": true}` opens a new one for events; behind the page's guard (the inlet's
   credential opens neither), a body of at most 1024 bytes (413), any other body 400
   `http-bad-request`. Arrivals already stored stay where they are. The file
@@ -209,8 +215,9 @@ Both are in 0.26.0 (D5), and both are narrow.
   refused. **What a relay author sends:** from this machine only (loopback; a public hostname is
   403), a JSON `POST` with `Content-Length`, the header `Authorization: Bearer <the contents of
   the file inlet-credential in the daemon's state directory>`, and an `id` that is the same on
-  every delivery of the same event. The daemon creates the credential file (mode 0600) at start
-  and scrubs it from replies, bus events and the stream. The relay's own rules and workflows live
+  every delivery of the same event. The daemon creates the credential file (mode 0600) at the
+  first start with `EMBODIMENT_EVENT_INLET=on` and scrubs it from replies, bus events and the
+  stream. The relay's own rules and workflows live
   in culture-rules and are not here.
 - **The runs lane: `start_run`, `stop_run`, `steer_run` and `answer_run`.** Off
   unless configured: with the default configuration no run tool is offered on any turn
@@ -407,7 +414,10 @@ the written rollout and roll back, for the operator, and runs nothing.
   and a count, never content.
 - **The default conversation for events** (owner decision, 2026-12-15). An event that names no
   conversation, one Gwen does not have, or one another agent holds over the mesh, goes to one
-  default conversation, made by the first such event (one first row); an event that names a
+  default conversation; with none yet, the first such event joins the live conversation, the
+  one the operator is in, and it becomes the default (owner decision, 2026-12-16; with no live
+  conversation, or one another agent holds, the event opens a new one with one first row); an
+  event that names a
   conversation she has goes there. The operator moves the default (**Events here** on a
   conversation) or opens a new one (**New for
   events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
