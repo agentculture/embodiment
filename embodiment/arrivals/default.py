@@ -29,10 +29,12 @@ FORMAT_VERSION = 1
 _KEY = "default"
 _CONVERSATION = "conversation_id"
 
-#: How the default was last set: an event created it (none existed), the operator moved it to
-#: a conversation Gwen has, or the operator opened a new one for events.
-SET_BY_EVENT, SET_BY_MOVE, SET_BY_OPERATOR = "event", "moved", "operator"
-_HOWS = (SET_BY_EVENT, SET_BY_MOVE, SET_BY_OPERATOR)
+#: How the default was last set: an event created it (none existed and the daemon had no live
+#: conversation), the operator moved it to a conversation Gwen has, the operator opened a new
+#: one for events, or an event joined the live conversation (none existed; owner decision,
+#: 2026-12-16: the default starts as the conversation the operator is in).
+SET_BY_EVENT, SET_BY_MOVE, SET_BY_OPERATOR, SET_BY_LIVE = "event", "moved", "operator", "live"
+_HOWS = (SET_BY_EVENT, SET_BY_MOVE, SET_BY_OPERATOR, SET_BY_LIVE)
 
 #: A conversation id as the inlet accepts one (the route's token rule).
 _ID = re.compile(r"^[A-Za-z0-9._:-]{1,160}\Z")

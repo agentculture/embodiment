@@ -20,8 +20,11 @@ starts a turn) is lent as an :class:`InletHost`, so this module has no daemon in
 but side conversations allowed. Default conversation can change (Move to another one or create
 a new one)"). An event that names a conversation Gwen has goes there (a side conversation) and
 changes nothing else. Any other event goes to the default; when there is none yet, or it no
-longer exists, that event creates a new conversation (its first row written once, here) and it
-becomes the default. Only the operator's guarded routes move the default or open a new one
+longer exists, that event joins the daemon's live conversation, which becomes the default
+(owner decision, 2026-12-16: the default starts as the conversation the operator is in; no row
+is written, the conversation is not new). With no live conversation, or one another agent
+holds over the mesh, the event creates a new conversation (its first row written once, here)
+and it becomes the default. Only the operator's guarded routes move the default or open a new one
 (:meth:`EventInlet.move_default`, :meth:`EventInlet.new_default`); nothing in an event chooses
 it. The id is kept across a restart by :class:`~embodiment.arrivals.default.DefaultConversation`.
 Every read-create-set of the default is made under the inlet's one lock (lock order: the inlet,
@@ -44,6 +47,7 @@ from typing import Any, Callable, Deque, Optional
 from embodiment.arrivals import store as arrivals
 from embodiment.arrivals.default import (
     SET_BY_EVENT,
+    SET_BY_LIVE,
     SET_BY_MOVE,
     SET_BY_OPERATOR,
     DefaultConversation,
@@ -261,8 +265,10 @@ _COUNTERS = (
     AGENT_NAMED_COUNTER,
 )
 #: The default's counters (``status()["inlet"]["default"]``): events sent to the default,
-#: defaults created (by an event or by the operator), and the operator's moves.
+#: defaults created (by an event or by the operator), the operator's moves, and the times an
+#: event made the live conversation the default (none existed).
 _D_SENT, _D_CREATED, _D_MOVES = "sent_to_default", "defaults_created", "moves"
+_D_ADOPTED = "live_adopted"
 _EXISTS, _LIVE = "exists", "live"
 
 
@@ -273,6 +279,8 @@ class _Route:
     conversation: Optional[str] = None
     to_default: bool = False
     fresh: bool = False
+    #: No default existed and the event joined the live conversation, which becomes it.
+    adopted: bool = False
     #: The event named a conversation another agent holds: it goes to the default.
     agent_named: bool = False
 
@@ -314,7 +322,7 @@ class EventInlet:
         self._store = store
         #: The default conversation; in memory only when none is lent (tests, no state dir).
         self._default = default if default is not None else DefaultConversation(None)
-        self._default_counts = dict.fromkeys((_D_SENT, _D_CREATED, _D_MOVES), 0)
+        self._default_counts = dict.fromkeys((_D_SENT, _D_CREATED, _D_MOVES, _D_ADOPTED), 0)
         self._unreadable_recorded = False
         self._host = host
         self._wall = wall
@@ -333,8 +341,9 @@ class EventInlet:
                 self._counts[_C_REFUSED] += 1
             return _refusal(INLET_RESERVED_SOURCE_CODE, 400)
         agent = self._agent_held(event.get("conversation"))  # outside the lock, as a move asks
+        live = self._adoptable_live()  # outside the lock too: it asks the same question
         with self._lock:
-            result, stored = self._decide(self._store, event, agent)
+            result, stored = self._decide(self._store, event, agent, live)
         if stored is not None:
             self._announce(stored)
         return result
@@ -347,18 +356,31 @@ class EventInlet:
         asker = self._host.agent_conversation
         return asker is not None and valid_id(named) and bool(asker(named))
 
+    def _adoptable_live(self) -> Optional[str]:
+        """The live conversation's id when an event may make it the default: a well-formed
+        id that no other agent holds over the mesh. Else None."""
+        live = self._live_id()
+        if live is None or not valid_id(live) or self._agent_held(live):
+            return None
+        return live
+
     def _decide(
-        self, store: arrivals.ArrivalStore, event: dict[str, Any], agent: bool = False
+        self,
+        store: arrivals.ArrivalStore,
+        event: dict[str, Any],
+        agent: bool = False,
+        live: Optional[str] = None,
     ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
         """(the answer, the arrival when stored). *agent*: the event names a conversation
-        another agent holds, so it is routed as if it named none."""
+        another agent holds, so it is routed as if it named none. *live*: the live
+        conversation an event may make the default, checked before the lock was taken."""
         source = str(event[_SOURCE])
         now, tick = self._wall(), self._monotonic()
         known = store.has_relayed(event[_ID])
         if not known and not self._window.allows(source, tick):
             self._counts[_C_CAPPED] += 1
             return _answer(CAPPED), None
-        route = _Route() if known else self._route(event.get("conversation"), agent)
+        route = _Route() if known else self._route(event.get("conversation"), agent, live)
         added = store.add(
             event[_ID],
             level_of(event.get(_LEVEL)),
@@ -389,28 +411,37 @@ class EventInlet:
             return _refusal(INLET_STORE_FAILED_CODE, 503)
         return _refusal(INLET_BAD_EVENT_CODE, 400)
 
-    def _route(self, named: Any, agent: bool = False) -> _Route:
+    def _route(self, named: Any, agent: bool = False, live: Optional[str] = None) -> _Route:
         """The conversation the event names when Gwen has it (a side conversation, c40) and
         no other agent holds it over the mesh (*agent*: a turn there would write into the
         session that agent is answered from; review M3 of PR 133); else the default when it
-        exists; else a new id that will become the default. A new id is only a name here:
-        its first row is written once the arrival is stored."""
+        exists; else the live conversation, which becomes the default (owner decision,
+        2026-12-16; *live* was checked before the lock and is adopted only while it is still
+        the live one); else a new id that will become the default. A new id is only a name
+        here: its first row is written once the arrival is stored."""
         if not agent and isinstance(named, str) and named and self._host.conversation_exists(named):
             return _Route(named)
         current = self._current_default()
         if current is not None and self._host.conversation_exists(current):
             return _Route(current, to_default=True, agent_named=agent)
+        if live is not None and live == self._live_id():
+            return _Route(live, to_default=True, adopted=True, agent_named=agent)
         return _Route(new_conversation_id(), to_default=True, fresh=True, agent_named=agent)
 
     def _settle(self, route: _Route, arrival: dict[str, Any]) -> None:
         """After the arrival is on disk, still under the lock: count it, and for a new
-        conversation write its first row (once) and make it the default."""
+        conversation write its first row (once) and make it the default. The live
+        conversation an event joined becomes the default with no row: it is not new."""
         if not route.to_default:
             return
         self._default_counts[_D_SENT] += 1
+        conversation = str(route.conversation)
+        if route.adopted:
+            self._default_counts[_D_ADOPTED] += 1
+            self._keep_default(conversation, SET_BY_LIVE)
+            return
         if not route.fresh:
             return
-        conversation = str(route.conversation)
         opened = self._host.open_conversation(
             conversation, arrival[_SOURCE], arrival.get("kind") or ""
         )
@@ -421,7 +452,11 @@ class EventInlet:
             )
             return
         self._default_counts[_D_CREATED] += 1
-        if not self._default.set(conversation, SET_BY_EVENT):
+        self._keep_default(conversation, SET_BY_EVENT)
+
+    def _keep_default(self, conversation: str, how: str) -> None:
+        """Save the default an event set; when the save fails it is held in memory."""
+        if not self._default.set(conversation, how):
             self._default.hold(conversation)
             self._host.record(
                 ARRIVALS_DEFAULT_SAVE_FAILED_CODE,

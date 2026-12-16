@@ -164,16 +164,36 @@ class TestBound:
 
 
 class TestTheConversation:
-    def test_an_event_that_names_none_starts_a_new_conversation_the_page_lists(
+    def test_an_event_that_names_none_joins_the_live_conversation(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        """Owner decision, 2026-12-16: the default starts as the conversation he is in."""
+        w = base._world(harness, tmp_path)
+        live = w.live()
+        before = len(conversations(w))
+        send(w)
+        assert w.store.get(WF_1)[CONV_ID] == live
+        assert len(conversations(w)) == before
+        assert w.app.status()["inlet"]["default"][CONV_ID] == live
+
+    def test_it_writes_no_row_into_the_live_conversation(
         self, harness: Any, tmp_path: Path
     ) -> None:
         w = base._world(harness, tmp_path)
         live = w.live()
+        rows = len(w.app._history().conversation(live)["turns"])
+        send(w)
+        assert len(w.app._history().conversation(live)["turns"]) == rows
+
+    def test_with_no_live_conversation_it_starts_a_new_one_the_page_lists(
+        self, harness: Any, tmp_path: Path
+    ) -> None:
+        w = base._world(harness, tmp_path)
+        assert w.app._session is None
         send(w)
         conversation = w.store.get(WF_1)[CONV_ID]
-        listed = [c["id"] for c in conversations(w)]
-        assert conversation in listed
-        assert conversation != live
+        assert conversation in [c["id"] for c in conversations(w)]
+        assert w.app.status()["inlet"]["default"]["defaults_created"] == 1
 
     def test_its_first_row_has_the_events_own_via_and_no_operator_words(
         self, harness: Any, tmp_path: Path
