@@ -91,17 +91,20 @@ class TestStatusCounts:
         assert block["failures"] == {cs.STRIP_EMBED_FAILED: 2}
 
     def test_strip_counts_a_missing_embedder(self) -> None:
-        strip = cs.ContextStrip(source=lambda: [GOLF], embed=None, record=lambda c, r: None)
+        strip = cs.ContextStrip(
+            source=lambda: [GOLF], embed=None, record=lambda c, r: None, enabled=True
+        )
         strip.read()
         block = strip.status()
-        assert block["enabled"] is False
+        assert block["enabled"] is True
+        assert block["embedder"] is False
         assert block["failures"] == {cs.STRIP_NO_EMBEDDER: 1}
 
     def test_strip_counts_a_source_that_raises(self) -> None:
         def broken() -> list[str]:
             raise OSError("down")
 
-        strip = cs.ContextStrip(source=broken, embed=None, record=lambda c, r: None)
+        strip = cs.ContextStrip(source=broken, embed=None, record=lambda c, r: None, enabled=True)
         strip.read()
         assert strip.status()["failures"][cs.STRIP_REFRESH_FAILED] == 1
 

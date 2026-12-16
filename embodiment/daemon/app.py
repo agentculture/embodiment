@@ -1644,6 +1644,11 @@ class AppConfig:
     event_inlet: bool = False
     #: Whether the setting above was unset or a word it knows (status shows it).
     event_inlet_valid: bool = True
+    #: The context strip (D5 t23): off unless ``EMBODIMENT_CONTEXT_STRIP=on``. Off, the points
+    #: route answers ``off`` and no context is chunked or embedded; the page draws no strip.
+    context_strip: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    context_strip_valid: bool = True
     #: Which arrival levels are heard (D5 t19, c44): ``off`` (none, the default),
     #: ``normal`` (normal and urgent) or ``urgent``; ``EMBODIMENT_SPEECH_LEVEL`` sets it.
     #: Quiet is never heard.
@@ -3336,6 +3341,8 @@ class DaemonApp:
             record=lambda code, reason: self._record(
                 code, reason, source="context-strip", once=True
             ),
+            enabled=self._config.context_strip,
+            switch_valid=self._config.context_strip_valid,
         )
         self._settle_thread: Optional[threading.Thread] = None
         #: Whether each to-do is done, kept by Gwen (d16).
@@ -11440,6 +11447,12 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         event_inlet=inlet_module.inlet_switch(os.environ.get(inlet_module.ENV_EVENT_INLET)),
         event_inlet_valid=inlet_module.inlet_switch_valid(
             os.environ.get(inlet_module.ENV_EVENT_INLET)
+        ),
+        context_strip=context_strip_module.strip_switch(
+            os.environ.get(context_strip_module.ENV_CONTEXT_STRIP)
+        ),
+        context_strip_valid=context_strip_module.strip_switch_valid(
+            os.environ.get(context_strip_module.ENV_CONTEXT_STRIP)
         ),
         speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",
         web_push=push_relay_module.push_switch(os.environ.get(push_relay_module.ENV_WEB_PUSH)),

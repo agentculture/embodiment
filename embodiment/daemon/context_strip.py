@@ -24,6 +24,10 @@ The payload holds vectors and counts only. ``version`` is a keyed hash of the co
 nothing of it. ``order`` is the chunk's position in the context, oldest first, so the
 strip can colour old to new. Sentence vectors are kept in memory only: nothing of the
 conversation is written to disk by this module.
+
+The strip is off unless :data:`ENV_CONTEXT_STRIP` turns it on (D5 t23). Off, :meth:`read`
+answers ``state: "off"`` with no points and reads no context, so no chunking or embedding
+starts.
 """
 
 from __future__ import annotations
@@ -49,6 +53,27 @@ STATE_EMPTY = "empty"
 STATE_UPDATING = "updating"
 STATE_PARTIAL = "partial"
 STATE_UNAVAILABLE = "unavailable"
+#: The switch is off: nothing is read, chunked or embedded (D5 t23, owner's rule).
+STATE_OFF = "off"
+
+#: The strip's switch (D5 t23; the owner's rule of 2026-12-15: an upgrade changes nothing Gwen
+#: does, every new lane is off until the operator turns it on). Off, the route answers
+#: :data:`STATE_OFF` and the page draws no strip. The words are the daemon's other switches'.
+ENV_CONTEXT_STRIP = "EMBODIMENT_CONTEXT_STRIP"
+ON_WORDS = frozenset({"1", "true", "yes", "on"})
+OFF_WORDS = frozenset({"0", "off", "false", "no"})
+TURN_ON_WITH = f"{ENV_CONTEXT_STRIP}=on"
+
+
+def strip_switch(value: Optional[str]) -> bool:
+    """:data:`ENV_CONTEXT_STRIP` read as the switch: off unless it says on."""
+    return str(value or "").strip().lower() in ON_WORDS
+
+
+def strip_switch_valid(value: Optional[str]) -> bool:
+    """Whether the setting is unset or a word it knows; an invalid one reads as off."""
+    word = str(value or "").strip().lower()
+    return not word or word in ON_WORDS or word in OFF_WORDS
 
 #: The context is not re-chunked more often than this (seconds).
 MIN_REFRESH_INTERVAL_S = 5.0
@@ -102,7 +127,11 @@ class ContextStrip:
         min_interval_s: float = MIN_REFRESH_INTERVAL_S,
         max_points: int = MAX_POINTS,
         chunker: Optional[ContextChunker] = None,
+        enabled: bool = False,
+        switch_valid: bool = True,
     ) -> None:
+        #: What the daemon read from :data:`ENV_CONTEXT_STRIP`, and whether it was a known word.
+        self._switch = (bool(enabled), bool(switch_valid))
         self._source = source
         self._record = record
         self._clock = clock
@@ -125,6 +154,8 @@ class ContextStrip:
     def read(self) -> dict[str, Any]:
         """The strip's points for the context as it is now. Never raises, never waits."""
         self._reads += 1
+        if not self._switch[0]:
+            return self._off()
         try:
             segments = [s for s in self._source() if isinstance(s, str)]
         except Exception as exc:  # noqa: BLE001  # the source is a seam
@@ -163,6 +194,12 @@ class ContextStrip:
         return _payload(shown, version, False, self._max_points)
 
     # -- the refresh (its own thread) --------------------------------------------------
+
+    def _off(self) -> dict[str, Any]:
+        """The answer with the switch off: no context is read, nothing is chunked."""
+        payload = _payload(_Snapshot("", STATE_OFF), "", True, self._max_points)
+        payload["turn_on_with"] = TURN_ON_WITH
+        return payload
 
     def _due(self) -> bool:
         if self._refreshing:
@@ -221,13 +258,18 @@ class ContextStrip:
     def status(self) -> dict[str, Any]:
         """``status()["context_strip"]``: counters only, never a point or a word of context.
 
-        ``enabled`` is whether an embedder is bound; ``state`` is the last snapshot's (``None``
+        ``enabled`` is the switch (:data:`ENV_CONTEXT_STRIP`), ``switch_valid`` whether its value
+        was a known word, ``embedder`` whether an embedder is bound; ``state`` is the last snapshot's (``None``
         before the first read); ``failures`` counts each declared code (in memory: zero at each
         start); ``embed_failures`` counts the sentence embeddings that gave no vector."""
         with self._lock:
             snap = self._snap
             return {
-                "enabled": self._chunker is not None,
+                "enabled": self._switch[0],
+                "switch": ENV_CONTEXT_STRIP,
+                "switch_valid": self._switch[1],
+                "turn_on_with": TURN_ON_WITH,
+                "embedder": self._chunker is not None,
                 "state": snap.state if snap is not None else None,
                 "refreshing": self._refreshing,
                 "reads": self._reads,
