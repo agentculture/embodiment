@@ -205,8 +205,18 @@ catch-up on connect, and the Runs view with its controls and history. `status()`
 code D5 adds is a named constant listed in `embodiment explain` (`tests/test_d5_release.py` pins
 both). The state files carry format versions (`runs.json` 1, `arrivals.json` 2, the push key and
 subscriptions 1); an older store module sets a format 2 arrivals file aside, so a roll back loses
-nothing but starts with an empty arrivals list. **The still strip is not built yet** (task t23
-waits for a release of another repository): only the route that serves its points is.
+nothing but starts with an empty arrivals list. **The still strip** (task t23, after 0.27.0,
+`web/src/components/ContextStrip.tsx`, `web/src/strip/`): a band of dots on top of the chat,
+drawn by the released `@culture.dev/embeddings-tumbler` 0.15.0 still form (exact pin; the build
+copies its file unchanged into `web/dist/vendor/` and the no-external-origin check compares it
+byte for byte), loaded only when the strip is on. OFF unless `EMBODIMENT_CONTEXT_STRIP=on` (also
+`1`, `true`, `yes`; `0`, `off`, `false` and `no` are valid and off; only a value in neither list
+reads `status()["context_strip"]["switch_valid"]` false, and is off too); off, the points route
+answers `state: "off"` and nothing is chunked or embedded, and the page shows no strip.
+`status()["context_strip"]["enabled"]` is the switch, `embedder` whether an embedding role is
+bound. The page builds the viewer's set from vectors and order only: every label is `""`, model
+and provenance are constants in `web/src/strip/stripSet.ts` (the contract requires them; a
+proposed deviation from h51 awaiting the owner). Its live picture is NOT VERIFIED.
 **What was run, and on what:** a development machine's test instance, not the always-on unit,
 typed turns and requests only (`docs/live-test-results/2026-12-13-*.md`); its gateway has no
 local speech or embedding backend; one web push to an iPhone from a throwaway page. **NOT
@@ -218,7 +228,7 @@ continue: the harness had stopped waiting after about 10 minutes; culture-agents
 it (a core older than that cannot take an answer after about 10 minutes). Off by default (owner decision, 2026-12-15): proactive
 turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
 the runs lane (its three names) web push (`EMBODIMENT_WEB_PUSH=on`) and the event inlet (`EMBODIMENT_EVENT_INLET=on`; its credential must then also be handed to a
-relay by hand before anything arrives) (see `docs/rollout-d5.md`).
+relay by hand before anything arrives) and the still strip (`EMBODIMENT_CONTEXT_STRIP=on`) (see `docs/rollout-d5.md`).
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
@@ -662,7 +672,8 @@ embodiment/
                         8 at most, only what was shown marked read) and the urgent repeats
   daemon/arrival_voice.py  an arrival in the audio (t19): a tone, then her words at a gap
   daemon/context_strip.py  the strip's points (t20): vectors and counts, chunked off the turn
-                        thread; `status()["context_strip"]`
+                        thread; `status()["context_strip"]`; EMBODIMENT_CONTEXT_STRIP (t23,
+                        off by default)
   daemon/push_relay.py  the push worker on an arrival; http/push_routes.py the guarded routes
   push/                 web push (t24): keys.py (VAPID, 0600), subscriptions.py
                         (endpoints on an allow-list of push services), service.py (level and

@@ -75,6 +75,7 @@ def strip_switch_valid(value: Optional[str]) -> bool:
     word = str(value or "").strip().lower()
     return not word or word in ON_WORDS or word in OFF_WORDS
 
+
 #: The context is not re-chunked more often than this (seconds).
 MIN_REFRESH_INTERVAL_S = 5.0
 #: At most this many points are served; past it the newest chunks are kept.
@@ -258,10 +259,11 @@ class ContextStrip:
     def status(self) -> dict[str, Any]:
         """``status()["context_strip"]``: counters only, never a point or a word of context.
 
-        ``enabled`` is the switch (:data:`ENV_CONTEXT_STRIP`), ``switch_valid`` whether its value
-        was a known word, ``embedder`` whether an embedder is bound; ``state`` is the last snapshot's (``None``
-        before the first read); ``failures`` counts each declared code (in memory: zero at each
-        start); ``embed_failures`` counts the sentence embeddings that gave no vector."""
+        ``enabled`` is the switch (:data:`ENV_CONTEXT_STRIP`), ``switch_valid`` whether its
+        value was a known word, ``embedder`` whether an embedder is bound; ``state`` is the last
+        snapshot's (``None`` before the first read); ``failures`` counts each declared code (in
+        memory: zero at each start); ``embed_failures`` counts the sentence embeddings that gave
+        no vector."""
         with self._lock:
             snap = self._snap
             return {
