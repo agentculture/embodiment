@@ -1389,6 +1389,7 @@ class TestChatRoute:
                 "reply": SYNTHETIC_REPLY,
                 "sources": [source],
                 "turn_serial": 7,
+                "turn_ref": "ref7",
                 "code": "",
                 "http_status": 200,
             }
@@ -1402,6 +1403,7 @@ class TestChatRoute:
             assert payload["reply"] == SYNTHETIC_REPLY
             assert payload["sources"] == [source]
             assert payload["turn_serial"] == 7
+            assert payload["turn_ref"] == "ref7"
         finally:
             built.server.shutdown(2.0)
 
@@ -2178,6 +2180,20 @@ class TestTheClipResponseCarriesItsTurnSerial:
             assert json.loads(body)["turn_serial"] == 12
         finally:
             built.server.shutdown(2.0)
+
+    def test_a_clip_carries_its_turn_reference_and_null_for_a_bad_one(self) -> None:
+        """What a run-claim correction names (D5): a well-formed reference, else null."""
+        for given, expected in (("abc123", "abc123"), ("../x", None), (None, None)):
+            reply = {"ok": True, "transcript": "t", "reply": "r", "turn_ref": given}
+            built = build(controls=s.Controls(clip=lambda a, d, r=reply: r))
+            try:
+                status, body = built.request(
+                    "POST", "/api/clip", body=b"abc", hdrs=built.headers(Content_Type="audio/wav")
+                )
+                assert status == 200
+                assert json.loads(body)["turn_ref"] == expected
+            finally:
+                built.server.shutdown(2.0)
 
     def test_a_clip_with_no_usable_serial_carries_null(self) -> None:
         reply = {"ok": True, "transcript": "t", "reply": "r", "turn_serial": "12"}

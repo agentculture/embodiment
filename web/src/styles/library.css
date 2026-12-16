@@ -218,6 +218,25 @@
 .conv-new { inline-size: 100%; justify-content: center; margin-block-end: 0.5rem; }
 .conv-dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--cobalt); }
 .conv .row-title { white-space: nowrap; }
+/* The default conversation for events (owner decision, 2026-12-15): one word with a neutral ink
+   dot, no fill; "Events here" beside a row and "New for events" are at least 44px. */
+.conv-line { display: flex; align-items: center; gap: 0.25rem; }
+.conv-line > .row { flex: 1; min-inline-size: 0; }
+.events-mark { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--ink); font-weight: 650; }
+.events-mark__dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.conv-events {
+  flex: none; min-block-size: 44px; min-inline-size: 44px; padding-block: 0; padding-inline: 0.6rem;
+  border: 1px solid var(--rule); border-radius: 10px; background: transparent; color: var(--quiet);
+  font-size: 0.75rem; font-weight: 650; white-space: nowrap;
+}
+.conv-events:hover, .conv-events:focus-visible { border-color: var(--ink); color: var(--ink); }
+.conv-events:disabled, .conv-new-events:disabled { opacity: 0.55; }
+/* the quieter control: no border, no fill, the muted ink the page uses for secondary text */
+.conv-new-events {
+  justify-content: flex-start; min-block-size: 44px; margin-block-end: 0.25rem;
+  border-color: transparent; background: transparent; color: var(--quiet); font-weight: 600;
+}
+.conv-new-events:hover:not(:disabled), .conv-new-events:focus-visible { border-color: transparent; background: var(--well); color: var(--ink); }
 
 /* ---------- library and sources (right) ---------- */
 
@@ -387,6 +406,10 @@
   .reader:has(.listen-dock) .reader-body { padding-block-end: 16rem; }
   .transport { justify-content: center; gap: 1rem; }
   .dock-end { justify-content: space-between; }
+  /* the pane toggles float over the top of the middle (app.css): the earlier conversation's bar
+     starts below them, and its thread then needs no clearance of its own */
+  .past-bar { padding-block-start: 3.25rem; }
+  .past .thread, .past .chat__empty { padding-block-start: 0.5rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

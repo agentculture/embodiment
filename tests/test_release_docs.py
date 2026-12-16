@@ -87,6 +87,12 @@ TOOLS_BOUND = (
     "list_todos",
     "set_todo_done",
     "ask_culture",
+    # D5 (0.27.0): chosen silence and the four run tools, offered on the operator's own turns.
+    "stay_silent",
+    "start_run",
+    "stop_run",
+    "steer_run",
+    "answer_run",
 )
 
 #: The library cycle's names, which README and the explain root must both carry.
@@ -298,9 +304,9 @@ def test_changelog_names_the_release_removal_and_its_rollback() -> None:
     assert "t9" in section
 
 
-def test_version_is_0_26_0() -> None:
+def test_version_is_0_27_0() -> None:
     pyproject = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.26.0"' in pyproject
+    assert 'version = "0.27.0"' in pyproject
 
 
 def test_choose_section_is_described_as_built() -> None:
@@ -348,11 +354,12 @@ _INLET_CODE_RE = re.compile(r"`((?:http|inlet)-[a-z-]+)`")
 
 
 def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
+    from embodiment.arrivals import inlet
     from embodiment.http import guard, server
 
     wire = {
         value
-        for module in (server, guard)
+        for module in (server, guard, inlet)
         for name, value in vars(module).items()
         if name.endswith("_CODE") and isinstance(value, str)
     }
@@ -361,3 +368,72 @@ def test_every_code_the_inlet_explain_text_names_exists_on_the_wire() -> None:
     named = set(_INLET_CODE_RE.findall(str(text))) - {"inlet-credential"}
     assert named
     assert sorted(named - wire) == []
+
+
+def test_the_inlet_explain_text_states_the_numbers_the_code_uses() -> None:
+    from embodiment.arrivals import inlet, store
+
+    text = str(next(t for t in ENTRIES.values() if "POST /api/inlet/event" in str(t)))
+    assert f"more than {inlet.MAX_EVENTS_PER_WINDOW} events" in " ".join(text.split())
+    assert f"or {inlet.MAX_EVENTS_PER_SOURCE_PER_WINDOW} from one" in " ".join(text.split())
+    assert f"up to {store.MAX_TEXT_CHARS} characters" in " ".join(text.split())
+    assert f"more than {int(store.MAX_EVENT_AGE_S // 3600)} hours old" in " ".join(text.split())
+    for outcome in inlet.OUTCOMES:
+        assert f"`{outcome}`" in text
+
+
+# --- D5 (0.27.0): what the release says it is, and what it does not claim -----------
+
+#: The still strip is not built; no surface may say it is, and each must say it is not.
+STRIP_NOT_BUILT = "the still strip"
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+@pytest.mark.parametrize("surface", ["readme", "explain_root"])
+def test_surface_says_what_d5_ships_and_that_the_strip_is_not_built(
+    surface: str, request: pytest.FixtureRequest
+) -> None:
+    text = _flat(request.getfixturevalue(surface))
+    assert "not built yet: the page's runs view" not in text
+    assert "0.27.0" in text
+    assert STRIP_NOT_BUILT in text
+    assert "is not built yet" in text
+    assert "docs/rollout-d5.md" in text
+
+
+@pytest.mark.parametrize("surface", ["readme", "explain_root"])
+def test_surface_marks_what_d5_did_not_verify(surface: str, request: pytest.FixtureRequest) -> None:
+    text = request.getfixturevalue(surface)
+    assert "NOT VERIFIED" in text
+    for phrase in ("speaker and microphone", "embedding backend", "the rig"):
+        assert phrase in text, phrase
+
+
+def test_claude_md_says_d5_is_released_and_the_strip_is_not_built() -> None:
+    claude = _flat((_REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
+    assert "d5 is being built" not in claude
+    assert "on disk and unwired: web push" not in claude
+    assert "not built (planned): arrivals in the audio, the page's runs view" not in claude
+    assert "0.27.0" in claude
+    assert "the still strip is not built yet" in claude
+    assert "not verified" in claude
+    assert "docs/rollout-d5.md" in claude
+
+
+def test_the_changelog_has_the_d5_entry_and_names_the_rollback() -> None:
+    changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    start = changelog.index("## [0.27.0]")
+    section = _flat(changelog[start : changelog.index("\n## [", start + 1)])
+    assert "docs/rollout-d5.md" in section
+    assert "previous release" in section
+    assert "not built yet" in section
+    assert "not verified" in section
+
+
+def test_the_status_explain_text_names_every_d5_block() -> None:
+    text = ENTRIES[("status",)]
+    for key in ("`inlet`", "`arrivals`", "`arrival_audio`", "`push`", "`context_strip`"):
+        assert key in text, key

@@ -116,16 +116,131 @@ with memory's 0.715. **gwen.culture.dev
 needs its own Cloudflare never-cache rule** (the culture.dev zone caches everything,
 overriding `no-store`); it has one since 2026-10-24.
 
-**D5 is being built (0.26.0 is its first part; culture-agents issue 2, tracking issue 130 here;
-spec and plan in culture-agents, `docs/specs/2026-12-12-d5-embodiment-integration.md`).** On disk
-and unwired: the run book (`runs/book.py`), the arrivals store (`arrivals/store.py`), the context
-chunker (`context_chunks.py`), the local-only bus kinds `run` and `arrival`, and the event inlet
-`POST /api/inlet/event` with its own credential (503 until a control is bound). Wired: the
-`stay_silent` tool (`silence.py`), so a turn may end in chosen silence; its `silence` event is
-local only. Not built (planned): the control client, the runs lane and submit tool, a turn the
-daemon starts, arrivals in the chat and the audio, web push, the still strip on the page. Web
-push to the operator's phone was probed once with a throwaway page
-(`docs/live-test-results/2026-12-13-web-push-probe.md`).
+**D5 is built and is released as 0.27.0 (0.26.0 was its first part; culture-agents issue 2,
+tracking issue 130 here; spec and plan in culture-agents,
+`docs/specs/2026-12-12-d5-embodiment-integration.md`; the written rollout and roll back for the
+live unit is `docs/rollout-d5.md`, the operator's steps, which run nothing).** Wired: the `stay_silent` tool (`silence.py`), so a turn may end in
+chosen silence, its `silence` event local only; the runs lane (`runs/`): the cited control client,
+the run book, the lane that submits and follows runs, the tools `start_run`, `stop_run`,
+`steer_run` and `answer_run` on spoken, typed and page-recorded turns, each call gated by a
+decision model (`runs/gate.py` over `decider.py`: the gateway's `decider` role reads the operator's
+own words and the proposed action, each JSON-encoded in its own block, and for a text or choice
+answer the run's question, which is untrusted; an approval is decided on his words alone, and by
+words only the decision is sent (free text the model attached is dropped and counted); both of
+its questions must reach 0.8, and it fails closed; accuracy is what the live record in
+`docs/live-test-results/` says), and the arrivals
+store it writes; the run routes and the arrivals read (`http/run_routes.py`, behind the
+guard; the arrivals read and `POST /api/arrivals/seen` answer whenever the store exists, with the
+lane off too); `status()["runs"]`. Off unless `EMBODIMENT_RUNS_AGENT`, `_HARNESS` and `_REPOS` are set.
+Also wired: a turn the daemon starts for an arrival (`daemon/arrival_turns.py`, t17): a normal or
+urgent arrival with no turn running starts one completion with no operator words, the arrival
+inside the recalled-memory fence, `stay_silent` the only tool; it ends in a reply marked
+`started_by: "arrival"` or a chosen silence, gives way to the operator, is capped at 6 per 10
+minutes, and is OFF unless `EMBODIMENT_PROACTIVE_TURNS=on` (also `1`, `true`, `yes`; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`status()["proactive"]["switch_valid"]` false, and is off too; `status()["proactive"]`); an arrival
+during the operator's turn enters that conversation's next completion once. One turn answers one
+conversation's arrivals, in that conversation; any turn that takes the conversation supersedes it
+(the superseded completion is not cancelled). An unseen urgent arrival is shown again in the
+operator's next turns (at most 3, `daemon/arrival_fence.py`); while an arrival is in his turn,
+remember, forget, to-do marks, `ask_culture` and `fetch_source` act only on his own words. Gwen's
+replies about arrivals carry `started_by` in the window and are left out of the session summary.
+Its reply is text; an arrival is also heard (below).
+Also wired (t18): the event inlet. `POST /api/inlet/event` is opened by the inlet's own
+credential (the file `inlet-credential` in the state directory, mode 0600, read or minted at a
+start only when `EMBODIMENT_EVENT_INLET=on` (off by default, owner decision 2026-12-16; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`status()["inlet"]["switch_valid"]` false, and is off too; off, no file is read or written and the guard,
+given no credential by `main()`, refuses every caller), sent from this machine's loopback as
+`Authorization: Bearer <credential>`; the install secret does not open it and it opens nothing
+else. `arrivals/inlet.py` (`EventInlet`) decides what became of a validated event, and the
+arrival is on disk before the route answers: `accepted` (stored), `duplicate` (the id was seen:
+nothing stored), `stale` (older than 24 h: dropped), `run-known` (about a run in Gwen's run book,
+which she reads herself: dropped), `capped` (more than 60 stored in 10 minutes, or 20 from one
+source: dropped); each answers 200 and is counted in `status()["inlet"]` with `refused` (400
+`inlet-bad-event`, 400 `inlet-reserved-source` for a `source` that is the run reader's own `run`,
+503 `inlet-store-failed` so the relay retries). A relayed event is kept under its own key,
+`relay:<id>`, so no relayed id can take the arrival of a run Gwen started (`arrivals.json`
+format 2; a format 1 file is migrated when read). A stored event wakes the arrival
+worker. An event that names a conversation Gwen has goes there, unless another agent holds it
+over the mesh (counted as `agent_named_to_default`, issue 134; a turn the daemon starts for an
+arrival never runs in a mesh session, `app-arrival-turn-agent-session`); any other goes to the one
+default conversation (owner decision, 2026-12-15). With no default (none yet, or it was deleted)
+the event joins the live conversation, which becomes the default with no row written (owner
+decision, 2026-12-16; `live_adopted` in status); with no live conversation, or one another
+agent holds, it creates one, its first row the daemon's own note with `via: "event"`
+(no operator words), written once;
+the turn it starts refuses `remember`, `forget` and `set_todo_done`, as does the operator's next
+turn when the operator's own words did not ask. The text limit is one number, `MAX_TEXT_CHARS`
+(4000), in `arrivals/store.py`. The relay's own rules in culture-rules are not here.
+The default conversation (`arrivals/default.py`, `arrivals-default.json` format 1 in the state
+directory, set aside when unreadable): only the operator moves it or opens a new one, through
+`GET`/`POST /api/arrivals/default` (`http/arrival_default_routes.py`, the page's guard, never
+the inlet's credential; bodies `{"conversation_id"}`, `{"new": true}` or `{"live": true}`, the
+live conversation as the daemon names it, which may have no turn yet; every answer carries `live`;
+such a default has no log, so it is lost when that conversation is replaced, by "New conversation"
+or a restart, and the next event makes the then-live conversation the default; the page re-reads the default with the
+conversation list)
+or the page's "Events here" and "New for events"; never a conversation another agent holds over
+the mesh (409 `arrivals-default-agent`; no "Events here" on agent rows); nothing in an event
+chooses it; `status()["inlet"]["default"]` shows it and its counts.
+Seen once on a private core with typed turns
+(`docs/live-test-results/2026-12-13-runs-from-typed-turns.md`).
+Also wired (t19): an arrival in the audio (`daemon/arrival_voice.py`): a short tone, then her
+words at a gap, only while live voice is on and nobody holds the floor; `EMBODIMENT_SPEECH_LEVEL`
+is `off` (nothing is heard, the default: no tone and no words; any other value than the two below is also `off`,
+with `cap_valid` false), `normal` (normal and urgent are heard) or `urgent`; quiet is never heard.
+`status()["arrival_audio"]["state"]` says plainly that it is off and which setting turns it on.
+Words whose arrivals were all seen before the gap are dropped (counted as `seen` under `words`). It
+leaves the ears thread, barge-in and the recall head start as they are.
+Also wired (t24): web push (`push/`, `daemon/push_relay.py`, `http/push_routes.py`, with pywebpush
+and cryptography): OFF unless `EMBODIMENT_WEB_PUSH=on` (also `1`, `true`, `yes`; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`switch_valid` false, and is off too) AND `EMBODIMENT_PUBLIC_HOSTNAME` is set (the hostname alone, which
+the live unit sets for the page, does not arm it; `status()["push"]` says why it is off and
+names what is `missing`); on, a normal or urgent arrival sends one
+content-free push (a level and a count) to each subscribed browser; the page has the manifest,
+the service worker and the Push switch. Also wired (t20): the context's points for the strip
+(`daemon/context_strip.py`, `context_chunks.py`, `GET /api/context/points`): vectors and counts,
+off every turn's thread. The page (t21, t22): arrivals in the chat with the unread mark and the
+catch-up on connect, and the Runs view with its controls and history. `status()` counts it all:
+`runs`, `inlet`, `arrivals`, `proactive`, `arrival_audio`, `push`, `context_strip`, and every
+code D5 adds is a named constant listed in `embodiment explain` (`tests/test_d5_release.py` pins
+both). The state files carry format versions (`runs.json` 1, `arrivals.json` 2, the push key and
+subscriptions 1); an older store module sets a format 2 arrivals file aside, so a roll back loses
+nothing but starts with an empty arrivals list. **The still strip is not built yet** (task t23
+waits for a release of another repository): only the route that serves its points is.
+**What was run, and on what:** a development machine's test instance, not the always-on unit,
+typed turns and requests only (`docs/live-test-results/2026-12-13-*.md`); its gateway has no
+local speech or embedding backend; one web push to an iPhone from a throwaway page. **NOT
+VERIFIED:** an arrival through a real speaker and microphone, barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED until measured with a real speaker and microphone on the rig), the points against a real embedding
+backend, the page's Push switch on a phone after the probe, a real `arrivals.json` from the live
+unit through the format 2 migration, the rollout and the roll back on the live unit, and the rig.
+A long-waiting question (46 minutes) was answered through Gwen and the core's run did not
+continue: the harness had stopped waiting after about 10 minutes; culture-agents 0.22.1 fixes
+it (a core older than that cannot take an answer after about 10 minutes). Off by default (owner decision, 2026-12-15): proactive
+turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
+the runs lane (its three names) web push (`EMBODIMENT_WEB_PUSH=on`) and the event inlet (`EMBODIMENT_EVENT_INLET=on`; its credential must then also be handed to a
+relay by hand before anything arrives) (see `docs/rollout-d5.md`).
+Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
+`EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+`switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
+recorded or spoken turn (never a mesh or daemon-started turn) in which no run tool was called,
+not empty, not a chosen silence, not a failed turn's fixed text and not a spoken reply superseded
+before a word of it was voiced, its worker thread asks the gateway's decider one question
+about the reply alone (a JSON-encoded `REPLY:` block, judge-never-obey, the gate's client and
+deadline): does it claim Gwen started, stopped, steered or answered a run? At 0.8 or more a fixed
+sentence (`replies.claim_correction`, Hebrew or English) is written as Gwen's row marked
+`correction: "run-claim"`, published as a `reply` event with the same marker, both naming the
+corrected reply's `turn_ref` (minted per operator turn, on the reply row, the typed reply's
+event and chat result and the spoken turn's `transcript` event) as `corrects`; the page, the
+history fold and the voice transcript attach it by that reference, never by position. When the
+operator spoke again before the decision came, the row is written after the later reply in the
+late wording (`late=True`: it corrects an earlier reply, not the last one). It is offered
+through the Unprompted seam when the turn was spoken and live voice is on, and spoken through
+`_speak_unpublished` (one `reply` event, the marked one). A timeout, error, other shape or
+lower probability adds nothing. `status()["run_claims"]` counts it. It comes about a second after
+the reply it corrects, does not prevent it, and is measured against its own list only
+(`tests/fixtures/decider/reply-claims.json`, `scripts/measure-reply-claims.py`), run on
+2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in
+80; of 16 replies the wording was not tuned on, 13 as expected and 3 claims missed.
 
 **Shipped in 0.24.0 (#117, merged to `main` 2026-10-31;
 spec `docs/specs/2026-10-31-gwen-personas-model-choice-culture-residency.md`):
@@ -448,6 +563,8 @@ embodiment/
   mesh_judge.py         "was it for me?": a small senses call picks which ask a line answers (d7)
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
+  decider.py            the gateway's decider role (POST /v1/systemone): typed questions,
+                        a probability each, 2.5 s deadline, errors as codes, key never shown
   events.py             optional observer onto events-cli (MQTT)
   turn.py               ONE spoken turn, driven through loop.run; never silent unless the
                         model calls stay_silent; never raises
@@ -455,6 +572,31 @@ embodiment/
                         + stay_silent) + bind_tools; the additive tool seam
   silence.py            stay_silent(reason) (issue 90): the one way a turn may end silent;
                         no fallback, no degradation, its own counter and `silence` event
+  runs/                 the D5 run path, wired; off unless EMBODIMENT_RUNS_* are set:
+    config.py           RunsConfig.from_env: agent, harnesses, repos (set together), socket
+    book.py             the run book (runs.json, 0600): key and request on disk before a
+                        submit; run id, token, cursor, conversation, state (incl. `gone`)
+    lane.py             RunsLane: submit and stop within 2 s (o2), keep a plan the core may
+                        have taken and resend it by key, the lane thread, status
+    follow.py           RunReader: each unfinished run by cursor; one run's failure is its own
+                        (paused, never dropped); an arrival on disk before the cursor passes
+    tool.py             start_run / stop_run / steer_run / answer_run specs
+    gate.py             the run-control gate: the decider reads the operator's own words and
+                        the proposed action (and a text answer's question, untrusted), each
+                        JSON-encoded; asked and matches must reach 0.8; fails closed;
+                        a guardrail check, not authentication
+    control.py          RunControl: list, show, steer, stop, answer for routes and tools
+    words.py            ByWords: steer and answer from the operator's words; never guesses
+                        which question an answer is for
+    claims.py           the run-claim check: the decider reads a reply with no run tool call;
+                        a claim gets a fixed correction naming the reply it corrects;
+                        own worker; off by default
+    client.py           the control client, CITED from culture-agents' reference client
+                        (`reference/python-client/control_client.py`, commit 28495b2): stdlib
+                        only, Unix socket only, routes AST-pinned; the cited part is hash-pinned
+                        (`tests/test_runs_client_cited.py`), change it upstream first
+    client_events.py    the event follow and resume, cited with it (`control_events.py`); the
+                        two files do not import each other
   library/              the optional library read path (gwen-is-pocketchat, 0.18.0):
     client.py           GET-only by construction (AST-pinned), `gets` counter, deadline,
                         redirects refused; EMBODIMENT_LIBRARY_URL / _KEY from the env only
@@ -502,6 +644,29 @@ embodiment/
                         secret on the public Host only); the secret file, 0600, race-free
   http/server.py        loopback (or --bind-public) HTTP: static dashboard, SSE
                         projection with a last-ditch redact, control API under a deadline
+  http/run_routes.py    /api/runs (list, show, steer, stop, answer) and /api/arrivals, guarded;
+                        no response holds a token
+  arrivals/store.py     arrivals.json (0600, format 2): deduplicated by id, a relayed event
+                        under `relay:<id>`; relayed events dropped by age or a known run;
+                        the run reader's own never dropped for age; past 500, seen and
+                        relayed pruned first, an unfinished run's never; a pruned relayed
+                        id stays a duplicate for 24 h; `seen` (the operator's) and
+                        `entered` (read by a completion) kept apart
+  arrivals/default.py   the default conversation for events (arrivals-default.json, 0600, format 1)
+  http/arrival_default_routes.py  GET/POST /api/arrivals/default: read, move, new, live; guarded
+  daemon/arrival_turns.py  a turn the daemon starts for an arrival (t17): one completion, no
+                        operator words, one conversation's arrivals in the one fence,
+                        stay_silent only; gives way to the operator; capped;
+                        EMBODIMENT_PROACTIVE_TURNS (off by default)
+  daemon/arrival_fence.py  the fence: what an operator turn's completions take (oldest first,
+                        8 at most, only what was shown marked read) and the urgent repeats
+  daemon/arrival_voice.py  an arrival in the audio (t19): a tone, then her words at a gap
+  daemon/context_strip.py  the strip's points (t20): vectors and counts, chunked off the turn
+                        thread; `status()["context_strip"]`
+  daemon/push_relay.py  the push worker on an arrival; http/push_routes.py the guarded routes
+  push/                 web push (t24): keys.py (VAPID, 0600), subscriptions.py
+                        (endpoints on an allow-list of push services), service.py (level and
+                        count only; never raises), sender.py (pywebpush, the one outbound POST)
   daemon/state.py       state dir (0700), bounded log, crash-durable degradation ledger,
                         per-session transcript logs (0600)
   daemon/lifecycle.py   start/status/stop by (pid, starttime) identity; never raises
@@ -544,7 +709,7 @@ web/                    the dashboard (Vite/React/TS): live waveform, transcript
                         the wheel (t19)
 scripts/dual-review.sh  the local review harness: 35B worker drafts, 27B cortex
                         verifies cited lines; one review at a time (kept deliverable)
-tests/                  3889 tests
+tests/                  about 6500 tests
 .claude/skills/         19 skills, all vendored (cite-don't-import)
 docs/skill-sources.md   provenance ledger + re-sync procedure
 docs/live-test-results/ only senses-grounding{.md,-probe.py}: the measured

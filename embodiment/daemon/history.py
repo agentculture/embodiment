@@ -49,6 +49,9 @@ VIA_UNKNOWN = "unknown"
 #: Another agent's message over the Culture mesh (q6 = c): the speaker in an agent
 #: conversation is that agent, not the operator.
 VIA_MESH = "mesh"
+#: An event a workflow relayed through the inlet (D5 t18): the first row of a conversation
+#: it starts, and nobody's words but the daemon's own note about it. Never the operator's.
+VIA_EVENT = "event"
 #: One line per tag, carried in every export so a reader (culture-rules, the
 #: library's later quality/coherence scoring) never has to guess what a tag means.
 EVIDENCE = {
@@ -76,8 +79,14 @@ EVIDENCE = {
         "relayed: another agent's message over the Culture mesh, as its nick reported it;"
         " a record that it was sent, not evidence of who sent it or that it is true"
     ),
+    VIA_EVENT: (
+        "relayed: an event a workflow relayed to Gwen; the row is the daemon's note that it"
+        " arrived, not words of the operator and not the event's text, which is an arrival"
+    ),
 }
-_USER_VIAS = frozenset({VIA_TYPED, VIA_SPOKEN, VIA_RECORDED, VIA_UPLOADED, VIA_CLIP, VIA_MESH})
+_USER_VIAS = frozenset(
+    {VIA_TYPED, VIA_SPOKEN, VIA_RECORDED, VIA_UPLOADED, VIA_CLIP, VIA_MESH, VIA_EVENT}
+)
 #: The words the page may send for a clip (``X-Clip-Origin``).
 _CLIP_ORIGINS = frozenset({VIA_RECORDED, VIA_UPLOADED})
 
@@ -196,6 +205,69 @@ def _valid_id(conversation_id: Any) -> bool:
     )
 
 
+#: Gwen's reply in a turn the daemon started for an arrival (D5 t17), and the arrivals it
+#: answered: on the assistant row of the session log, and on the turn the page reads.
+STARTED_BY_FIELD = "started_by"
+STARTED_BY_ARRIVAL = "arrival"
+ARRIVAL_IDS_FIELD = "arrival_ids"
+_MAX_ARRIVAL_IDS = 8
+
+
+#: Gwen's correction after a reply that claimed a run action no tool performed (D5, the
+#: run-claim check, ``embodiment/runs/claims.py``): on the assistant row of the session log,
+#: on the ``reply`` bus event and on the turn the page reads, so the page draws it as a quiet
+#: line under the reply it names (:data:`CORRECTS_FIELD`).
+CORRECTION_FIELD = "correction"
+CORRECTION_RUN_CLAIM = "run-claim"
+#: An operator turn's reference (D5): minted when the turn starts, unique across restarts, on
+#: Gwen's reply row, on the typed reply's ``reply`` event and chat result, and on a spoken
+#: turn's ``transcript`` event of the operator's words.
+TURN_REF_FIELD = "turn_ref"
+#: On a correction's row and its ``reply`` event: the :data:`TURN_REF_FIELD` of the reply it
+#: corrects. The page and history attach a correction by it, never by position.
+CORRECTS_FIELD = "corrects"
+_REF_CHARS = frozenset(string.ascii_letters + string.digits + "-_")
+_MAX_REF_CHARS = 64
+
+
+def valid_ref(value: Any) -> bool:
+    """A turn reference as the daemon mints it: short, of letters, digits, ``-`` and ``_``."""
+    return isinstance(value, str) and 0 < len(value) <= _MAX_REF_CHARS and set(value) <= _REF_CHARS
+
+
+def _correction(row: dict[str, Any]) -> Optional[str]:
+    """``run-claim`` for Gwen's correction row, else None."""
+    value = row.get(CORRECTION_FIELD)
+    return value if _via(row) == VIA_GENERATED and value == CORRECTION_RUN_CLAIM else None
+
+
+def _turn_ref(row: dict[str, Any]) -> Optional[str]:
+    """The reference on Gwen's reply row (never on a correction), else None."""
+    value = row.get(TURN_REF_FIELD)
+    if _via(row) != VIA_GENERATED or _correction(row) is not None:
+        return None
+    return value if valid_ref(value) else None
+
+
+def _corrects(row: dict[str, Any]) -> Optional[str]:
+    """The reference a correction row names, else None."""
+    value = row.get(CORRECTS_FIELD)
+    return value if _correction(row) is not None and valid_ref(value) else None
+
+
+def _started_by(row: dict[str, Any]) -> Optional[str]:
+    """``arrival`` for Gwen's reply in a daemon-started turn, else None."""
+    started = row.get(STARTED_BY_FIELD)
+    return started if _via(row) == VIA_GENERATED and started == STARTED_BY_ARRIVAL else None
+
+
+def _arrival_ids(row: dict[str, Any]) -> list[str]:
+    ids = row.get(ARRIVAL_IDS_FIELD)
+    if _started_by(row) is None or not isinstance(ids, list):
+        return []
+    return [i for i in ids if isinstance(i, str) and len(i) <= _MAX_ID_CHARS][:_MAX_ARRIVAL_IDS]
+
+
 def _mesh_agent(row: dict[str, Any]) -> Optional[str]:
     """The nick of the agent a mesh turn came from, or None."""
     nick = row.get("mesh_agent")
@@ -229,6 +301,13 @@ def _turns(path: Path) -> list[dict[str, Any]]:
                 "recording": _recording(row.get("recording")),
                 "timestamps": _stamps(row.get("timestamps")),
                 "mesh_agent": _mesh_agent(row),
+                # Gwen's reply in a turn the daemon started for an arrival (D5 t17)
+                STARTED_BY_FIELD: _started_by(row),
+                ARRIVAL_IDS_FIELD: _arrival_ids(row),
+                # Gwen's correction after a reply that claimed a run action (D5)
+                CORRECTION_FIELD: _correction(row),
+                TURN_REF_FIELD: _turn_ref(row),
+                CORRECTS_FIELD: _corrects(row),
                 # what the turn DID (tool outcomes), restored into the window with it
                 "actions": (
                     [a for a in row.get("actions") or [] if isinstance(a, str)][:8]

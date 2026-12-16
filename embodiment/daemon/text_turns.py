@@ -572,9 +572,11 @@ class TextTurns:
 
         if session is not None:
             generated = history.stamps(history.stamp(history.STAMP_GENERATED, time.time()))
-            self._session_call(
-                lambda: session.add_assistant(reply, metadata={"timestamps": generated})
-            )
+            metadata: dict[str, Any] = {"timestamps": generated}
+            ref = getattr(result, history.TURN_REF_FIELD, None)
+            if history.valid_ref(ref):
+                metadata[history.TURN_REF_FIELD] = ref  # what a correction names (D5)
+            self._session_call(lambda: session.add_assistant(reply, metadata=metadata))
         return TextTurnResult(True, reply=reply, turn_serial=_turn_serial(result))
 
     def _session_call(self, call: Callable[[], Any]) -> None:

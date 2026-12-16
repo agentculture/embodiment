@@ -353,6 +353,85 @@ Released in 0.24.0 (#117, merged 2026-10-31); measured only where stated.
   `remember`/`forget` call rate, voice latency per role and for the translator,
   and mesh answer latency.
 
+## D5: runs, arrivals, push and the strip's points (0.27.0)
+
+Built in 0.27.0 (D5 of culture-agents issue 2; tracking issue 130 here); `docs/rollout-d5.md` is
+the written rollout and roll back, for the operator, and runs nothing.
+
+- **Runs.** Off unless `EMBODIMENT_RUNS_AGENT`, `EMBODIMENT_RUNS_HARNESS` and
+  `EMBODIMENT_RUNS_REPOS` are all set. The tools `start_run`, `stop_run`, `steer_run` and
+  `answer_run` are offered only on the operator's own spoken, typed and page-recorded turns,
+  and each call is decided by the gateway's `decider` role, never by word rules; it fails
+  closed. The run routes, a run's History and the page's Runs view with its controls.
+- **Arrivals.** What runs and relays report back: the event inlet (`POST /api/inlet/event`,
+  its own credential), `arrivals.json` (format 2), arrivals in the chat with the unread mark
+  and the catch-up on connect, a turn the daemon starts for an arrival (off by default;
+  `EMBODIMENT_PROACTIVE_TURNS=on` turns it on), and an arrival in the audio (a tone, then her
+  words at a gap, only while live voice is on; off by default, `EMBODIMENT_SPEECH_LEVEL=normal`
+  or `urgent` turns it on). With no D5 setting an upgrade changes nothing Gwen does; `status()`
+  shows `proactive.enabled` false and `arrival_audio.enabled` false.
+- **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
+  `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
+  not); the payload is a level and a count, never content.
+- **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`,
+  `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
+  `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
+  too. With the inlet's switch off (the default) a start reads and writes no
+  `inlet-credential` file and the inlet refuses every caller.
+- **The default conversation for events** (owner decision, 2026-12-15). An event that names no
+  conversation, one Gwen does not have, or one another agent holds over the mesh, goes to one
+  default conversation; with none yet, the first such event joins the live conversation, the
+  one the operator is in, and it becomes the default (owner decision, 2026-12-16; with no live
+  conversation, or one another agent holds, the event opens a new one with one first row); an event that names a
+  conversation she has goes there. The
+  operator moves the default (**Events here** on a conversation of the operator's, never one
+  another agent holds over the mesh, **Now** included before it has
+  a turn: such a default has no log, so it is lost when **New conversation** or a restart
+  replaces that conversation, and the next event makes the live conversation of that moment the default) or opens a new one
+  (**New for events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
+  event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
+  `status()["inlet"]["default"]` shows it.
+- **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` turns it on (it
+  needs the runs lane). After a reply of the operator's own turn in which no run tool was
+  called, the gateway's decision model is asked whether the reply claims that Gwen started,
+  stopped, steered or answered a run; when it says so (0.8 or more) a fixed correction is added
+  for the reply it corrects, which it names by reference: in the transcript, on the page as a
+  quiet line under that reply (also when a message was sent before the decision came; then its
+  words say it corrects an earlier reply, not the last one), and, for a spoken turn with live
+  voice on, in her voice at a gap. A slow, failed or unclear check adds
+  nothing. The correction comes about a second after the reply and does not prevent it. It is
+  measured against its own list of replies only (`scripts/measure-reply-claims.py`), last
+  on 2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in 80; of 16 replies the wording was not tuned on, 13 as expected, and 3 claims missed, 2 of them claims that name no action; `status()["run_claims"]` counts it.
+- **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
+  context, no text. **The still strip itself, the picture on top of the chat, is not built
+  yet** (it waits for a release of another repository).
+- **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
+  `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
+  code (`embodiment explain` lists them).
+- **Left alone.** `mesh_client.py`, the ears thread, barge-in and the loop call in `turn.py`
+  are not changed, and a test pins their source. A turn another agent starts on the mesh is
+  offered no run tool.
+
+**What was run, and on what.** On a development machine's test instance, not the always-on
+unit: typed turns against a real gateway model and a private culture-agents core (runs started,
+stopped and answered; an answer sent 46 minutes after a run's question was accepted by the core
+and the run did not continue: the harness had stopped waiting after about 10 minutes. The fix
+is in culture-agents 0.22.1, which holds a question for the worker's 12 hours and refuses an
+answer the harness no longer waits for; with a core older than that, a question that waited
+longer than about 10 minutes cannot be answered), relayed events through the
+inlet, the decision model's gate measured over 121 sentences (117 as expected, no wrong act in
+the last run; the questions were tuned on the same sentences, so that says how well it fits the
+list, not how it does on new ones), and one web push to an iPhone from a throwaway page (`docs/live-test-results/2026-12-13-*.md`).
+The gateway there has no local speech or embedding backend.
+
+**NOT VERIFIED:** an arrival heard through a real speaker and microphone; barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no
+further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED
+until measured with a real speaker and microphone on the rig); the strip's points
+against a real embedding backend; the page's Push switch on a phone after the probe (the probe
+used a throwaway page, not this daemon); a real `arrivals.json` from the live unit through the
+format 2 migration; the rollout and the roll back on the live unit; the rig (every D5 run above
+was a typed turn or a request, not the room).
+
 ## Boundaries
 
 - **Hebrew is the only voice.** Listening and speaking are Hebrew, matching the deployed audio
@@ -396,13 +475,17 @@ absence, not an implication.
   only, at most 2 MB and 15 s, the text fenced as untrusted like library text.
   This is Gwen's first reach outside the rig. Spoken turns keep today's path.
   `ask_culture` posts one question to a listed mesh channel and the answer
-  comes back later. Nothing else — no shell, no files, no Qwen Code, and no
+  comes back later. `stay_silent` lets a turn end in chosen silence, and `start_run`, `stop_run`,
+  `steer_run` and `answer_run` (only with the runs lane configured, only on the operator's own
+  turns, each decided by the gateway's decision model) dispatch runs on the culture-agents core.
+  Nothing else — no shell, no files, no Qwen Code, and no
   tool that writes to the library. Gwen cannot act on anything outside her own memory, her own
   conversations and her read of the library and the pages it links.
 - **Vision.** The session is audio-only; `senses` does not advertise image
   understanding on this rig.
 - **A face.** The waveform is a compact strip beside the chat; a
-  speech-driven face is later.
+  speech-driven face is later. **The still strip** (the context's points drawn on top of the
+  chat) is not built yet; only the route that serves its points is.
 - **Live realtime voice and speech-to-speech.** The phone is control, text, and
   uploaded or recorded clips (transcribed by `stt`); there is no live voice from
   the browser. The dashboard's **Live** button turns on the rig's room

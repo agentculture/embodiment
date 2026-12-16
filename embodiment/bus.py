@@ -1053,6 +1053,15 @@ class Bus:
 
     # ── public: publish / subscribe ─────────────────────────────────────────
 
+    def add_redact(self, *values: str) -> None:
+        """Add secrets learned after start (a run token, D5 c75) to ``redact``: from now
+        on an event carrying one is refused like one carrying the gateway key."""
+        fresh = tuple(v for v in values if isinstance(v, str) and v)
+        if not fresh:
+            return
+        with self._lock:
+            self._redact = tuple(dict.fromkeys((*self._redact, *fresh)))
+
     def publish(self, kind: str, data: Optional[dict[str, Any]] = None) -> Optional[Event]:
         """Validate, then deliver *data* as one ``kind`` event. Never raises (C3).
 

@@ -19,7 +19,7 @@ export interface AudioClientOptions {
 /** `truncated`: the daemon stopped short of the text (X-Speak-Truncated, a cap or a deadline). */
 export type SpeakOutcome = { ok: true; blob: Blob; truncated: boolean } | { ok: false; code: string };
 export type ClipOutcome =
-  | { ok: true; transcript: string; reply: string; turnSerial: number | null; sources: ChatSource[] }
+  | { ok: true; transcript: string; reply: string; turnSerial: number | null; turnRef: string | null; sources: ChatSource[] }
   | { ok: false; code: string; status: number };
 
 function authHeaders(secret: string, base: Record<string, string>): Record<string, string> {
@@ -123,6 +123,7 @@ export async function postClip(
     transcript: typeof o.transcript === "string" ? o.transcript : "",
     reply: o.reply,
     turnSerial: typeof o.turn_serial === "number" ? o.turn_serial : null,
+    turnRef: typeof o.turn_ref === "string" && o.turn_ref ? o.turn_ref : null,
     sources: parseSources(o.sources),
   };
 }

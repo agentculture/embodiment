@@ -1,6 +1,17 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { stampDist } from "./scripts/worker-version.mjs";
+
+// The service worker is copied from public/ as it is; once the bundle is written, its version
+// is stamped in (scripts/worker-version.mjs), so a changed worker is a new version.
+const stampWorkerVersion = {
+  name: "stamp-worker-version",
+  apply: "build" as const,
+  closeBundle() {
+    stampDist("dist");
+  },
+};
 
 // The control-plane API t16 serves (POST /api/voice/start|stop,
 // POST /api/mic/mute, GET /api/status, GET /api/events for the SSE
@@ -9,7 +20,7 @@ import react from "@vitejs/plugin-react";
 const API_TARGET = process.env.EMBODIMENT_API ?? "http://127.0.0.1:8787";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), stampWorkerVersion],
   server: {
     proxy: {
       "/api": {

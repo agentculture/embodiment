@@ -25,6 +25,8 @@ import { stripCitations, splitCitations } from "../api/citations";
 import { inlineDir, inlineStrongDir, listDir, parseBlocks, textDir, type Inline, type ListBlock } from "./markdown";
 import { kindInfo } from "../api/kinds";
 import { AudioControls, SpeakButton, type ClipReply } from "./AudioControls";
+import { CorrectionLine } from "./CorrectionLine";
+import { typedCorrections } from "../api/corrections";
 import { deviceKind } from "./ReadAloud";
 
 export interface ChatProps {
@@ -45,8 +47,13 @@ export interface ChatProps {
   placeholder?: string;
   /** The earlier conversation this chat continues (d5); questions go into it. */
   conversation?: string;
-  /** That conversation's earlier turns, shown first (their sources were not kept). */
-  initialTurns?: { role: "user" | "assistant"; text: string }[];
+  /** That conversation's earlier turns, shown first (their sources were not kept). A turn
+   *  marked `correction` is drawn as a line under the reply its `corrects` names by `turnRef`
+   *  (D5, run-claim check). */
+  initialTurns?: { role: "user" | "assistant"; text: string; correction?: string | null; turnRef?: string | null; corrects?: string | null }[];
+  /** Speech events that may hold run-claim corrections (D5): each is drawn under the reply of
+   *  this chat it names by reference (only this conversation's, when `conversation` is set). */
+  corrections?: EventEnvelope<"transcript" | "reply">[];
   /** Called once per answer with the question it answered and its sources. */
   onAnswer?: (question: string, sources: ChatSource[]) => void;
   /** Start reading a cited library item aloud on this device (embodiment#107). */
@@ -59,6 +66,12 @@ export interface ChatProps {
   pollMs?: number;
   /** Streamed text by request id (d5): shown while a question of this chat is answered. */
   liveText?: LiveMap;
+  /**
+   * The arrival entries of this conversation (D5 t21): list items drawn in the thread after
+   * the turns and before the "answering" row, so one shows while a reply streams. They are
+   * not Chat's own state: an arrival never takes the conversation or waits for a turn.
+   */
+  entries?: { count: number; list: ReactNode };
 }
 
 export interface ChatMetaState {
@@ -109,6 +122,26 @@ interface Message {
   reasoning?: string;
   /** The turn ended in chosen silence: a quiet mark stands where the reply would be. */
   silent?: boolean;
+  /** The turn's reference, by which a run-claim correction names this reply (D5). */
+  turnRef?: string;
+  /** The run-claim check's correction, drawn as a quiet line under the reply (D5). */
+  correction?: string;
+}
+
+/** Earlier turns as messages; a correction row becomes a line under the reply it names by
+ *  reference (D5), wherever its row stands; one naming no reply here is not drawn. */
+function historyMessages(turns: NonNullable<ChatProps["initialTurns"]>): Message[] {
+  const out: Message[] = [];
+  turns.forEach((t, i) => {
+    if (t.correction) return;
+    out.push({ key: `h-${i}`, role: t.role, text: t.text, sources: [], turnRef: t.turnRef ?? undefined });
+  });
+  for (const t of turns) {
+    if (!t.correction || !t.corrects) continue;
+    const at = out.findIndex((m) => m.role === "assistant" && m.turnRef === t.corrects);
+    if (at >= 0) out[at] = { ...out[at], correction: t.text };
+  }
+  return out;
 }
 
 /** The reasoning that streamed while a turn was answered, folded. */
@@ -434,10 +467,12 @@ export function Chat({
   meta,
   pollMs = 3000,
   liveText = {},
+  entries,
+  corrections = [],
 }: ChatProps) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>(() => {
-    const history: Message[] = (initialTurns ?? []).map((t, i) => ({ key: `h-${i}`, role: t.role, text: t.text, sources: [] }));
+    const history: Message[] = historyMessages(initialTurns ?? []);
     // Questions asked here whose answers never reached the page (it was left, or the
     // route's clock ran out): shown again and fetched, unless the history holds them.
     const recovered: Message[] = [];
@@ -464,23 +499,44 @@ export function Chat({
   const [activeId, setActiveId] = useState<string | null>(null);
   const liveRef = useRef(liveText);
   liveRef.current = liveText;
-  const baselineSeq = useRef<number | null>(null);
+  // The reply envelopes already on the page when the operator asked, and those shown since.
+  // Envelopes, not sequence numbers: the daemon's sequence begins again at 1 when it restarts,
+  // so a number kept across a reconnect would hide late replies until the next question.
+  const baseline = useRef<WeakSet<EventEnvelope<"transcript" | "reply">> | null>(null);
   const typedSerials = useRef<Set<number>>(new Set());
-  const seen = useRef<Set<number>>(new Set());
+  const seen = useRef(new WeakSet<EventEnvelope<"transcript" | "reply">>());
+  const shownCount = useRef(0);
   const end = useRef<HTMLDivElement>(null);
+  // Run-claim corrections already drawn (D5): envelopes, never sequence numbers, which begin
+  // again when the daemon restarts.
+  const corrected = useRef(new WeakSet<EventEnvelope<"transcript" | "reply">>());
 
   useEffect(() => {
-    if (baselineSeq.current === null) return;
-    const base = baselineSeq.current;
+    const found = new Map<string, string>();
+    for (const c of typedCorrections(corrections, conversation)) {
+      if (corrected.current.has(c.envelope) || !messages.some((m) => m.turnRef === c.corrects)) continue;
+      corrected.current.add(c.envelope);
+      found.set(c.corrects, c.text);
+    }
+    if (found.size === 0) return;
+    setMessages((m) =>
+      m.map((msg) => (msg.turnRef !== undefined && found.has(msg.turnRef) ? { ...msg, correction: found.get(msg.turnRef) } : msg)),
+    );
+  }, [corrections, conversation, messages]);
+
+  useEffect(() => {
+    const base = baseline.current;
+    if (base === null) return;
     const fresh: Message[] = [];
     for (const ev of replyEvents) {
-      if (ev.kind !== "reply" || seen.current.has(ev.seq) || ev.seq <= base) continue;
+      if (ev.kind !== "reply" || seen.current.has(ev) || base.has(ev)) continue;
       const serial = ev.data.turn_serial;
       if (typeof serial !== "number") continue;
       if (typedSerials.current.size > 0 && !typedSerials.current.has(serial)) continue;
-      seen.current.add(ev.seq);
+      seen.current.add(ev);
+      shownCount.current += 1;
       fresh.push({
-        key: `ev-${ev.seq}`,
+        key: `ev-${shownCount.current}`,
         role: "assistant",
         text: String(ev.data.text ?? ""),
         sources: parseSources(ev.data.sources),
@@ -518,6 +574,7 @@ export function Chat({
             sources: outcome.value.sources,
             fallback: outcome.value.fallback,
             silent: outcome.value.silent,
+            turnRef: outcome.value.turnRef ?? undefined,
             reveal: !calmMotion(),
             reasoning: liveReasoning(liveRef.current[id]) || undefined,
           };
@@ -548,7 +605,7 @@ export function Chat({
     lastQuestion.current = text;
     setBusy(true);
     setPending(text);
-    baselineSeq.current = replyEvents.reduce((mx, e) => Math.max(mx, e.seq), 0);
+    baseline.current = new WeakSet(replyEvents);
     setMessages((m) => [...m, { key: `u-${m.length}`, role: "user", text, sources: [] }]);
     const requestId = newRequestId();
     setActiveId(requestId);
@@ -580,6 +637,7 @@ export function Chat({
           sources: outcome.value.sources,
           fallback: outcome.value.fallback,
           silent: outcome.value.silent,
+          turnRef: outcome.value.turnRef ?? undefined,
           reveal: !calmMotion(),
           reasoning: liveReasoning(liveRef.current[requestId]) || undefined,
         },
@@ -601,22 +659,21 @@ export function Chat({
     void ask(draft);
   }
 
-  function onClipReply({ transcript, reply, turnSerial, sources }: ClipReply) {
+  function onClipReply({ transcript, reply, turnSerial, turnRef, sources }: ClipReply) {
     setDegraded(null);
     setUnavailableRole(null);
-    if (baselineSeq.current === null) {
-      baselineSeq.current = replyEvents.reduce((mx, e) => Math.max(mx, e.seq), 0);
-    }
+    if (baseline.current === null) baseline.current = new WeakSet(replyEvents);
     if (turnSerial != null) typedSerials.current.add(turnSerial);
     onAnswer?.(transcript, sources ?? []);
     setMessages((m) => [
       ...m,
       { key: `u-${m.length}`, role: "user", text: transcript, sources: [] },
-      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [] },
+      { key: `a-${m.length + 1}`, role: "assistant", text: reply, sources: sources ?? [], turnRef: turnRef ?? undefined },
     ]);
   }
 
-  const empty = messages.length === 0;
+  // A conversation an event started is not empty: its entries are its first lines.
+  const empty = messages.length === 0 && !entries?.count;
   // Unavailable only while the refused role is still the chosen one (a switch clears it at once).
   const unavailable =
     degraded === MODEL_UNAVAILABLE && unavailableRole !== null && (unavailableRole === (settings?.model ?? "") || !settings?.model)
@@ -673,6 +730,7 @@ export function Chat({
                   Fixed reply: the model&apos;s answer was not used (<code>{m.fallback}</code>).
                 </p>
               )}
+              {m.correction && <CorrectionLine text={m.correction} />}
               <div className="answer-tools">
                 <SpeakButton text={stripCitations(m.text, m.sources.length)} secret={secret} clientOptions={clientOptions} />
                 {m.sources.length > 0 && (
@@ -690,6 +748,7 @@ export function Chat({
             </li>
           ),
         )}
+        {entries?.list}
         {pending && (
           <li className="turn turn--a turn--pending" aria-label="Gwen is answering">
             <p className="answer answer--pending">Reading your library</p>

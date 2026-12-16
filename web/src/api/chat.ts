@@ -33,6 +33,8 @@ export interface ChatReply {
   reply: string;
   sources: ChatSource[];
   turnSerial: number | null;
+  /** The turn's reference, by which a run-claim correction names this reply (D5), or null. */
+  turnRef: string | null;
   /** Set when a fixed text stood in for the model's answer: the reason's code. */
   fallback: string | null;
   /** The turn ended in chosen silence (stay_silent): no reply, by choice. The reason stays local. */
@@ -150,6 +152,7 @@ function parseReply(result: Record<string, unknown> | null): ChatReply | null {
     reply: result.reply,
     sources: parseSources(result.sources),
     turnSerial: num(result.turn_serial),
+    turnRef: typeof result.turn_ref === "string" && result.turn_ref ? result.turn_ref : null,
     fallback: typeof result.fallback === "string" && result.fallback ? result.fallback : null,
     silent: result.silent === true,
   };

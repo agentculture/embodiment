@@ -26,6 +26,8 @@ export interface ClipReply {
   reply: string;
   /** Serial of the turn the clip started, when the daemon reports one. */
   turnSerial?: number | null;
+  /** The turn's reference, by which a run-claim correction names this reply (D5). */
+  turnRef?: string | null;
   /** The clip answer's cited sources, as chat's (library citations open the reader). */
   sources?: ChatSource[];
 }
@@ -116,7 +118,7 @@ export function AudioControls({ secret, onReply, clientOptions, live, conversati
     const out = await postClip(clip, secret, clientOptions, durationS, conversation, origin, atMs, settings);
     if (out.ok) {
       setError(null);
-      onReply({ transcript: out.transcript, reply: out.reply, turnSerial: out.turnSerial, sources: out.sources });
+      onReply({ transcript: out.transcript, reply: out.reply, turnSerial: out.turnSerial, turnRef: out.turnRef, sources: out.sources });
     } else {
       setError(out.code);
     }

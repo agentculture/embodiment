@@ -721,8 +721,8 @@ describe("App — every state from the committed event fixtures", () => {
     const health = within(bar).getByRole("status");
     const nav = within(bar).getByRole("navigation", { name: "Views" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["Ask", "Library", "To-dos", "Stats", "Personas"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#ask", "#library", "#todos", "#stats", "#personas"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Ask", "Runs", "Library", "To-dos", "Stats", "Personas"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#ask", "#runs", "#library", "#todos", "#stats", "#personas"]);
     expect(brand.getAttribute("href")).toBe("#ask");
     expect(health).toHaveAttribute("data-status", "connecting");
 

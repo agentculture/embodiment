@@ -115,6 +115,31 @@ describe("Chat", () => {
     expect(screen.queryByText(/old/)).toBeNull();
   });
 
+  it("shows a follow-up after a daemon restart, whose sequence begins again at 1", async () => {
+    const fetchFn = fetchOk({ reply: "first", sources: [], turn_serial: 7 });
+    const before = reply(40, 3, "old");
+    const { rerender } = render(<Chat replyEvents={[before]} clientOptions={{ fetchFn }} />);
+    await send("remember x");
+    await screen.findByText(/first/);
+    // the daemon restarted: its bus counts from 1 again, below the 40 seen before the ask
+    rerender(<Chat replyEvents={[before, reply(2, 7, "I stored that")]} clientOptions={{ fetchFn }} />);
+    expect(await screen.findByText(/I stored that/)).toBeInTheDocument();
+    expect(screen.queryByText(/old/)).toBeNull();
+  });
+
+  it("shows two follow-ups that carry the same sequence number across a restart", async () => {
+    const fetchFn = fetchOk({ reply: "first", sources: [], turn_serial: 7 });
+    const { rerender } = render(<Chat replyEvents={[]} clientOptions={{ fetchFn }} />);
+    await send("remember x");
+    await screen.findByText(/first/);
+    const one = reply(2, 7, "stored before the restart");
+    rerender(<Chat replyEvents={[one]} clientOptions={{ fetchFn }} />);
+    await screen.findByText(/stored before the restart/);
+    rerender(<Chat replyEvents={[one, reply(2, 7, "stored after the restart")]} clientOptions={{ fetchFn }} />);
+    expect(await screen.findByText(/stored after the restart/)).toBeInTheDocument();
+    expect(screen.getAllByText(/stored before the restart/)).toHaveLength(1);
+  });
+
   it("sends the held secret whatever the page host is", async () => {
     const fetchFn = fetchOk({ reply: "ok", sources: [] });
     render(<Chat secret="held" clientOptions={{ fetchFn }} />);

@@ -19,6 +19,12 @@ export interface HistoryTurn {
   role: "user" | "assistant";
   text: string;
   ts: number | null;
+  /** `run-claim` on Gwen's correction after a reply that claimed a run action (D5), else null. */
+  correction: string | null;
+  /** The reference of Gwen's reply (`turn_ref`), by which a correction names it (D5), else null. */
+  turnRef: string | null;
+  /** On a correction: the `turn_ref` of the reply it corrects (D5), else null. */
+  corrects: string | null;
 }
 
 export type HistoryOutcome<T> = { ok: true; value: T } | { ok: false; code: string };
@@ -91,7 +97,14 @@ export async function fetchConversation(
   for (const raw of out.value.turns) {
     const o = rec(raw);
     if (!o || (o.role !== "user" && o.role !== "assistant")) continue;
-    turns.push({ role: o.role, text: str(o.text), ts: num(o.ts) });
+    turns.push({
+      role: o.role,
+      text: str(o.text),
+      ts: num(o.ts),
+      correction: str(o.correction) || null,
+      turnRef: str(o.turn_ref) || null,
+      corrects: str(o.corrects) || null,
+    });
   }
   return { ok: true, value: { conversation, turns } };
 }

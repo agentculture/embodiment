@@ -23,6 +23,14 @@ route                   guarded   what it is
 ``GET /api/library/search?q=``  **yes**  ``{"hits": [...]}`` (503 down)
 ``GET /api/todos``         **yes**   ``{"groups": [...]}``
 ``POST /api/todos/{id}``   **yes**   ``{"done": true|false}``: mark one to-do (d16)
+``GET /api/runs``          **yes**   ``{"runs": [...]}``: the runs lane's runs (D5 t16)
+``GET /api/runs/{id}``     **yes**   one run with its pending questions
+``GET /api/runs/{id}/events``  **yes**  a run's History, projected (D5 t22)
+``POST /api/runs/{id}/steer|stop|answer``  **yes**  steer, stop or answer a run
+``GET /api/arrivals?after=&since=&unseen=``  **yes**  arrivals after an id or a time
+``POST /api/arrivals/seen``  **yes**  ``{"ids": [...]}``: mark arrivals seen
+``GET|POST /api/arrivals/default``  **yes**  the default conversation for events: read, move, new
+``GET /api/context/points``  **yes**  the context's points for the strip: vectors, no text (D5 t20)
 ``GET /api/reading``       **yes**   ``{"positions": [...]}``: Gwen's saved reading positions
 ``GET /api/reading/{id}/next?section=&paragraph=``  **yes**  one unit, or ``{"done": true}``
 ``POST /api/reading/{id}/heard``  **yes**  ``{"position"}`` -> ``{"moved", "cursor"}``
@@ -123,14 +131,19 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import unquote
 
+from embodiment.arrivals import store as arrivals_store
 from embodiment.cli._errors import EXIT_ENV_ERROR, EXIT_USER_ERROR, CliError
+from embodiment.daemon.history import TURN_REF_FIELD, valid_ref
 from embodiment.daemon.text_turns import (
     MAX_CLIP_BYTES,
     MAX_TEXT_CHARS,
     SPEAK_DEADLINE_S,
     STT_DEADLINE_S,
 )
+from embodiment.http import arrival_default_routes as default_routes_module
 from embodiment.http import guard as guard_module
+from embodiment.http import push_routes as push_routes_module
+from embodiment.http import run_routes as run_routes_module
 from embodiment.safe_reason import describe_exception
 
 __all__ = [
@@ -338,6 +351,9 @@ DEFAULT_LIBRARY_TIMEOUT_S = LIBRARY_READ_BOUND_S + CONTROL_SLACK_S
 DEFAULT_LIBRARY_ITEM_TIMEOUT_S = LIBRARY_ITEM_BOUND_S + CONTROL_SLACK_S
 DEFAULT_LIBRARY_SEARCH_TIMEOUT_S = LIBRARY_SEARCH_BOUND_S + CONTROL_SLACK_S
 DEFAULT_TODOS_TIMEOUT_S = TODOS_READ_BOUND_S + CONTROL_SLACK_S
+#: The run routes: the lane's deadline (2 s) for each of up to two calls to the core, plus
+#: the slack. **Chosen here**, not in the spec.
+DEFAULT_RUNS_TIMEOUT_S = 2 * 2.0 + CONTROL_SLACK_S
 
 #: Longest search query accepted, in characters. A **judgement call**: a spoken-length
 #: question, far under what an embedder takes.
@@ -369,6 +385,7 @@ LIBRARY_SEARCH_ROUTE = "/api/library/search"
 TODOS_ROUTE = "/api/todos"
 #: Reading aloud, a unit at a time (embodiment#107): the library's text, never a model.
 READING_ROUTE = "/api/reading"
+CONTEXT_POINTS_ROUTE = "/api/context/points"
 _READING_ID = re.compile(r"^[A-Za-z0-9._:-]{1,160}$")
 #: Longest ``section`` / ``paragraph`` accepted, in digits.
 READING_INDEX_MAX_DIGITS = 9
@@ -399,6 +416,7 @@ _CLIP_CHUNK_BYTES = 64 * 1024
 LENGTH_REQUIRED_CODE = "http-length-required"
 #: The 404 text for a path under /api that names no route.
 UNKNOWN_ROUTE_TEXT = "no such API route"
+GET_ONLY_TEXT = "this route is GET only"
 #: A text/clip route answered a refusal from the text layer (the layer recorded why).
 TEXT_REFUSED_CODE = "http-text-route-refused"
 #: Why a stream ended at its assertion's expiry (a frame comment, not a fault).
@@ -466,6 +484,7 @@ _CONTENT_TYPES: dict[str, str] = {
     ".mjs": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": _JSON_CONTENT_TYPE,
+    ".webmanifest": "application/manifest+json",
     ".map": _JSON_CONTENT_TYPE,
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -515,9 +534,10 @@ INLET_ROUTE = guard_module.INLET_ROUTE
 #: the other fields and the JSON around them, rounded up. Over it: 413 on
 #: :data:`BODY_TOO_LARGE_CODE`, refused before the body is read.
 INLET_BODY_MAX_BYTES = 24576
-#: The longest event text the inlet accepts, in characters. **Chosen here**, not in
-#: the spec: a notice of what happened, not a document.
-INLET_TEXT_MAX_CHARS = 4000
+#: The longest event text the inlet accepts, in characters. **Chosen by the arrivals
+#: store**, not in the spec: a notice of what happened, not a document. One number, read
+#: here from the store that keeps the text, so what the route accepts is kept whole.
+INLET_TEXT_MAX_CHARS = arrivals_store.MAX_TEXT_CHARS
 #: The longest event source or type. **Chosen here.**
 INLET_NAME_MAX_CHARS = 200
 #: An event's id (and its optional run and conversation ids): a token, never free text.
@@ -683,6 +703,38 @@ class Controls:
     #: the event on and returns what the control says. Runs under
     #: :attr:`ServerConfig.control_timeout_s` on the control pool. Unbound: 503.
     event_inlet: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
+    #: The run routes and the arrivals read (D5 t16; :mod:`embodiment.http.run_routes`).
+    #: ``runs_list() -> {"ok", "runs"}``; ``run_show(run_id)``; ``run_steer(run_id,
+    #: message, key)``; ``run_stop(run_id)``; ``run_answer(run_id, question_id, body, key)``;
+    #: ``arrivals_after(after, since, unseen_only)``; ``arrivals_seen(ids)``. Each answers
+    #: ``{"ok": True, ...}`` or ``{"ok": False, "code", "http_status"}`` and never holds a
+    #: token. Unbound (no runs lane): 503 ``runs-not-configured``.
+    #: The push routes (D5 t24; :mod:`embodiment.http.push_routes`): ``push_key()``,
+    #: ``push_subscribe(subscription)``, ``push_unsubscribe(endpoint)``; each answers
+    #: ``{"ok": True, ...}`` or ``{"ok": False, "code", "http_status"}`` and never an
+    #: endpoint. Unbound (no public hostname): 503 ``push-not-configured``.
+    push_key: Optional[Callable[[], dict[str, Any]]] = None
+    push_subscribe: Optional[Callable[[Any], dict[str, Any]]] = None
+    push_unsubscribe: Optional[Callable[[Any], dict[str, Any]]] = None
+    runs_list: Optional[Callable[[], dict[str, Any]]] = None
+    run_show: Optional[Callable[[str], dict[str, Any]]] = None
+    #: ``run_events(run_id)``: a run's History, projected (``GET /api/runs/{id}/events``).
+    run_events: Optional[Callable[[str], dict[str, Any]]] = None
+    run_steer: Optional[Callable[..., dict[str, Any]]] = None
+    run_stop: Optional[Callable[[str], dict[str, Any]]] = None
+    run_answer: Optional[Callable[..., dict[str, Any]]] = None
+    arrivals_after: Optional[Callable[..., dict[str, Any]]] = None
+    arrivals_seen: Optional[Callable[[list[str]], dict[str, Any]]] = None
+    #: The default conversation for events (owner decision, 2026-12-15;
+    #: :mod:`embodiment.http.arrival_default_routes`): ``arrivals_default_get()``,
+    #: ``arrivals_default_move(conversation_id)``, ``arrivals_default_new()``,
+    #: ``arrivals_default_live()`` (the daemon's live conversation); each answers
+    #: ``{"ok": True, "conversation_id", "exists", "live"}`` or ``{"ok": False, "code",
+    #: "http_status"}``. Unbound: 503 ``arrivals-default-not-configured``.
+    arrivals_default_get: Optional[Callable[[], dict[str, Any]]] = None
+    arrivals_default_move: Optional[Callable[[str], dict[str, Any]]] = None
+    arrivals_default_new: Optional[Callable[[], dict[str, Any]]] = None
+    arrivals_default_live: Optional[Callable[[], dict[str, Any]]] = None
     #: ``chat_result(request_id) -> {"state": "pending"|"done"|"unknown", "result"}``:
     #: ``GET /api/chat/{request_id}``, a typed answer that outlived its request.
     chat_result: Optional[Callable[[Any], dict[str, Any]]] = None
@@ -715,6 +767,9 @@ class Controls:
     #: ``reading_clear(item_id) -> {"cleared"}``. Any may answer ``{"error": code}``
     #: with a library code (404 / 410 / 503).
     reading_list: Optional[Callable[[], dict[str, Any]]] = None
+    #: ``context_points() -> {"state", "current", "version", "points": [...], ...}``: the
+    #: strip's points (D5 t20); answers from a snapshot and never chunks on the caller.
+    context_points: Optional[Callable[[], dict[str, Any]]] = None
     reading_next: Optional[Callable[..., dict[str, Any]]] = None
     reading_heard: Optional[Callable[[str, Any], dict[str, Any]]] = None
     reading_clear: Optional[Callable[[str], dict[str, Any]]] = None
@@ -766,6 +821,9 @@ class ServerConfig:
     library_item_timeout_s: float = DEFAULT_LIBRARY_ITEM_TIMEOUT_S
     library_search_timeout_s: float = DEFAULT_LIBRARY_SEARCH_TIMEOUT_S
     todos_timeout_s: float = DEFAULT_TODOS_TIMEOUT_S
+    #: A run route may make two calls to the core (a read, then the send): twice the lane's
+    #: deadline, plus the control slack.
+    runs_timeout_s: float = DEFAULT_RUNS_TIMEOUT_S
     #: A reading call may fetch the item's ``/text``: the item read's bound.
     reading_timeout_s: float = DEFAULT_LIBRARY_ITEM_TIMEOUT_S
     text_body_max_bytes: int = TEXT_BODY_MAX_BYTES
@@ -860,7 +918,12 @@ class _HttpServer(ThreadingHTTPServer):
         self.app._degrade("http-handler-crashed", "a request handler raised out of its own guard")
 
 
-class _Handler(BaseHTTPRequestHandler):
+class _Handler(
+    run_routes_module.RunRoutes,
+    push_routes_module.PushRoutes,
+    default_routes_module.ArrivalDefaultRoutes,
+    BaseHTTPRequestHandler,
+):
     """One request. Every path through here answers or closes; none raises."""
 
     protocol_version = "HTTP/1.1"
@@ -941,6 +1004,8 @@ class _Handler(BaseHTTPRequestHandler):
         if route == READING_ROUTE or route.startswith(READING_ROUTE + "/"):
             self._reading_route(route, method)
             return True
+        if self._d5_route(route, method):
+            return True
         if _is_library_route(route):
             self._library_route(route, method)
             return True
@@ -949,9 +1014,6 @@ class _Handler(BaseHTTPRequestHandler):
             return True
         if route == MODELS_ROUTE:
             self._models_route(method)
-            return True
-        if route == INLET_ROUTE:
-            self._inlet_route(method)
             return True
         if route.startswith(CHAT_ROUTE + "/"):
             self._chat_result_route(route[len(CHAT_ROUTE) + 1 :], method)
@@ -963,6 +1025,26 @@ class _Handler(BaseHTTPRequestHandler):
             self._refuse_unread(404, "http-unknown-route", UNKNOWN_ROUTE_TEXT)
             return True
         return False
+
+    def _d5_route(self, route: str, method: str) -> bool:
+        """Answer *route* if it is one D5 added (the context's points, the inlet, runs, the
+        default conversation for events, arrivals, push); else False. The default's route
+        is asked before the arrivals', which it sits under."""
+        if route == CONTEXT_POINTS_ROUTE:
+            self._context_points_route(method)
+        elif route == INLET_ROUTE:
+            self._inlet_route(method)
+        elif _under(route, run_routes_module.RUNS_ROUTE):
+            self._runs_route(route, method)
+        elif route == default_routes_module.ARRIVALS_DEFAULT_ROUTE:
+            self._arrivals_default_route(method)
+        elif _under(route, run_routes_module.ARRIVALS_ROUTE):
+            self._arrivals_route(route, method)
+        elif _under(route, push_routes_module.PUSH_ROUTE):
+            self._push_route(route, method)
+        else:
+            return False
+        return True
 
     def _control_or_text(self, route: str, method: str) -> None:
         if method != "POST":
@@ -1359,6 +1441,19 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self._send_json(200, {"ok": True, "result": result})
 
+    def _context_points_route(self, method: str) -> None:
+        """``GET /api/context/points``: the strip's points (D5 t20), behind the guard."""
+        if method != "GET":
+            self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
+            return
+        self._read_route(
+            "api.context.points",
+            self._app.controls.context_points,
+            (),
+            self._app.config.todos_timeout_s,
+            "points",
+        )
+
     def _reading_route(self, route: str, method: str) -> None:
         """``GET /api/reading`` and ``/api/reading/{id}/{next|heard|clear}`` (embodiment#107).
 
@@ -1370,7 +1465,7 @@ class _Handler(BaseHTTPRequestHandler):
         controls = app.controls
         if route == READING_ROUTE:
             if method != "GET":
-                self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+                self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
                 return
             self._read_route(
                 "api.reading",
@@ -1454,7 +1549,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._todo_set_route(route, method)
             return
         if method != "GET":
-            self._refuse_unread(405, "http-method-not-allowed", "this route is GET only")
+            self._refuse_unread(405, "http-method-not-allowed", GET_ONLY_TEXT)
             return
         app = self._app
         config = app.config
@@ -1768,8 +1863,9 @@ class _Handler(BaseHTTPRequestHandler):
         silent: bool = False,
     ) -> None:
         """A text route's 200. ``serial`` adds ``turn_serial`` (int or null; chat and
-        clip both run a typed turn), ``sources`` the chat's cited records, ``silent``
-        the chat's ``"silent": true``, present only when the turn chose silence."""
+        clip both run a typed turn) and ``turn_ref`` (the turn's reference, or null),
+        ``sources`` the chat's cited records, ``silent`` the chat's ``"silent": true``,
+        present only when the turn chose silence."""
         if self._text_refusal(outcome) or self._layer_refusal(outcome.result):
             return
         result = outcome.result
@@ -1781,9 +1877,7 @@ class _Handler(BaseHTTPRequestHandler):
             cited = result.get("sources")
             reply["sources"] = cited if isinstance(cited, list) else []
         if serial:
-            number = result.get("turn_serial")
-            usable = isinstance(number, int) and not isinstance(number, bool)
-            reply["turn_serial"] = number if usable else None
+            reply.update(_turn_marks(result))
         if silent and result.get("silent") is True:
             reply["silent"] = True
         self._send_json(200, reply)
@@ -2127,6 +2221,23 @@ def _parse_query(path: str) -> Optional[str]:
     if not text or len(text) > LIBRARY_QUERY_MAX_CHARS or not text.isprintable():
         return None
     return text
+
+
+def _turn_marks(result: dict[str, Any]) -> dict[str, Any]:
+    """A typed turn's marks for a text route's 200: ``turn_serial`` (int or null) and
+    ``turn_ref`` (the turn's reference, which a run-claim correction names, or null)."""
+    number = result.get("turn_serial")
+    usable = isinstance(number, int) and not isinstance(number, bool)
+    ref = result.get(TURN_REF_FIELD)
+    return {
+        "turn_serial": number if usable else None,
+        TURN_REF_FIELD: ref if valid_ref(ref) else None,
+    }
+
+
+def _under(route: str, base: str) -> bool:
+    """Is *route* the base route or below it?"""
+    return route == base or route.startswith(base + "/")
 
 
 def _safe_token(kind: object) -> str:
@@ -2765,6 +2876,15 @@ class DashboardServer:
     def _count_stream_timeout(self) -> None:
         with self._lock:
             self._counters.streams_timed_out += 1
+
+    def add_redaction(self, *secrets: str) -> None:
+        """Add secrets learned after start (a run token, D5 c75) to
+        :attr:`redaction_forms`: an event carrying one is dropped from the stream."""
+        forms = redaction_forms(secrets)
+        if not forms:
+            return
+        with self._lock:
+            self.redaction_forms = tuple(dict.fromkeys((*self.redaction_forms, *forms)))
 
     def _count_secret_drop(self) -> None:
         with self._lock:

@@ -1047,6 +1047,10 @@ class HostEndpoint:
         self._np_importer = numpy_importer
 
         self._counter_lock = threading.RLock()
+        # Opening a player: one thread at a time. D5 added a second caller of play() (the
+        # arrival tone, on its own worker thread), and two threads that both saw no player
+        # each spawned one. stop_playback() (barge-in) never takes this lock.
+        self._playback_open_lock = threading.Lock()
         self._muted = False
         self._events: "deque[dict[str, object]]" = deque(maxlen=_MAX_RETAINED_EVENTS)
         self._mute_event_count = 0
@@ -1509,8 +1513,9 @@ class HostEndpoint:
             return
         if self._degradation is not None or self._closed:
             return
-        if self._playback_proc is None and not self._open_playback_process():
-            return
+        with self._playback_open_lock:
+            if self._playback_proc is None and not self._open_playback_process():
+                return
 
         chunk_bytes = bytes(frames)
         if not chunk_bytes:

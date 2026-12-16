@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#00684a" />
+    <!-- The manifest and the icon make the page installable (D5 t24). The manifest is fetched
+         with the page's credentials: behind Cloudflare Access it would be redirected without them. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Gwen</title>
   </head>
   <body>
