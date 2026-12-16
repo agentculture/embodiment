@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,7 +9,10 @@ import {
   checkPushDist,
   checkHtmlText,
   checkJsText,
+  checkViewerDist,
 } from "../scripts/check-no-external-origin.mjs";
+import { VIEWER_DIST_PATH, VIEWER_SOURCE } from "../scripts/viewer-file.mjs";
+import { VIEWER_PATH } from "./strip/viewer";
 
 describe("check-no-external-origin.mjs — detection logic", () => {
   it("passes clean, self-hosted-only index.html", () => {
@@ -262,5 +265,67 @@ describe("the service worker and the web manifest (task t24)", () => {
   const built = existsSync(join(DIST_DIR, "sw.js"));
   it.skipIf(!built)("is in the real built dist/, stamped and local", () => {
     expect(checkPushDist()).toEqual([]);
+  });
+});
+
+describe("the still strip's viewer, shipped unchanged (D5 t23, h51)", () => {
+  let scratchDir: string | null = null;
+  afterEach(() => {
+    if (scratchDir) rmSync(scratchDir, { recursive: true, force: true });
+    scratchDir = null;
+  });
+  const dist = (shipped?: string) => {
+    scratchDir = mkdtempSync(join(tmpdir(), "no-external-origin-viewer-"));
+    const source = join(scratchDir, "released.js");
+    writeFileSync(source, "window.EmbeddingsTumbler = {};");
+    if (shipped !== undefined) {
+      mkdirSync(join(scratchDir, "vendor"));
+      writeFileSync(join(scratchDir, VIEWER_DIST_PATH), shipped);
+    }
+    return { dir: scratchDir, source };
+  };
+
+  it("the page asks for the file where the build puts it", () => {
+    expect(VIEWER_PATH).toBe(`/${VIEWER_DIST_PATH}`);
+  });
+
+  it("names a missing viewer", () => {
+    const { dir, source } = dist();
+    const findings = checkViewerDist(dir, source);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain("missing");
+  });
+
+  it("flags a copy that differs from the released file by one byte", () => {
+    const { dir, source } = dist("window.EmbeddingsTumbler = {} ;");
+    expect(checkViewerDist(dir, source).some((f) => f.includes("differs"))).toBe(true);
+  });
+
+  it("passes the identical file", () => {
+    const { dir, source } = dist("window.EmbeddingsTumbler = {};");
+    expect(checkViewerDist(dir, source)).toEqual([]);
+  });
+
+  it("flags an external origin even in an identical file", () => {
+    const { dir, source } = dist('fetch("https://evil.example.com/x");');
+    writeFileSync(source, 'fetch("https://evil.example.com/x");');
+    expect(checkViewerDist(dir, source).some((f) => f.includes("evil.example.com"))).toBe(true);
+  });
+
+  it("package.json pins the release exactly", () => {
+    const pkg = JSON.parse(readFileSync(join(DIST_DIR, "..", "package.json"), "utf8"));
+    expect(pkg.dependencies["@culture.dev/embeddings-tumbler"]).toBe("0.15.0");
+  });
+
+  it("the released file is installed, at the pinned version, with no external origin", () => {
+    expect(existsSync(VIEWER_SOURCE)).toBe(true);
+    const text = readFileSync(VIEWER_SOURCE, "utf8");
+    expect(text.startsWith("/*! embeddings-tumbler 0.15.0 ")).toBe(true);
+    expect(checkJsText(text)).toEqual([]);
+  });
+
+  const built = existsSync(join(DIST_DIR, VIEWER_DIST_PATH));
+  it.skipIf(!built)("the real dist/ ships it byte for byte", () => {
+    expect(checkViewerDist()).toEqual([]);
   });
 });
