@@ -23,6 +23,7 @@ from tests.test_http_server import build as build_server
 harness = _harness
 
 K_STRIP = "context_strip"
+ENABLED, STATE, VALID, ON_WITH = "enabled", "state", "switch_valid", "turn_on_with"
 
 
 class Source:
@@ -75,7 +76,7 @@ class TestOff:
     def test_off_is_the_default(self) -> None:
         source, embedder = Source(), FakeEmbedder()
         payload = _strip(source, embedder).read()
-        assert payload["state"] == cs.STATE_OFF
+        assert payload[STATE] == cs.STATE_OFF
         assert payload["points"] == []
 
     def test_off_reads_no_context_and_embeds_nothing(self) -> None:
@@ -89,15 +90,15 @@ class TestOff:
 
     def test_off_names_the_setting(self) -> None:
         payload = _strip(Source(), FakeEmbedder()).read()
-        assert payload["turn_on_with"] == f"{cs.ENV_CONTEXT_STRIP}=on"
+        assert payload[ON_WITH] == f"{cs.ENV_CONTEXT_STRIP}=on"
         assert payload["failure"] is None
 
     def test_status_off(self) -> None:
         status = _strip(Source(), FakeEmbedder(), switch_valid=False).status()
-        assert status["enabled"] is False
+        assert status[ENABLED] is False
         assert status["switch"] == cs.ENV_CONTEXT_STRIP
-        assert status["switch_valid"] is False
-        assert status["turn_on_with"] == f"{cs.ENV_CONTEXT_STRIP}=on"
+        assert status[VALID] is False
+        assert status[ON_WITH] == f"{cs.ENV_CONTEXT_STRIP}=on"
         assert status["embedder"] is True
 
     def test_status_says_when_no_embedder_is_bound(self) -> None:
@@ -111,18 +112,18 @@ class TestOn:
         strip = _strip(source, embedder, enabled=True)
         strip.read()  # the first read starts the refresh (synchronous here)
         payload = strip.read()
-        assert payload["state"] == cs.STATE_READY
+        assert payload[STATE] == cs.STATE_READY
         assert len(payload["points"]) == 1
         assert embedder.calls >= 1
 
     def test_status_on(self) -> None:
         status = _strip(Source(), FakeEmbedder(), enabled=True).status()
-        assert status["enabled"] is True
-        assert status["switch_valid"] is True
+        assert status[ENABLED] is True
+        assert status[VALID] is True
 
     def test_on_the_payload_has_no_switch_hint(self) -> None:
         payload = _strip(Source(), FakeEmbedder(), enabled=True).read()
-        assert "turn_on_with" not in payload
+        assert ON_WITH not in payload
 
 
 class TestTheDaemon:
@@ -148,20 +149,20 @@ class TestTheDaemon:
         finally:
             page.server.shutdown(2.0)
         assert status == 200
-        assert json.loads(raw)["state"] == cs.STATE_OFF
+        assert json.loads(raw)[STATE] == cs.STATE_OFF
         assert embedder.calls == calls_after_turn
-        assert h.app.status()[K_STRIP]["enabled"] is False
+        assert h.app.status()[K_STRIP][ENABLED] is False
         assert h.app.status()[K_STRIP]["refreshes"] == 0
 
     def test_on_the_daemon_serves_points(self, harness: Any) -> None:
         h = self._daemon(harness, FakeEmbedder(), context_strip=True)
         h.app.controls().chat("golf?")
-        assert h.app.status()[K_STRIP]["enabled"] is True
-        assert h.app.controls().context_points()["state"] != cs.STATE_OFF
+        assert h.app.status()[K_STRIP][ENABLED] is True
+        assert h.app.controls().context_points()[STATE] != cs.STATE_OFF
 
     def test_an_invalid_word_reaches_status(self, harness: Any) -> None:
         h = self._daemon(harness, FakeEmbedder(), context_strip_valid=False)
-        assert h.app.status()[K_STRIP]["switch_valid"] is False
+        assert h.app.status()[K_STRIP][VALID] is False
 
     def test_the_environment_sets_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         realtime = app_module.RealtimeConfig()

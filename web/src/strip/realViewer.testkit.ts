@@ -1,6 +1,6 @@
-// Tests only: the released viewer's file, read from the installed package and evaluated as the
-// classic script the page loads, so the tests run the real code, not a stand-in.
-import { readFileSync } from "node:fs";
+// Tests only: the released viewer's file, loaded from the installed package (its own CommonJS
+// branch), so the tests run the real code, not a stand-in.
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { StripSet } from "./stripSet";
@@ -16,13 +16,7 @@ export interface RealApi extends TumblerApi {
   _internal: { contract: { validate(data: StripSet, base: unknown): { ok: boolean; code?: string } } };
 }
 
-/** The real API, defined on this test's window as the page's script tag would. */
+/** The real API of the file the build ships. */
 export function realViewer(): RealApi {
-  const win = window as unknown as { EmbeddingsTumbler?: RealApi };
-  delete win.EmbeddingsTumbler;
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  new Function(readFileSync(VIEWER_FILE, "utf8"))();
-  const api = win.EmbeddingsTumbler;
-  if (!api) throw new Error("the viewer's file defined no EmbeddingsTumbler");
-  return api;
+  return createRequire(import.meta.url)(VIEWER_FILE) as RealApi;
 }
