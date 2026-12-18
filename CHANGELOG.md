@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-16
+
+### Added
+
+- The still strip on top of the chat (D5 task t23; `web/src/components/ContextStrip.tsx`): a band of dots, one per chunk of the live conversation's context, coloured old to new by order, drawn by the still form of the released `@culture.dev/embeddings-tumbler` 0.15.0 (exact pin). The build copies the package's `embeddings-tumbler.js` unchanged into `web/dist/vendor/`, the page loads it from Gwen's own origin only when the strip is on, and the no-external-origin check compares the copy byte for byte with the package's file and scans it. The strip shows no text, no provenance and no control but one collapse button, which the keyboard reaches; the collapse is remembered in the browser's local storage; it takes no focus or pointer from the chat and does not move. The bar and the strip stay at the top and the input at the bottom, and only the history scrolls between them, at desktop and phone width.
+- `EMBODIMENT_CONTEXT_STRIP`, the strip's switch, off by default (the owner's rule: an upgrade changes nothing Gwen does). `on` (also `1`, `true`, `yes`) turns it on; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["context_strip"]["switch_valid"]` false, and is off too. Off, `GET /api/context/points` answers `state: "off"` with no points and starts no chunking or embedding, and the page shows no strip, keeps no space for it and asks the route once per connect.
+
+### Changed
+
+- `status()["context_strip"]["enabled"]` is now the switch; whether an embedding role is bound moved to `status()["context_strip"]["embedder"]`, beside `switch`, `switch_valid` and `turn_on_with`.
+
+### Proposed deviation (awaits the owner's confirmation)
+
+- h51 says the data handed to the viewer holds no label or text field, but the released data contract requires a `label` on every point and a model and provenance on the set. The page builds the set itself from vectors and order only: every label is the empty string, ids are the order, `text_included` is false, and the model (`gemma2-embed`) and provenance are fixed constants in `web/src/strip/stripSet.ts`; no string from the daemon's answer reaches the viewer. h51 is read as "no text of the conversation reaches the viewer".
+
+### Not verified
+
+- The live picture: the strip was looked at in a browser only with a daemon that has no embedding backend and with fixture points.
+
 ## [0.27.0] - 2026-12-15
 
 ### Added

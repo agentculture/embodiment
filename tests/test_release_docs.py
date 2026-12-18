@@ -304,9 +304,9 @@ def test_changelog_names_the_release_removal_and_its_rollback() -> None:
     assert "t9" in section
 
 
-def test_version_is_0_27_0() -> None:
+def test_version_is_0_28_0() -> None:
     pyproject = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.27.0"' in pyproject
+    assert 'version = "0.28.0"' in pyproject
 
 
 def test_choose_section_is_described_as_built() -> None:
@@ -384,8 +384,10 @@ def test_the_inlet_explain_text_states_the_numbers_the_code_uses() -> None:
 
 # --- D5 (0.27.0): what the release says it is, and what it does not claim -----------
 
-#: The still strip is not built; no surface may say it is, and each must say it is not.
-STRIP_NOT_BUILT = "the still strip"
+#: The still strip is built (t23) and off by default: each surface names it and its switch, and
+#: none still says it is not built.
+STRIP_NAME = "the still strip"
+STRIP_SWITCH = "EMBODIMENT_CONTEXT_STRIP"
 
 
 def _flat(text: str) -> str:
@@ -393,14 +395,15 @@ def _flat(text: str) -> str:
 
 
 @pytest.mark.parametrize("surface", ["readme", "explain_root"])
-def test_surface_says_what_d5_ships_and_that_the_strip_is_not_built(
+def test_surface_says_what_d5_ships_and_that_the_strip_is_off_by_default(
     surface: str, request: pytest.FixtureRequest
 ) -> None:
     text = _flat(request.getfixturevalue(surface))
     assert "not built yet: the page's runs view" not in text
     assert "0.27.0" in text
-    assert STRIP_NOT_BUILT in text
-    assert "is not built yet" in text
+    assert STRIP_NAME in text
+    assert STRIP_SWITCH.lower() in text
+    assert "is not built yet" not in text
     assert "docs/rollout-d5.md" in text
 
 
@@ -412,13 +415,14 @@ def test_surface_marks_what_d5_did_not_verify(surface: str, request: pytest.Fixt
         assert phrase in text, phrase
 
 
-def test_claude_md_says_d5_is_released_and_the_strip_is_not_built() -> None:
+def test_claude_md_says_d5_is_released_and_the_strip_is_built() -> None:
     claude = _flat((_REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
     assert "d5 is being built" not in claude
     assert "on disk and unwired: web push" not in claude
     assert "not built (planned): arrivals in the audio, the page's runs view" not in claude
     assert "0.27.0" in claude
-    assert "the still strip is not built yet" in claude
+    assert "the still strip is not built yet" not in claude
+    assert STRIP_SWITCH.lower() in claude
     assert "not verified" in claude
     assert "docs/rollout-d5.md" in claude
 

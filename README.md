@@ -402,9 +402,13 @@ the written rollout and roll back, for the operator, and runs nothing.
   nothing. The correction comes about a second after the reply and does not prevent it. It is
   measured against its own list of replies only (`scripts/measure-reply-claims.py`), last
   on 2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`): no clear reply corrected in 80; of 16 replies the wording was not tuned on, 13 as expected, and 3 claims missed, 2 of them claims that name no action; `status()["run_claims"]` counts it.
-- **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
-  context, no text. **The still strip itself, the picture on top of the chat, is not built
-  yet** (it waits for a release of another repository).
+- **The still strip** (task t23, after 0.27.0). A band of dots on top of the chat, one per
+  chunk of the live conversation's context, drawn by the released embeddings-tumbler viewer's
+  still form, shipped unchanged from Gwen's own origin; no text, one collapse control, and it
+  does not move. Off by default: `EMBODIMENT_CONTEXT_STRIP=on` (also `1`, `true`, `yes`) turns it
+  on; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+  `switch_valid` false, and is off too. Off, `GET /api/context/points` answers `off` and
+  nothing is chunked or embedded; on, it serves vectors and counts of the live context, no text.
 - **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
   `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
   code (`embodiment explain` lists them).
@@ -427,7 +431,8 @@ The gateway there has no local speech or embedding backend.
 **NOT VERIFIED:** an arrival heard through a real speaker and microphone; barge-in stopping an arrival's words within 0.2 seconds (o10; the tests show only that no
 further sentence is spoken and the daemon's barge-in path ran, against fakes: it is NOT VERIFIED
 until measured with a real speaker and microphone on the rig); the strip's points
-against a real embedding backend; the page's Push switch on a phone after the probe (the probe
+against a real embedding backend, and so the still strip's live picture (it was looked at only
+with fixture points); the page's Push switch on a phone after the probe (the probe
 used a throwaway page, not this daemon); a real `arrivals.json` from the live unit through the
 format 2 migration; the rollout and the roll back on the live unit; the rig (every D5 run above
 was a typed turn or a request, not the room).
@@ -485,7 +490,7 @@ absence, not an implication.
   understanding on this rig.
 - **A face.** The waveform is a compact strip beside the chat; a
   speech-driven face is later. **The still strip** (the context's points drawn on top of the
-  chat) is not built yet; only the route that serves its points is.
+  chat) is a picture of the context, not a face, and is off unless `EMBODIMENT_CONTEXT_STRIP=on`.
 - **Live realtime voice and speech-to-speech.** The phone is control, text, and
   uploaded or recorded clips (transcribed by `stt`); there is no live voice from
   the browser. The dashboard's **Live** button turns on the rig's room

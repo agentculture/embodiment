@@ -1,7 +1,7 @@
 # Rolling D5 out, and rolling it back
 
 This is the written procedure for moving the live Gwen unit from the previous release
-(0.26.0) to the D5 release (0.27.0), and back. It is for the operator. The document runs
+(0.26.0) to the D5 release (0.27.0; 0.28.0 adds the strip), and back. It is for the operator. The document runs
 nothing: every step is taken by hand, on the live machine, by the person who owns it, and
 nothing here is a script to paste. **With no D5 setting an upgrade to 0.27.0 changes nothing Gwen does** (owner decision, 2026-12-15): every lane below is off until the operator turns it on. It names no machine and holds no secret: the example
 node name used where one is needed is `thor`.
@@ -17,10 +17,9 @@ exists, treat every step as unproven and watch the checks.
 A runs lane (Gwen starts, steers, stops and answers runs on the culture-agents core, each
 call gated by the gateway's decision model), the event inlet and the arrivals store (what
 runs and relays report back), turns the daemon starts for an arrival, an arrival in the
-audio, web push to a phone, the context's points for a strip (`GET /api/context/points`),
-and the page's arrivals, Runs view and Push switch. **The still strip itself, the picture on
-top of the chat that draws the points, is not built yet** (it waits for a release of
-another repository); only the route that serves its points is.
+audio, web push to a phone, the still strip on top of the chat with the context's points it
+draws (`GET /api/context/points`), and the page's arrivals, Runs view and Push switch. The
+strip is off until `EMBODIMENT_CONTEXT_STRIP=on` (0.28.0, task t23).
 
 ## The settings, and what each one does by default
 
@@ -34,6 +33,7 @@ default in the second column. **Every lane is off by default.**
 | `EMBODIMENT_RUNS_SOCKET` | unset: the control client finds the core's socket as the `agents` command does | The core's control socket. |
 | `EMBODIMENT_RUNS_DECIDER_DOMAIN` | `general` | The domain of the gateway's `decider` role that gates every run tool call. The gate is on whenever the lane is; with no decider on the gateway, or not this domain, run control is off (`run-refused-no-decider`). There is no ungated mode. |
 | `EMBODIMENT_EVENT_INLET` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns the event inlet on: at that start the daemon reads the file `inlet-credential` (mode 0600) in the state directory, or mints it when there is none, and `POST /api/inlet/event` (served from this machine's loopback) accepts a caller that presents its contents. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["inlet"]["switch_valid"]` false, and is off too. Off, no credential file is read or written (an upgrade adds no file to the state directory), the inlet refuses every caller with 401 `http-refused-inlet-credential`, a credential file left by an earlier start is kept and not used, `status()["inlet"]["enabled"]` is false and `turn_on_with` names the setting. On, nothing shows or sends the file: **no event can arrive until the operator also hands it to a relay by hand** (a relay is configured in culture-rules, not here). |
+| `EMBODIMENT_CONTEXT_STRIP` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on the still strip: the page draws a band of dots on top of the chat, one per chunk of the live conversation's context, from `GET /api/context/points`, and the daemon chunks and embeds the context off the turn's thread to serve them (vectors only, never text). `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["context_strip"]["switch_valid"]` false, and is off too. Off, the route answers `state: "off"` with no points and starts no chunking or embedding, `status()["context_strip"]["enabled"]` is false and `turn_on_with` names the setting, and the page shows no strip, keeps no space for it and asks the route once per connect. |
 | `EMBODIMENT_PROACTIVE_TURNS` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns it on: a normal or urgent arrival the operator has not seen starts one completion with no operator words (at most 6 per 10 minutes). `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["proactive"]["switch_valid"]` false, and is off too. Off, `status()["proactive"]["enabled"]` is false and `turn_on_with` names the setting; arrivals are still stored and still enter the operator's next turn. |
 | `EMBODIMENT_SPEECH_LEVEL` | **off** (unset: no tone, no words) | `normal` lets normal and urgent arrivals be heard, `urgent` only urgent ones; `off` is the default. To turn arrival audio fully off, unset it or set it to `off`: `urgent` is not off, it still plays the tone and words for an urgent arrival. Any other value is read as `off` and `status()["arrival_audio"]["cap_valid"]` reads false. Quiet is never heard. Off, `status()["arrival_audio"]` reads `enabled` false and its `state` says which setting turns it on. Arrival audio plays only while live voice is on and nobody holds the floor, and a tone comes before her words. |
 | `EMBODIMENT_WEB_PUSH` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns web push on, together with the public hostname below. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["push"]["switch_valid"]` false, and is off too. Off, `status()["push"]["enabled"]` is false, `reason` says why (`switch-off`, `switch-invalid`, `no-public-hostname`), `missing` names each setting still unset and `turn_on_with` says what turns it on; the three push routes answer `push-not-configured`, and no push key or subscription file is made. |
@@ -114,16 +114,18 @@ Take one step per start, and check the key in `embodiment status --json` (the da
 snapshot, `GET /api/status`, holds the same keys) before the next. Stop at the first check
 that does not read as stated and roll back.
 
-1. **Install 0.27.0 with no D5 setting.** The release is built with the web app (the wheel
+1. **Install 0.28.0 with no D5 setting.** The release is built with the web app (the wheel
    carries `web/dist`); a wheel built without it has no page. Start the daemon. Check:
    `status["runs"]` reads `{"enabled": false, ...}`; `status["inlet"]["enabled"]` is false
    and the state directory holds no `inlet-credential` file; `status["inlet"]` and
    `status["arrivals"]` exist with all counters at zero; `status["proactive"]["enabled"]`
    is false and `status["arrival_audio"]["enabled"]` is false; `status["push"]["enabled"]` is false and
    `status["push"]["reason"]` reads `switch-off` (the public hostname the unit already sets
-   does not turn it on); `status["run_claims"]["enabled"]` is false; no new code in
+   does not turn it on); `status["run_claims"]["enabled"]` is false;
+   `status["context_strip"]["enabled"]` is false and `status["context_strip"]["refreshes"]` stays
+   0; no new code in
    `status["degradations"]` that is not understood. Open the page: the chat, the arrivals
-   and the Runs view load (what the Runs view shows with the lane off was not checked for
+   and the Runs view load, and there is no strip on top of the chat (what the Runs view shows with the lane off was not checked for
    this document).
 2. **The inlet, with one test event from this machine.** Set `EMBODIMENT_EVENT_INLET=on` and
    start. Check: `status["inlet"]["enabled"]` is true and the state directory holds
@@ -157,14 +159,19 @@ that does not read as stated and roll back.
    the phone: `sent` moving is not the check, the notification is. A push to a phone has been
    probed once with a throwaway page and not yet with this daemon (NOT VERIFIED).
 
-The strip: `status["context_strip"]` counts the points route's reads and failures. The daemon
-always binds the gateway's embedding role, so `status["context_strip"]["enabled"]` is true even
-when the gateway serves no embedding backend. Then the first read answers `updating` and
-starts a refresh; once that refresh has failed, the strip reads `state: "unavailable"`,
+The strip: off by default, the route answers `state: "off"` and nothing is chunked. Turn it on
+with `EMBODIMENT_CONTEXT_STRIP=on` and a restart, at any step after the first, and check
+`status["context_strip"]["enabled"]` true; the page then shows the strip on top of the chat,
+with one collapse control at its top end, and only the history scrolls between it and the input.
+`status["context_strip"]` counts the points route's reads and failures. The daemon always binds
+the gateway's embedding role, so `status["context_strip"]["embedder"]` is true even when the
+gateway serves no embedding backend. Then the first read answers `updating` and starts a
+refresh; once that refresh has failed, the strip reads `state: "unavailable"`,
 `status["context_strip"]["embed_failures"]` moves, `failures` counts
-`context-strip-embed-failed`, and the route answers the state `unavailable` with that failure
-and no points.
-The picture is not built.
+`context-strip-embed-failed`, the route answers the state `unavailable` with that failure and
+no points, and the page draws an empty band. The strip was looked at only with fixture points
+and with a daemon that has no embedding backend: the live picture is NOT VERIFIED. To turn it
+off, unset the setting (or set it to `off`) and restart: nothing is kept on disk.
 
 ## What each status key counts
 
@@ -187,8 +194,8 @@ never moves is not evidence that a lane works; a counter that moves is.
 - `runs`: the run book's count per state under `runs` (`planned`, `active`, `succeeded`,
   `failed`, `cancelled`, `gone`), the lane's counters, `runs_failing`, `tool_refusals` by code
   and the `gate`'s counts.
-- `context_strip`: `enabled`, `state`, `reads`, `refreshes`, `embed_failures` and `failures`
-  by code.
+- `context_strip`: `enabled`, `switch_valid`, `embedder`, `state`, `reads`, `refreshes`,
+  `embed_failures` and `failures` by code.
 - `run_claims` (the run-claim check, beside `runs`): `enabled`, `switch_valid`, `state`,
   `asked`, `claims`, `clear`, `undecided` and `undecided_codes`, `dropped_full`,
   `corrections_written`, `closed`, `faults`, `last_latency_s`, `waiting`, `worker` and

@@ -67,7 +67,9 @@ and arrivals added), cut by meaning and embedded off every turn's thread. It hol
 counts, an `order` (oldest first) and a `version` that changes with the context, and no text. A
 request never waits for the embedding: while it runs the answer says `updating` and
 `current: false`; when the embedder fails it says `unavailable` with no points and records
-`context-strip-embed-failed`.
+`context-strip-embed-failed`. All of this only with `EMBODIMENT_CONTEXT_STRIP=on`; off (the
+default) the route answers `state: "off"` with no points and nothing is chunked or embedded, and
+the page draws no strip. On, the still strip sits on top of the chat (t23).
 Runs (D5, when the runs lane is configured; behind the same guard as every route): the page
 reads and controls a run only through the daemon: `GET /api/runs`, `GET /api/runs/{id}`
 (with the run's pending questions), `GET /api/runs/{id}/events` (the run's History: its newest
@@ -338,7 +340,7 @@ Both are in 0.26.0 (D5), and both are narrow.
   at hand; a key from `runs-submit-unconfirmed` is the run's idempotency key. The run
   routes (`/api/runs`, `/api/runs/{id}/events|steer|stop|answer`, `/api/arrivals`) are behind
   the dashboard's guard. The page's Runs view reads and controls them; the still strip that
-  draws the context's points is not built yet.
+  draws the context's points is on top of the chat when `EMBODIMENT_CONTEXT_STRIP=on`.
 - **Push to a phone.** Off by default: it needs `EMBODIMENT_WEB_PUSH=on` (or `1`, `true`,
   `yes`) and a public hostname; the hostname alone does not turn it on. On, an arrival of
   level normal or urgent sends one web push to each subscribed browser: the level word and
@@ -446,9 +448,13 @@ the written rollout and roll back, for the operator, and runs nothing.
   2026-12-15 (`docs/live-test-results/2026-12-15-reply-claims.md`) no clear reply was corrected in
   80, and of 16 replies the wording was not tuned on, 13 were judged as expected and 3 claims were
   missed.
-- **The strip's points.** `GET /api/context/points` serves vectors and counts of the live
-  context, no text. **The still strip itself, the picture on top of the chat, is not built
-  yet** (it waits for a release of another repository).
+- **The still strip** (task t23, after 0.27.0). A band of dots on top of the chat, one per
+  chunk of the live conversation's context, drawn by the released embeddings-tumbler viewer's
+  still form, shipped unchanged from Gwen's own origin; no text, one collapse control, and it
+  does not move. Off by default: `EMBODIMENT_CONTEXT_STRIP=on` (also `1`, `true`, `yes`) turns it
+  on; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
+  `switch_valid` false, and is off too. Off, `GET /api/context/points` answers `off` and
+  nothing is chunked or embedded; on, it serves vectors and counts of the live context, no text.
 - **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
   `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
   code (`embodiment explain` lists them).
@@ -590,8 +596,8 @@ absence, never an implication:
 - **An English voice** — lobes `tts` is Hebrew-only; English is text-only.
 - **Vision** — the session is audio-only.
 - **A face** — the waveform is a compact strip beside the chat. **The still strip** (the
-  context's points drawn on top of the chat) is not built yet; only the route that serves its
-  points is.
+  context's points drawn on top of the chat) is a picture of the context, not a face, and is off
+  unless `EMBODIMENT_CONTEXT_STRIP=on`.
 - **Live realtime voice and speech-to-speech** — the phone is control, text and
   uploaded or recorded clips; the Live button uses the rig's room microphone,
   not the phone's; the `BrowserEar` client and the inbound `/v1/realtime` endpoint
@@ -1011,8 +1017,9 @@ every arrival they were for had been seen by then), `waiting` and `faults`. `pus
 unset, `switch` names `EMBODIMENT_WEB_PUSH` with `switch_valid`, and `turn_on_with` says what
 turns it on), `subscriptions`, `queued`, `sent`, `failed`, `removed`, `skipped`, the
 queue's drops and `read_failures` (the key or subscriptions file could not be read for a passing
-reason: nothing moved, no key made). `context_strip` is the strip's points route: `enabled` (an
-embedder is bound),
+reason: nothing moved, no key made). `context_strip` is the strip's points route: `enabled`
+(the switch, off by default; `switch` names `EMBODIMENT_CONTEXT_STRIP`, with `switch_valid` and
+`turn_on_with`), `embedder` (an embedder is bound),
 the last `state`, `reads`, `refreshes`, `embed_failures` and `failures` by code; never a point.
 `run_claims` is the run-claim check, beside `runs` (whose `gate` holds the run-control gate's
 counters): `enabled` (off by default; `switch` names `EMBODIMENT_RUN_CLAIM_CHECK`, with

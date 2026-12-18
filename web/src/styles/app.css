@@ -47,6 +47,9 @@
   --shadow: 0 1px 2px rgba(18, 48, 31, 0.06), 0 10px 28px rgba(18, 48, 31, 0.07);
   --shadow-lift: 0 2px 6px rgba(18, 48, 31, 0.08), 0 22px 48px -12px rgba(18, 48, 31, 0.22);
   --scrim-c: rgba(18, 48, 31, 0.32);
+  /* the still strip's dots, old (cool) to new (warm): embeddings-tumbler's light ramp */
+  --still-cool: #4a6e96;
+  --still-warm: #b05c3a;
 
   --read: "Albert Sans Variable", "Noto Sans Hebrew", "Arial Hebrew", "Segoe UI", system-ui, sans-serif;
   --ui: "Albert Sans Variable", "Noto Sans Hebrew", "Arial Hebrew", "Segoe UI", system-ui, sans-serif;
@@ -112,6 +115,8 @@
     --shadow: 0 1px 2px rgba(5, 12, 24, 0.3), 0 10px 28px rgba(5, 12, 24, 0.28);
     --shadow-lift: 0 2px 6px rgba(5, 12, 24, 0.35), 0 22px 48px -12px rgba(5, 12, 24, 0.6);
     --scrim-c: rgba(5, 12, 24, 0.55);
+  --still-cool: #78a0c8;
+  --still-warm: #e0966e;
     color-scheme: dark;
   }
 }
@@ -145,6 +150,8 @@
   --shadow: 0 1px 2px rgba(5, 12, 24, 0.3), 0 10px 28px rgba(5, 12, 24, 0.28);
   --shadow-lift: 0 2px 6px rgba(5, 12, 24, 0.35), 0 22px 48px -12px rgba(5, 12, 24, 0.6);
   --scrim-c: rgba(5, 12, 24, 0.55);
+  --still-cool: #78a0c8;
+  --still-warm: #e0966e;
   color-scheme: dark;
 }
 
@@ -354,6 +361,49 @@ label.icon-btn { cursor: pointer; }
   display: inline-grid; place-items: center; min-inline-size: 1.4rem; block-size: 1.4rem;
   padding-inline: 0.35rem; border-radius: 999px; background: var(--cobalt); color: var(--on-cobalt);
   font-size: 0.75rem; font-weight: 800;
+}
+
+/* ---------- the still strip (D5 t23): at the top of the chat, under the bar ----------
+   The bar and the strip share one sticky head, so only the history scrolls between it and the
+   dock. With the strip off the head is `display: contents`: nothing changes and no space is
+   kept. The strip is still: no animation and no transition here, in any motion preference. */
+
+.ws-head { display: contents; }
+.ws-head[data-strip="on"] {
+  display: block; position: sticky; inset-block-start: 0; z-index: 6;
+  background: var(--paper);
+}
+.context-strip {
+  inline-size: min(100%, calc(var(--measure) + 2.5rem)); margin-inline: auto;
+  padding-block: 0.75rem 0; padding-inline: 1.25rem;
+}
+.context-strip__band {
+  position: relative; min-block-size: 44px; overflow: hidden;
+  background: var(--well); border-radius: var(--radius-m);
+}
+.context-strip__dots {
+  --tumbler-still-height: 112px;
+  --tumbler-foreground: var(--ink);
+  --tumbler-accent: var(--cobalt);
+  --tumbler-still-cool: var(--still-cool);
+  --tumbler-still-warm: var(--still-warm);
+  pointer-events: none;
+}
+.context-strip__fold {
+  position: absolute; inset-block-start: 0; inset-inline-end: 0;
+  inline-size: 44px; block-size: 44px; border: 0; background: transparent; color: var(--quiet);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.context-strip__fold:hover { color: var(--ink); }
+.context-strip__fold:focus-visible { outline: 2px solid var(--cobalt); outline-offset: -4px; }
+
+@media (max-width: 860px) {
+  /* the floating pane toggles sit above the band, the collapse control at its top end */
+  .context-strip { padding-block-start: 3rem; padding-inline: 0.85rem; }
+  .context-strip__dots { --tumbler-still-height: 64px; }
+  .ws-center:has(.ws-head[data-strip="on"]) .thread,
+  .ws-center:has(.ws-head[data-strip="on"]) .chat__empty,
+  .ws-center:has(.ws-head[data-strip="on"]) .thread--voice { padding-block-start: 0.5rem; }
 }
 
 /* the room's spoken conversation, only when there is one */

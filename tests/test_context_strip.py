@@ -68,6 +68,7 @@ def _strip(
         record=lambda code, reason: sink.append((code, reason)),
         spawn=spawn or (lambda job: job()),
         min_interval_s=kw.pop("min_interval_s", 0.0),
+        enabled=kw.pop("enabled", True),  # the switch is t23's; tests/test_context_strip_switch.py
         **kw,
     )
 
@@ -166,6 +167,7 @@ class TestHonestOnFailure:
             source=lambda: [GOLF],
             embed=None,
             record=lambda c, r: records.append((c, r)),
+            enabled=True,
         )
         payload = strip.read()
         assert payload["failure"] == cs.STRIP_NO_EMBEDDER
@@ -251,6 +253,7 @@ class TestOffTheTurnThread:
     def _daemon(self, harness: Any, embedder: FakeEmbedder) -> Any:
         return harness(
             lanes=app_module.AppLanes(recall_spawn=_sync_spawn, embedder=embedder),
+            config=app_module.AppConfig(poll_interval_s=0.01, context_strip=True),
         )
 
     def test_a_slow_embedder_does_not_delay_a_turn_or_the_route(
@@ -329,5 +332,6 @@ def test_a_bad_source_is_an_empty_context(bad: Any) -> None:
         source=lambda: bad,
         embed=None,
         record=lambda c, r: None,
+        enabled=True,
     )
     assert strip.read()["state"] == cs.STATE_EMPTY

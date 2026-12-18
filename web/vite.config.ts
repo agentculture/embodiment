@@ -2,6 +2,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { stampDist } from "./scripts/worker-version.mjs";
+import { shipViewer } from "./scripts/viewer-file.mjs";
 
 // The service worker is copied from public/ as it is; once the bundle is written, its version
 // is stamped in (scripts/worker-version.mjs), so a changed worker is a new version.
@@ -20,7 +21,9 @@ const stampWorkerVersion = {
 const API_TARGET = process.env.EMBODIMENT_API ?? "http://127.0.0.1:8787";
 
 export default defineConfig({
-  plugins: [react(), stampWorkerVersion],
+  // shipViewer: the still strip's viewer, the released embeddings-tumbler file copied into
+  // dist/vendor/ unchanged (D5 t23); the page loads it only when the strip is on.
+  plugins: [react(), stampWorkerVersion, shipViewer()],
   server: {
     proxy: {
       "/api": {

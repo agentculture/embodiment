@@ -91,17 +91,20 @@ class TestStatusCounts:
         assert block["failures"] == {cs.STRIP_EMBED_FAILED: 2}
 
     def test_strip_counts_a_missing_embedder(self) -> None:
-        strip = cs.ContextStrip(source=lambda: [GOLF], embed=None, record=lambda c, r: None)
+        strip = cs.ContextStrip(
+            source=lambda: [GOLF], embed=None, record=lambda c, r: None, enabled=True
+        )
         strip.read()
         block = strip.status()
-        assert block["enabled"] is False
+        assert block["enabled"] is True
+        assert block["embedder"] is False
         assert block["failures"] == {cs.STRIP_NO_EMBEDDER: 1}
 
     def test_strip_counts_a_source_that_raises(self) -> None:
         def broken() -> list[str]:
             raise OSError("down")
 
-        strip = cs.ContextStrip(source=broken, embed=None, record=lambda c, r: None)
+        strip = cs.ContextStrip(source=broken, embed=None, record=lambda c, r: None, enabled=True)
         strip.read()
         assert strip.status()["failures"][cs.STRIP_REFRESH_FAILED] == 1
 
@@ -426,6 +429,7 @@ class TestTheRolloutDocument:
             push_relay.ENV_PUBLIC_HOSTNAME,
             run_claims.ENV_RUN_CLAIM_CHECK,
             inlet_module.ENV_EVENT_INLET,
+            cs.ENV_CONTEXT_STRIP,
         ):
             assert f"`{name}`" in text, name
 
@@ -440,6 +444,9 @@ class TestTheRolloutDocument:
         assert _default(text, push_relay.ENV_WEB_PUSH).startswith(_bold_switch(code.web_push))
         inlet = _default(text, inlet_module.ENV_EVENT_INLET)
         assert inlet.startswith(_bold_switch(code.event_inlet))
+        strip = _default(text, cs.ENV_CONTEXT_STRIP)
+        assert strip.startswith(_bold_switch(code.context_strip))
+        assert cs.strip_switch(None) is code.context_strip
         claim_check = _default(text, run_claims.ENV_RUN_CLAIM_CHECK)
         assert claim_check.startswith(_bold_switch(code.run_claim_check))
         assert run_claims.claim_check_switch(None) is code.run_claim_check
@@ -494,6 +501,7 @@ class TestTheRolloutDocument:
             assert push_relay.push_switch_valid(word) is True, word
             assert run_claims.claim_check_switch_valid(word) is True, word
             assert inlet_module.inlet_switch_valid(word) is True, word
+            assert cs.strip_switch_valid(word) is True, word
         assert run_claims.claim_check_switch_valid("maybe") is False
 
     def test_the_speech_levels_it_names_are_the_codes(self, text: str) -> None:
@@ -513,13 +521,14 @@ class TestTheRolloutDocument:
         assert cap in _effect(text, ENV_PROACTIVE)
 
     def test_the_strip_paragraph_says_what_main_reads_with_no_backend(self, text: str) -> None:
-        """``main()`` always binds the embedder client, so with no embedding backend the
-        strip is enabled and reads unavailable, counting embed failures."""
+        """``main()`` always binds the embedder client, so with the switch on and no embedding
+        backend the strip reads unavailable, counting embed failures; off, it reads off."""
         flat = " ".join(text.split())
         assert f'`state: "{cs.STATE_UNAVAILABLE}"`' in flat
+        assert f'`state: "{cs.STATE_OFF}"`' in flat
         assert "`embed_failures`" in flat
         assert f"`{cs.STRIP_EMBED_FAILED}`" in flat
-        assert "enabled: false" not in flat
+        assert '`status["context_strip"]["embedder"]`' in flat
 
     def test_it_covers_rollout_rollback_and_never(self, text: str) -> None:
         for heading in (
@@ -531,9 +540,11 @@ class TestTheRolloutDocument:
         ):
             assert heading in text
 
-    def test_it_says_the_strip_is_not_built_and_the_run_is_not_verified(self, text: str) -> None:
+    def test_it_says_the_strip_is_built_and_the_run_is_not_verified(self, text: str) -> None:
         flat = " ".join(text.split())
-        assert "is not built yet" in flat
+        assert "is not built yet" not in flat
+        assert "The picture is not built" not in flat
+        assert "the live picture is NOT VERIFIED" in flat
         assert "NOT VERIFIED" in flat
 
     def test_it_names_no_machine_no_dot_path_and_no_token(self, text: str) -> None:
@@ -583,16 +594,22 @@ class TestTheRolloutDocument:
         assert status["push"]["enabled"] is False
         assert status["run_claims"]["enabled"] is False
         assert status["inlet"]["enabled"] is False
+        assert status["context_strip"]["enabled"] is False
 
     def test_step_one_names_every_switch_the_released_daemon_reads_off(self, text: str) -> None:
-        step = " ".join(text.split("1. **Install 0.27.0", 1)[1].split("\n2. ", 1)[0].split())
-        for block in ("proactive", "arrival_audio", "push", "run_claims", "inlet"):
+        step = " ".join(text.split("1. **Install 0.28.0", 1)[1].split("\n2. ", 1)[0].split())
+        for block in ("proactive", "arrival_audio", "push", "run_claims", "inlet", "context_strip"):
             assert f'`status["{block}"]["enabled"]`' in step, block
 
 
 ENV_PROACTIVE = "EMBODIMENT_PROACTIVE_TURNS"
 #: The switches whose words the rollout's table states (push is named where it is imported).
-_SWITCHES = (ENV_PROACTIVE, run_claims.ENV_RUN_CLAIM_CHECK, inlet_module.ENV_EVENT_INLET)
+_SWITCHES = (
+    ENV_PROACTIVE,
+    run_claims.ENV_RUN_CLAIM_CHECK,
+    inlet_module.ENV_EVENT_INLET,
+    cs.ENV_CONTEXT_STRIP,
+)
 _HOST = "gwen.example.test"
 _STATUS_CHAIN = re.compile(r'status(?:\(\))?((?:\["[a-z_]+"\])+)')
 
@@ -657,6 +674,15 @@ def test_the_changelog_entry_says_the_off_words() -> None:
     text = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     entry = text.split("## [0.27.0]", 1)[1].split("\n## [", 1)[0]
     flat = " ".join(entry.split())
+    assert _WRONG_OFF.search(flat) is None
+    assert _OFF_SENTENCE.search(flat) is not None
+
+
+def test_the_unreleased_entry_says_the_strip_switch_and_its_off_words() -> None:
+    text = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    entry = text.split("## [0.28.0]", 1)[1].split("\n## [", 1)[0]
+    flat = " ".join(entry.split())
+    assert f"`{cs.ENV_CONTEXT_STRIP}`" in flat
     assert _WRONG_OFF.search(flat) is None
     assert _OFF_SENTENCE.search(flat) is not None
 

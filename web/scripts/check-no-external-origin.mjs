@@ -53,6 +53,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { PLACEHOLDER, VERSION_RE } from "./worker-version.mjs";
+import { VIEWER_DIST_PATH, VIEWER_SOURCE } from "./viewer-file.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -227,8 +228,26 @@ export function checkPushDist(distDir = DIST_DIR) {
   return findings;
 }
 
+/** The still strip's viewer (D5 t23, h51): present in dist/, byte for byte the released
+ *  package's file, and, scanned like every other script, free of any external origin. */
+export function checkViewerDist(distDir = DIST_DIR, source = VIEWER_SOURCE) {
+  const shipped = join(distDir, VIEWER_DIST_PATH);
+  if (!existsSync(shipped)) {
+    return [`${shipped}: missing -- the still strip's viewer (embeddings-tumbler) did not land in dist/`];
+  }
+  const bytes = readFileSync(shipped);
+  const findings = [];
+  if (!existsSync(source)) {
+    findings.push(`${source}: missing -- run npm ci, the released viewer is not installed`);
+  } else if (!bytes.equals(readFileSync(source))) {
+    findings.push(`${shipped}: differs from the released package's file ${source}`);
+  }
+  findings.push(...checkJsText(bytes.toString("utf8"), shipped));
+  return findings;
+}
+
 function main() {
-  const findings = [...checkDist(), ...checkPushDist()];
+  const findings = [...checkDist(), ...checkPushDist(), ...checkViewerDist()];
   if (findings.length > 0) {
     console.error("FAIL - external origin(s) referenced by dist/:");
     for (const f of findings) console.error(`  ${f}`);
@@ -237,7 +256,8 @@ function main() {
   console.log(
     "ok   - dist/index.html, dist/assets/*.css, dist/assets/*.js and " +
       "dist/worklets/pcm-capture-processor.js reference no external origin; " +
-      "dist/sw.js and dist/manifest.webmanifest are present, stamped and local",
+      "dist/sw.js and dist/manifest.webmanifest are present, stamped and local; " +
+      `dist/${VIEWER_DIST_PATH} is the released viewer, byte for byte`,
   );
   console.log("check-no-external-origin: PASS");
 }

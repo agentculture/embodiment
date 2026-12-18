@@ -13,7 +13,7 @@
 // Stats: culture-library's "Site state". The status drawer keeps the room
 // voice controls, recall mode and degradations; the install-secret form shows
 // only while the stream is refused (on the public Host, Access carries it).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ConnectionStatus } from "./components/ConnectionStatus";
 import { VoiceControls } from "./components/VoiceControls";
 import { Transcript } from "./components/Transcript";
@@ -37,6 +37,8 @@ import { arrivalsFor, newestArrivalId, unreadByConversation } from "./api/arriva
 import { useArrivals } from "./hooks/useArrivals";
 import { useArrivalsDefault } from "./hooks/useArrivalsDefault";
 import { useRuns } from "./hooks/useRuns";
+import { useContextStrip } from "./hooks/useContextStrip";
+import { ContextStrip } from "./components/ContextStrip";
 import { RunsView } from "./components/RunsView";
 import { RunsPane } from "./components/RunsPane";
 import type { ConversationSummary } from "./api/history";
@@ -265,7 +267,9 @@ export default function App({
   }, []);
 
   const [theme, setTheme] = useState<Theme>(loadTheme);
-  useEffect(() => {
+  // A layout effect: the root has the new theme before any child's effect draws in its colours
+  // (the still strip reads the theme's colours when it redraws).
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (theme) root.setAttribute("data-theme", theme);
     else root.removeAttribute("data-theme");
@@ -298,6 +302,9 @@ export default function App({
   // Runs (D5 t22): read from the daemon; an arrival is the stream's word that a run changed.
   const runs = useRuns({ secret: appliedSecret, connected: stream.status === "connected", refreshKey: newestArrivalId(arrivals) });
   const [openRunId, setOpenRunId] = useState<string | null>(null);
+  // The still strip (D5 t23): off unless the daemon's EMBODIMENT_CONTEXT_STRIP is on; asked once
+  // per connect, and read again only while it is on.
+  const strip = useContextStrip({ secret: appliedSecret, connected: stream.status === "connected" });
   const [liveId, setLiveId] = useState<string | null>(null);
   const unread = useMemo(() => unreadByConversation(arrivals), [arrivals]);
   const entriesFor = (conversationId: string | null) => {
@@ -722,6 +729,9 @@ export default function App({
             }}
           />
           <div className="ws-center">
+            {/* The bar and the still strip stay at the top while only the history scrolls; with
+                the strip off this wrapper is `display: contents` and changes nothing. */}
+            <div className="ws-head" data-strip={strip.on && past === null ? "on" : undefined}>
             <div className="ws-bar">
               <button
                 type="button"
@@ -746,6 +756,8 @@ export default function App({
                 {sourceCount > 0 && <span className="count">{sourceCount}</span>}
                 <Icon d={ICON_SIDE} size={16} />
               </button>
+            </div>
+            {strip.on && past === null && <ContextStrip points={strip.points} themeKey={theme ?? "system"} />}
             </div>
             {past && (
               <>
