@@ -2,6 +2,7 @@
 // page shows no strip, reserves no space and asks the points route once; on, the strip sits at
 // the top of the chat, under the bar, above the history, and the input is below the history.
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { FakeSSEConnection, fakeConnect } from "./hooks/fakeSSEConnection";
@@ -82,6 +83,27 @@ describe("App - the context strip", () => {
     const input = container.querySelector(".dock-wrap") as HTMLElement;
     expect(strip.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(history.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("on: a theme change draws the dots after the page has the new theme", async () => {
+    answer = READY;
+    const seen: (string | null)[] = [];
+    window.EmbeddingsTumbler = {
+      mountStrip: () => ({
+        update: () => ({ ok: true }),
+        tone: () => 0,
+        redraw: () => void seen.push(document.documentElement.getAttribute("data-theme")),
+        destroy: () => true,
+      }),
+    };
+    mount();
+    await screen.findByRole("region", { name: "Context" });
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    const before = document.documentElement.getAttribute("data-theme");
+    await userEvent.click(screen.getByRole("button", { name: "Switch colour theme" }));
+    const after = document.documentElement.getAttribute("data-theme");
+    expect(after).not.toBe(before);
+    expect(seen[seen.length - 1]).toBe(after);
   });
 
   it("on: the route is read again while the strip is on", async () => {

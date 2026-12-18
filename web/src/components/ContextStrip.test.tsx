@@ -79,6 +79,35 @@ describe("ContextStrip", () => {
     expect(viewer.updates[1].count).toBe(4);
   });
 
+  it("draws the points that arrive while the context is still partly embedded", async () => {
+    const { rerender } = render(<ContextStrip points={points("partial", "v1", 3)} loadViewer={load} />);
+    await waitFor(() => expect(viewer.updates).toHaveLength(1));
+    rerender(<ContextStrip points={points("partial", "v1", 5)} loadViewer={load} />);
+    await waitFor(() => expect(viewer.updates).toHaveLength(2));
+    expect(viewer.updates[1].count).toBe(5);
+  });
+
+  it("draws again when the system's colour scheme changes", async () => {
+    const listeners: (() => void)[] = [];
+    const removed: (() => void)[] = [];
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: (_: string, fn: () => void) => listeners.push(fn),
+          removeEventListener: (_: string, fn: () => void) => removed.push(fn),
+        }) as unknown as MediaQueryList,
+    );
+    const { unmount } = render(<ContextStrip points={points()} loadViewer={load} />);
+    await waitFor(() => expect(viewer.updates).toHaveLength(1));
+    const before = viewer.redraws;
+    act(() => listeners.forEach((fn) => fn()));
+    expect(viewer.redraws).toBe(before + 1);
+    unmount();
+    expect(removed).toEqual(listeners);
+  });
+
   it("shows no text and one control, its collapse button", async () => {
     render(<ContextStrip points={points()} loadViewer={load} />);
     const region = screen.getByRole("region", { name: "Context" });

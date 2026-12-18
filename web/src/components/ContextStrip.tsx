@@ -16,6 +16,9 @@ import { loadViewer as loadReleasedViewer, type StripHandle, type TumblerApi } f
 /** The local-storage key of the remembered collapse. */
 export const STRIP_COLLAPSED_KEY = "gwen-strip-collapsed";
 
+/** The media query whose change means the system's colour scheme changed. */
+const COLOUR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
+
 function readCollapsed(): boolean {
   try {
     return window.localStorage.getItem(STRIP_COLLAPSED_KEY) === "1";
@@ -68,7 +71,9 @@ export function ContextStrip({ points, themeKey, loadViewer = loadReleasedViewer
 
   useEffect(() => {
     if (!handle || !drawable(points)) return;
-    const key = `${points.state}#${points.version}`;
+    // The count is part of the key: a context still partly embedded keeps its state and
+    // version while more of its points arrive.
+    const key = `${points.state}#${points.version}#${points.vectors.length}`;
     if (drawn.current === key) return;
     if (handle.update(toStripSet(points)).ok) {
       handle.tone(toneOf(points));
@@ -79,6 +84,16 @@ export function ContextStrip({ points, themeKey, loadViewer = loadReleasedViewer
   useEffect(() => {
     handle?.redraw();
   }, [handle, themeKey, collapsed]);
+
+  // With the theme on "system" the page's theme key does not change when the system's colour
+  // scheme does, so the strip listens for it itself.
+  useEffect(() => {
+    if (!handle || typeof window.matchMedia !== "function") return;
+    const scheme = window.matchMedia(COLOUR_SCHEME_QUERY);
+    const redraw = () => handle.redraw();
+    scheme.addEventListener?.("change", redraw);
+    return () => scheme.removeEventListener?.("change", redraw);
+  }, [handle]);
 
   const toggle = () => {
     setCollapsed((c) => {

@@ -53,7 +53,14 @@ export function loadViewer(doc: Document = document): Promise<TumblerApi | null>
     const script = doc.createElement("script");
     script.src = VIEWER_PATH;
     script.async = true;
-    script.onload = () => resolve(win?.EmbeddingsTumbler ?? null);
+    script.onload = () => {
+      const api = win?.EmbeddingsTumbler ?? null;
+      if (!api) {
+        loading = null; // a file that defined nothing: a later connect may try again
+        script.remove();
+      }
+      resolve(api);
+    };
     script.onerror = () => {
       loading = null; // a later connect may try again
       script.remove();

@@ -13,7 +13,7 @@
 // Stats: culture-library's "Site state". The status drawer keeps the room
 // voice controls, recall mode and degradations; the install-secret form shows
 // only while the stream is refused (on the public Host, Access carries it).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ConnectionStatus } from "./components/ConnectionStatus";
 import { VoiceControls } from "./components/VoiceControls";
 import { Transcript } from "./components/Transcript";
@@ -267,7 +267,9 @@ export default function App({
   }, []);
 
   const [theme, setTheme] = useState<Theme>(loadTheme);
-  useEffect(() => {
+  // A layout effect: the root has the new theme before any child's effect draws in its colours
+  // (the still strip reads the theme's colours when it redraws).
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (theme) root.setAttribute("data-theme", theme);
     else root.removeAttribute("data-theme");
