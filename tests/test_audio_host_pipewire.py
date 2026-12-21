@@ -14,7 +14,7 @@ from tests._audio_host_support import (
     _silence_frame,
     _wait_until,
 )
-from tests._audio_host_support_b import ClientPidState, _client_obj, _stream_node_obj
+from tests._audio_host_support_clients import ClientPidState, _client_obj, _stream_node_obj
 
 
 def test_round9_client_id_resolves_the_pid_when_the_node_omits_it():

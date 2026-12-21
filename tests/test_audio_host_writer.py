@@ -14,7 +14,7 @@ from tests._audio_host_support import (
     _silence_frame,
     _wait_until,
 )
-from tests._audio_host_support_b import _StubPlayer
+from tests._audio_host_support_clients import _StubPlayer
 
 # ---------------------------------------------------------------------------
 # voice-pace-stalled diagnosis (2026-09-22): the writer's pacing clock must

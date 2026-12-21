@@ -20,7 +20,7 @@ from embodiment.presence import UpdateCadence
 from embodiment.presence_engine import BOUNDARY_SYNTHESIS, PresenceEngine
 from tests._loop_sources import LoopSources
 from tests._presence_engine_support import _ThreeBeatSink
-from tests._presence_engine_support_b import (
+from tests._presence_engine_support_exit import (
     _drive_to,
     _ExitHost,
     _OrderedLaggingMuse,

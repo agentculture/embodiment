@@ -35,7 +35,7 @@ from tests._presence_engine_support import (
     _RecordingIO,
     _ThreeBeatSink,
 )
-from tests._presence_engine_support_b import _SynthesisHost
+from tests._presence_engine_support_exit import _SynthesisHost
 
 # ── 6. the off lane ───────────────────────────────────────────────────────────
 

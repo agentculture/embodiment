@@ -24,7 +24,7 @@ from tests._subagent_support import (
     _sub,
     _turn,
 )
-from tests._subagent_support_b import _normalise, golden_drive
+from tests._subagent_support_golden import _normalise, golden_drive
 
 # ── 8. what the parent records ────────────────────────────────────────────────
 

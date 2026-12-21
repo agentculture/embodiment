@@ -14,7 +14,7 @@ from tests._audio_host_support import (
     _silence_frame,
     _wait_until,
 )
-from tests._audio_host_support_b import _StubPlayer
+from tests._audio_host_support_clients import _StubPlayer
 
 # ---------------------------------------------------------------------------
 # playback: buffers the whole reply, overflow is named, write failure is named

@@ -21,7 +21,7 @@ from tests._audio_host_support import (
     _silence_frame,
     _wait_until,
 )
-from tests._audio_host_support_b import ClientPidState, _client_obj, _stream_node_obj
+from tests._audio_host_support_clients import ClientPidState, _client_obj, _stream_node_obj
 
 # ---------------------------------------------------------------------------
 # seams pinned before the S3776 refactor (PR #87): branches the helpers
