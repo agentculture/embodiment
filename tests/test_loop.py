@@ -68,8 +68,9 @@ from embodiment.loop import (
     UnknownToolError,
     run,
 )
+from tests._loop_sources import LoopSources
 
-_LOOP_SRC = Path(__file__).resolve().parents[1] / "embodiment" / "loop.py"
+_LOOP_SRC = LoopSources()
 
 
 # ── fixtures / doubles ────────────────────────────────────────────────────────
