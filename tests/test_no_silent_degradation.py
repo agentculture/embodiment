@@ -115,7 +115,7 @@ ABSENT_BY_DESIGN: dict[tuple[str, str], str] = {
         "_now",
     ): "Same rule for intake: a clock failure is not one of the four fault classes.",
     (
-        "continuity.py",
+        "continuity_traverse.py",
         "traverse._fetch_one",
     ): (
         "A graph hop that cannot be resolved is ABSENT, which is what eidetic's "
