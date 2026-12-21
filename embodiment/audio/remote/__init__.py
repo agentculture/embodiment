@@ -239,7 +239,7 @@ class RemoteEndpoint(_RemoteServer, _RemoteAuth, _RemotePlayback, _RemoteCodec):
                 DEGRADED_START_TIMEOUT, "server did not confirm listening in time"
             )
             return
-        if self._bind_error is not None:
+        if self._bind_error is not None:  # NOSONAR - set by the server thread (_run)
             self._degradation = self._bind_error
             return
         if not self.config.secret:
