@@ -116,9 +116,16 @@ _D5_MODULES = (
     "embodiment/runs/book.py",
     "embodiment/runs/config.py",
     "embodiment/runs/control.py",
+    "embodiment/runs/control_answer.py",
+    "embodiment/runs/control_common.py",
+    "embodiment/runs/control_read.py",
     "embodiment/runs/follow.py",
     "embodiment/runs/gate.py",
     "embodiment/runs/lane.py",
+    "embodiment/runs/lane_common.py",
+    "embodiment/runs/lane_loop.py",
+    "embodiment/runs/lane_stop.py",
+    "embodiment/runs/lane_submit.py",
     "embodiment/runs/tool.py",
     "embodiment/push/service.py",
     "embodiment/push/subscriptions.py",
@@ -170,7 +177,7 @@ _NAMED = {
     "push-refused-too-many": "embodiment/push/subscriptions.py",
     "push-refused-save-failed": "embodiment/push/subscriptions.py",
     "inlet-reserved-source": "embodiment/arrivals/inlet.py",
-    "run-refused-read-timeout": "embodiment/runs/control.py",
+    "run-refused-read-timeout": "embodiment/runs/control_common.py",
 }
 
 
