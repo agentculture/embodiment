@@ -60,7 +60,6 @@ import {
   isSupportedInputSampleRate,
   peakLevel,
 } from "./pcm-wire";
-
 import {
   DEFAULT_APPEND_FRAME_MS,
   DEFAULT_WORKLET_BATCH_SAMPLES,

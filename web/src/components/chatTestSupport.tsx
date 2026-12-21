@@ -1,6 +1,6 @@
 // Test support: the helpers of Chat.test.tsx, moved out of it unchanged (the 400-line cap).
 import { vi } from "vitest";
-import { screen, } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EventEnvelope } from "../api/events";
 

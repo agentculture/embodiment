@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeSSEConnection, } from "./hooks/fakeSSEConnection";
+import { FakeSSEConnection } from "./hooks/fakeSSEConnection";
 import * as control from "./api/control";
 
 import micFixture from "../../tests/fixtures/events/mic.json";

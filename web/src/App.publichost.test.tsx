@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { envelope, renderApp } from "./appTestSupport";
 

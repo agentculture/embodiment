@@ -1,5 +1,5 @@
 // App test support: the helpers of App.test.tsx, moved out of it unchanged (the 400-line cap).
-import { act, fireEvent, render, screen, } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import App, { type AppProps } from "./App";
 import { FakeSSEConnection, fakeConnect } from "./hooks/fakeSSEConnection";
 
