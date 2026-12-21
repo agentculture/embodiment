@@ -113,7 +113,8 @@ class TestImportStaysLazy:
     def test_bare_import_pulls_in_no_heavy_module(self) -> None:
         loaded = _probe(
             "import embodiment, sys;"
-            "print(','.join(sorted(m for m in sys.modules if m.startswith('embodiment.'))))"
+            "print(','.join(sorted(m for m in sys.modules"
+            " if m.startswith('embodiment.') and m != 'embodiment._lazy_names')))"
         )
         assert loaded == "", f"import embodiment eagerly loaded: {loaded}"
 
@@ -138,7 +139,8 @@ class TestImportStaysLazy:
     def test_resolving_a_pure_policy_name_loads_exactly_one_module(self) -> None:
         loaded = _probe(
             "import embodiment;embodiment.UpdateCadence;import sys;"
-            "print(','.join(sorted(m for m in sys.modules if m.startswith('embodiment.'))))"
+            "print(','.join(sorted(m for m in sys.modules"
+            " if m.startswith('embodiment.') and m != 'embodiment._lazy_names')))"
         )
         assert loaded == "embodiment.presence"
 

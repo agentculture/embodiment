@@ -663,6 +663,9 @@ _SWITCH_DOCUMENTS = (
     "README.md",
     "CLAUDE.md",
     "embodiment/explain/catalog.py",
+    "embodiment/explain/catalog_root_a.py",
+    "embodiment/explain/catalog_root_b.py",
+    "embodiment/explain/catalog_commands.py",
 )
 
 
