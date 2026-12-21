@@ -30,13 +30,13 @@ from __future__ import annotations
 
 from embodiment.mesh_client_api import _MeshApi
 from embodiment.mesh_client_state import _MeshState
-from embodiment.mesh_presence import (  # noqa: F401  # re-exported: the facade keeps every old name
+from embodiment.mesh_presence import (  # noqa: F401  # re-exported
     PresenceGauge,
 )
 from embodiment.mesh_receive import _MeshReceive
 from embodiment.mesh_sasl import _MeshSasl
 from embodiment.mesh_session import _MeshSession
-from embodiment.mesh_values import (  # noqa: F401  # re-exported: the facade keeps every old name
+from embodiment.mesh_values import (  # noqa: F401  # re-exported
     _CHANNEL_RE,
     _LEDGER_MAX,
     _NICK_RE,
@@ -74,7 +74,7 @@ from embodiment.mesh_values import (  # noqa: F401  # re-exported: the facade ke
     sasl_plain_lines,
     take_agent_secret,
 )
-from embodiment.mesh_wire import (  # noqa: F401  # re-exported: the facade keeps every old name
+from embodiment.mesh_wire import (  # noqa: F401  # re-exported
     _chunks,
     _clean_lines,
     _Dropped,

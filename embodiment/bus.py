@@ -65,7 +65,7 @@ import time
 from typing import Any, Optional
 
 from embodiment.bus_broker import _BusBroker
-from embodiment.bus_common import (  # noqa: F401  # re-exported: the facade keeps every old name
+from embodiment.bus_common import (  # noqa: F401  # re-exported
     _DROP_FIRST_KINDS,
     _GENERIC_TRANSPORT_REASON,
     _MAX_REASON_LEN,
@@ -98,7 +98,7 @@ from embodiment.bus_common import (  # noqa: F401  # re-exported: the facade kee
     fold_degradation,
 )
 from embodiment.bus_lifecycle import _BusLifecycle
-from embodiment.bus_schema import (  # noqa: F401  # re-exported: the facade keeps every old name
+from embodiment.bus_schema import (  # noqa: F401  # re-exported
     _KIND_TYPE_CHECKS,
     _REQUIRED_DATA_FIELDS,
     ARRIVAL_LEVELS,
