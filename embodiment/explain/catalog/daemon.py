@@ -216,6 +216,17 @@ segments only), `decided_while_speaking`, `transcripts_missing`, `resumes_after_
 `last_probabilities`, `onset_to_decision_ms` (`last`, `max`), and the dropped segments:
 `dropped`, `dropped_with_audio` and `dropped_recent` (time, why, probability and the sha256 of
 the kept clip; never words).
+`spoken_stream` is the spoken stream (0.30.0): `enabled` (off by default; `switch` names
+`EMBODIMENT_SPOKEN_STREAM`, with `switch_valid`, `default` and `turn_on_with`), `prefetch`
+(`null` until a sentence was prepared, then `offered`, `hits`, `misses`, `failed`, `cleared`,
+`held`), `streamed_turns`, `differed` (turns whose spoken text differed from the checked reply)
+and `dropped_on_barge_in`. `spoken_thinking`: `enabled` when `EMBODIMENT_SPOKEN_THINKING=off`
+takes the thinking step off spoken turns, with `switch`, `switch_valid`, `default`,
+`turn_on_with` and `sends` (the body field, or `null`). With the stream on, each entry of
+`turns.recent` also has `spoken_stream`, `first_sentence_at`, `first_synth_started_at`,
+`first_synth_at`, `synth_pieces`, `first_piece_chars`, `first_piece_synth_ms`,
+`eos_to_first_sentence_ms`, `sentence_to_synth_start_ms`, `eos_to_first_synth_ms`,
+`streamed_sentences`, `streamed_groups`, `streamed_dropped` and `spoken_differs`.
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
 zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
 explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.

@@ -221,9 +221,11 @@ class _TurnMixin:
         with self._lock:
             self._voice_turn = turn
         self._publish("turn", {"phase": "thinking", "step_count": 0})
+        self._spoken_turn_begin()
         try:
             outcome = self._recall_events.run_turn(spoken_in)
         finally:
+            self._spoken_turn_end()
             self._end_voice_turn(turn)
         # No first completion came back (the turn path raised; BackgroundRecall
         # recorded it and voiced the never-silent fallback): a FAILED turn.
@@ -250,6 +252,7 @@ class _TurnMixin:
             spoken_done_at=self._clock() if turn.voiced else None,
             superseded=superseded,
             failed=failed,
+            **self._spoken_timing(turn, timing.eos_at, superseded),
         ).derived()
 
         # The transcript record carries the timings, so a reader has the turn
@@ -265,6 +268,7 @@ class _TurnMixin:
                         **self._language_trace(turn.persona_id, turn.persona),
                         **_target_trace(turn.target, turn.translation),
                         **_actions_trace(turn),
+                        **self._spoken_trace(turn),
                         TURN_REF_FIELD: turn.turn_ref,
                     },
                 ),

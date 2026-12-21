@@ -17,6 +17,7 @@ from embodiment.daemon.app.config import AppConfig
 from embodiment.daemon.app.http import (
     APP_STREAM_FAILED,
     MAX_STREAM_EVENT_CHARS,
+    STREAM_END,
     STREAM_PUBLISH_INTERVAL_S,
     STREAM_STEP,
     _feed,
@@ -141,21 +142,38 @@ class RoleHolder:
         return getattr(self._tls, "target", None) or self._default
 
     @contextlib.contextmanager
-    def using(self, role: str, deadline: float, *, stream: bool = False) -> Any:
+    def using(
+        self,
+        role: str,
+        deadline: float,
+        *,
+        stream: bool = False,
+        template_kwargs: Optional[dict[str, Any]] = None,
+    ) -> Any:
         """Ask *role* under *deadline* for the completions inside this block.
 
-        With *stream* (typed turns, d5) the completion streams and *deadline* bounds
-        the silence between chunks; without it (spoken turns) *deadline* stays the
-        bound on the whole completion, which the voice gate derived as a total."""
+        With *stream* (typed turns, d5; spoken turns with ``EMBODIMENT_SPOKEN_STREAM=on``)
+        the completion streams and *deadline* bounds the silence between chunks; without
+        it (spoken turns by default) *deadline* stays the bound on the whole completion,
+        which the voice gate derived as a total. *template_kwargs* goes in the body as
+        ``chat_template_kwargs`` (``EMBODIMENT_SPOKEN_THINKING=off``); ``None`` adds nothing.
+        """
         previous = getattr(self._tls, "target", None)
         previous_stream = getattr(self._tls, "stream", False)
+        previous_kwargs = getattr(self._tls, "template_kwargs", None)
         self._tls.target = (role, float(deadline))
         self._tls.stream = stream
+        self._tls.template_kwargs = template_kwargs
         try:
             yield
         finally:
             self._tls.target = previous
             self._tls.stream = previous_stream
+            self._tls.template_kwargs = previous_kwargs
+
+    def template_kwargs(self) -> Optional[dict[str, Any]]:
+        """This thread's ``chat_template_kwargs`` (set by :meth:`using`), or ``None``."""
+        return getattr(self._tls, "template_kwargs", None)
 
     def streams(self) -> bool:
         """Whether this thread's completions stream (set by :meth:`using`)."""
@@ -184,7 +202,7 @@ def gateway_seam(
         if stream:
             _feed(sink, STREAM_STEP, "")  # a new model step: the page starts a fresh view
         with presence.busy() if presence is not None else contextlib.nullcontext():
-            return http_complete(
+            reply = http_complete(
                 messages,
                 tools=tools,
                 gateway_url=config.gateway_url,
@@ -193,9 +211,18 @@ def gateway_seam(
                 deadline=deadline,
                 stream=stream,
                 on_delta=sink,
+                **_kwargs_if_any(holder.template_kwargs()),
             )
+        if stream:
+            _feed(sink, STREAM_END, "tools" if reply.tool_calls else "")
+        return reply
 
     return seam
+
+
+def _kwargs_if_any(template_kwargs: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """``{"template_kwargs": ...}`` when set, else ``{}``: unset, the call is what it was."""
+    return {} if template_kwargs is None else {"template_kwargs": template_kwargs}
 
 
 def gateway_summariser(

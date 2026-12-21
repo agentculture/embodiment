@@ -27,12 +27,13 @@ import time
 from typing import Any
 
 from embodiment import safe_reason
+from embodiment.voice.prefetch import head_pause, head_split
 from embodiment.voice.synth import (
     VoiceReadTimeoutError,
     VoiceRedirectRefusedError,
     sentence_audio_cap,
 )
-from embodiment.voice.text import pause_after, shape_sentence, split_sentences, synthesize_pieces
+from embodiment.voice.text import pause_after, shape_sentence, synthesize_pieces
 from embodiment.voice.vocab import (
     VOICE_BARGE_IN,
     VOICE_ENDPOINT_FAILED,
@@ -56,32 +57,20 @@ class _VoiceSpeak:
         # "Two seams the daemon needed" section: a set_endpoint() landing
         # mid-call must not split one utterance across two endpoints.
         endpoint = self._current_endpoint()
-        sentences = split_sentences(
-            text,
-            max_reply_chars=self._config.max_reply_chars,
-            max_sentence_chars=self._config.max_sentence_chars,
-            max_sentences=self._config.max_sentences,
-        )
+        sentences = self._whole_or_split(text)
         total = len(sentences)
         progress = _SpeakProgress()
         interrupted = False
+        head = self._take_head_cut()  # EMBODIMENT_SPOKEN_STREAM: a short first piece
 
         for index, sentence in enumerate(sentences):
             if self._interrupted.is_set():
                 interrupted = True
                 break
-
-            pcm = self._sentence_pcm(sentence, progress)
-            if not pcm:
-                continue
             last = index == len(sentences) - 1
-            pcm = shape_sentence(pcm, 0.0 if last else pause_after(sentence))  # d7
-
-            if self._interrupted.is_set():
+            if not self._say_sentence(endpoint, sentence, last, progress, head and index == 0):
                 interrupted = True
                 break
-
-            self._play_sentence(endpoint, pcm, progress)
 
         queued = progress.queued
         first_play_at = progress.first_play_at
@@ -89,6 +78,7 @@ class _VoiceSpeak:
         dropped = total - queued
         samples_discarded = 0
         if interrupted:
+            self.prefetch_clear()  # nothing prepared for this reply is wanted any more
             with self._state_lock:
                 samples_discarded = self._last_discarded_samples
             self._degrade(
@@ -111,7 +101,41 @@ class _VoiceSpeak:
             tts_degraded=tts_degraded,
             published=published,
             first_play_at=first_play_at,
+            first_synth_at=progress.first_synth_at,
+            first_synth_started_at=progress.first_synth_started_at,
+            synth_pieces=progress.pieces,
+            first_piece_chars=progress.first_piece_chars,
+            first_piece_synth_s=progress.first_piece_synth_s,
         )
+
+    def _say_sentence(
+        self, endpoint: Any, sentence: str, last: bool, progress: _SpeakProgress, head: bool
+    ) -> bool:
+        """Synthesize and queue one sentence; False when a barge-in stopped it.
+
+        With *head* (the first sentence of a streamed spoken turn) a long sentence is cut at
+        its first clause boundary and the head is queued first, with no pause added after
+        it, so the first synthesis call is short (:func:`head_split`)."""
+        counted = False
+        if head:
+            first, rest = head_split(sentence)
+            if rest:
+                pcm = self._sentence_pcm(first, progress)
+                if pcm and self._interrupted.is_set():
+                    return False
+                if pcm:
+                    counted = self._play_sentence(
+                        endpoint, shape_sentence(pcm, head_pause(first)), progress
+                    )
+                sentence = rest
+        pcm = self._sentence_pcm(sentence, progress)
+        if not pcm:
+            return True
+        pcm = shape_sentence(pcm, 0.0 if last else pause_after(sentence))  # d7
+        if self._interrupted.is_set():
+            return False
+        self._play_sentence(endpoint, pcm, progress, count=not counted)
+        return True
 
     def _sentence_pcm(self, sentence: str, progress: _SpeakProgress) -> bytes:
         """Synthesize one sentence; ``b""`` means "nothing to play".
@@ -123,7 +147,7 @@ class _VoiceSpeak:
         if progress.tts_degraded:
             return b""
         try:
-            pcm = synthesize_pieces(self._synthesize, sentence, self._config)
+            pcm = synthesize_pieces(self._timed_synthesize(progress), sentence, self._config)
         except VoiceReadTimeoutError as exc:
             # Named ahead of the generic case (round 4) — a distinct
             # fault from an outright failure (lesson 4).
@@ -164,22 +188,31 @@ class _VoiceSpeak:
             pcm = pcm[:cap]
         return pcm
 
-    def _play_sentence(self, endpoint: Any, pcm: bytes, progress: _SpeakProgress) -> None:
+    def _play_sentence(
+        self, endpoint: Any, pcm: bytes, progress: _SpeakProgress, *, count: bool = True
+    ) -> bool:
         """Hand one sentence's pcm to *endpoint* and, on success, trace it.
 
         A ``play()`` that raises is recorded and the sentence is dropped —
-        it is neither counted as queued nor paced.
+        it is neither counted as queued nor paced. *count* is False for the rest of a
+        sentence whose cut head was already counted. True when it was queued.
         """
+        if not progress.breathed:  # the spoken stream's breath, before a call's first audio
+            progress.breathed = True
+            pcm = self._breath() + pcm
         try:
             endpoint.play(pcm)
         except Exception as exc:  # noqa: BLE001  # endpoint promised never to raise; degrade anyway
             self._degrade(VOICE_ENDPOINT_FAILED, safe_reason.describe_exception(exc))
-            return
+            return False
+        self._breath_due = True
 
         if progress.first_play_at is None:
             progress.first_play_at = time.monotonic()
-        progress.queued += 1
+        if count:
+            progress.queued += 1
         self._enqueue_pace(pcm)
+        return True
 
     def _publish_reply(self, text: str) -> bool:
         if self._bus is None:

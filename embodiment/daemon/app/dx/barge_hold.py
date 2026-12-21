@@ -73,11 +73,14 @@ class _BargeHoldMixin:
     # -- what she says -----------------------------------------------------------------
 
     def _barge_note_spoken(self, sentence: str, turn: Any = None) -> None:
-        """One sentence handed to the voice. A sentence from another speaker (another thread or
-        voice turn), or one with no turn while she is silent, starts a new reply."""
+        """One sentence handed to the voice. A sentence from another speaker (another voice
+        turn, or with no turn another thread), or one with no turn while she is silent, starts a
+        new reply. A voice turn is one reply whichever thread speaks it (the spoken stream's
+        speaker and the turn's own sentence loop, 0.30.0)."""
         if not self._config.barge_decider or not isinstance(sentence, str):
             return
-        key = (threading.get_ident(), getattr(turn, "serial", None))
+        serial = getattr(turn, "serial", None)
+        key = ("turn", serial) if turn is not None else (threading.get_ident(), None)
         quiet = turn is None and not self._barge_sounding(self._voice, self._ear_endpoint)
         with self._lock:
             if key != self._barge_reply_key or quiet:

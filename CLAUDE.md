@@ -258,6 +258,23 @@ same reply (a counter advanced wherever a new reply starts speaking) does not pa
 the owner accepted: an interruption shorter than 2 s is heard over her until decided (about 1 to
 2.6 s). Off, the only change is `status()["barge_decider"]` (and the device endpoint's own pause
 counters). A real phone and a real decider are NOT VERIFIED.
+Spoken stream and spoken thinking (0.30.0; `daemon/spoken_stream.py`, `daemon/app/dx/spoken.py`,
+`voice/prefetch.py`): both OFF unless set; unset, request bodies and speech are unchanged and only
+`status()["spoken_stream"]` and `status()["spoken_thinking"]` are new. `EMBODIMENT_SPOKEN_STREAM=on`
+streams a spoken turn's first completion (not a translated one) and speaks each sentence as it
+completes (`StreamedSpeech`, one thread), after the per-sentence clean (secrets, forged
+`[done: ...]` lines; a sentence still holding the mark is never spoken). The first sentence is cut
+at its first clause boundary when longer than 40 characters; the first two go alone; from the
+third, waiting sentences go as one request (`Voice.speak_whole`, sized by `group_chars` from the
+measured synthesis cost and the queued audio, cut by the library's `split_parts`); a breath
+(`STREAM_BREATH_S`, 0.53 s) goes before each later request while audio is queued. The whole-reply
+checks run when the completion ends and the row keeps the checked text plus `said`; what they add
+is spoken after (moved from before speech to after it, recorded as `spoken_differs`, counted as
+`differed`). Pre-tool text is spoken; an answer repeating it is not said twice. The streamed
+deadline bounds silence between chunks. `EMBODIMENT_SPOKEN_THINKING=off` sends
+`chat_template_kwargs: {"enable_thinking": false}` on spoken-turn completions only (the owner's
+choice for the live unit; a trade against answer quality). Streaming playback on a real phone is
+NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
@@ -582,7 +599,7 @@ Publishing.
 A module that grew past the 400-line cap is a package: the folder carries the
 module's name, its `__init__.py` re-exports the public names so every import
 path still works, and the parts are files inside it. Examples: `daemon/app/`
-(`DaemonApp` is assembled in `wiring.py` from the 30 mixins in `dx/`, `main` is
+(`DaemonApp` is assembled in `wiring.py` from the 33 mixins in `dx/`, `main` is
 in `entry.py`), `memory/`, `loop/`, `mesh_client/`, `http/server/`,
 `http/guard/`. Rules for this layout: a private name (leading underscore) is
 imported only inside its own package; no part imports its own package back; a
@@ -734,6 +751,10 @@ embodiment/
   daemon/app.py         the daemon: one ear, the ears session, session + memory + voice, the
                         HTTP surface, close(deadline) with derived shares; degrade, never raise
   voice.py              Voice.speak: sentences -> /v1/audio/speech -> endpoint, paced features
+  voice/prefetch.py     synthesis ahead of speech and the short first piece; only with
+                        EMBODIMENT_SPOKEN_STREAM (off by default)
+  daemon/spoken_stream.py  the spoken stream and spoken thinking switches and the stream's
+                        sentence sink; daemon/app/dx/spoken.py the turn's side of both
   daemon/history.py     the history pane: reads the session logs, bounded; the `via` tags and
                         what each is worth (d7); when a conversation has settled
   daemon/recordings.py  the ONE writer of audio: page clips kept as they arrived (d10)

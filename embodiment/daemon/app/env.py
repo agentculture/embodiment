@@ -21,6 +21,7 @@ from embodiment.daemon import barge_decider as barge_decider_module
 from embodiment.daemon import context_strip as context_strip_module
 from embodiment.daemon import device_voice as device_voice_module
 from embodiment.daemon import push_relay as push_relay_module
+from embodiment.daemon import spoken_stream as spoken_stream_module
 from embodiment.daemon.app.codes import APP_BOOTSTRAP_DEGRADED, _describe
 from embodiment.daemon.app.config import AppConfig
 from embodiment.daemon.app.lanes import ConversationLane
@@ -369,7 +370,20 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         barge_decider_valid=barge_decider_module.barge_decider_switch_valid(
             os.environ.get(barge_decider_module.ENV_BARGE_DECIDER)
         ),
+        **_spoken_switches(os.environ),
     )
+
+
+def _spoken_switches(env: Mapping[str, str]) -> dict[str, bool]:
+    """The spoken stream and spoken thinking switches (both off unless set)."""
+    stream = env.get(spoken_stream_module.ENV_SPOKEN_STREAM)
+    thinking = env.get(spoken_stream_module.ENV_SPOKEN_THINKING)
+    return {
+        "spoken_stream": spoken_stream_module.stream_switch(stream),
+        "spoken_stream_valid": spoken_stream_module.switch_valid(stream),
+        "spoken_thinking_off": spoken_stream_module.thinking_off(thinking),
+        "spoken_thinking_valid": spoken_stream_module.switch_valid(thinking),
+    }
 
 
 def _allowed_origins(config: AppConfig) -> frozenset:

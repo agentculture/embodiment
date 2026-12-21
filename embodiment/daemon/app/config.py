@@ -150,6 +150,12 @@ class AppConfig:
     barge_decider: bool = False
     #: Whether the setting above was unset or a word it knows (status shows it).
     barge_decider_valid: bool = True
+    #: Spoken stream: OFF unless ``EMBODIMENT_SPOKEN_STREAM=on``; spoken thinking: sent as
+    #: before unless ``EMBODIMENT_SPOKEN_THINKING=off`` (:mod:`embodiment.daemon.spoken_stream`).
+    spoken_stream: bool = False
+    spoken_stream_valid: bool = True
+    spoken_thinking_off: bool = False
+    spoken_thinking_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT
@@ -211,8 +217,18 @@ class TurnTiming:
     superseded: bool = False
     failed: bool = False
     rendered_ids: tuple[str, ...] = ()
+    #: ``EMBODIMENT_SPOKEN_STREAM=on`` only (in :meth:`to_dict` only then): numbers and
+    #: flags from :meth:`DaemonApp._spoken_timing` (when the first sentence existed, when its
+    #: synthesis started and returned, the pieces, whether what was spoken differed from the
+    #: checked text), as ``(key, value)`` pairs.
+    spoken_stream: bool = False
+    stream_fields: tuple[tuple[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
+        extra = {"spoken_stream": True, **dict(self.stream_fields)} if self.spoken_stream else {}
+        return {**self._base_dict(), **extra}
+
+    def _base_dict(self) -> dict[str, Any]:
         return {
             "serial": self.serial,
             "eos_at": self.eos_at,
