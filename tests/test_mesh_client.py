@@ -715,14 +715,18 @@ def test_start_is_idempotent(ircd):
 
 
 def test_stdlib_only_and_no_subprocess():
-    source = Path(mesh_client.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(source)
+    # The client now lives in the facade and its sibling modules (the 400-line split).
+    package = Path(mesh_client.__file__).parent
+    names = ("mesh_client", "mesh_values", "mesh_wire", "mesh_presence", "mesh_client_state")
+    names += ("mesh_client_api", "mesh_session", "mesh_sasl", "mesh_receive")
     imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            imported.add(node.module.split(".")[0])
+    for name in names:
+        tree = ast.parse((package / f"{name}.py").read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                imported.add(node.module.split(".")[0])
     allowed = {
         "__future__",
         "asyncio",
