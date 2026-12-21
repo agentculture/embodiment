@@ -28,6 +28,8 @@ from tests._daemon_drain_support import (
     _stored,
 )
 
+pytestmark = _support.pytestmark
+
 _home = _support._home
 clock = _support.clock
 rec = _support.rec

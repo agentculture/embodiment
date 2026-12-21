@@ -14,6 +14,8 @@ from embodiment.ingest.spool import Spool
 from tests import _daemon_drain_support as _support
 from tests._daemon_drain_support import DAY, Clock, Recorder, _drain, _pocket
 
+pytestmark = _support.pytestmark
+
 _home = _support._home
 clock = _support.clock
 rec = _support.rec
