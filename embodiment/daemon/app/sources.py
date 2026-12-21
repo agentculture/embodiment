@@ -345,6 +345,7 @@ def _parse_todo_item(meta: Any, data: bytes) -> list[Any]:
     good version); lines past the Markdown reader's line cap are not read, and each
     line's text goes through the reader's cleaner (tags, entities, the line cap).
     """
+    del meta  # the source's parse signature; this parser reads the bytes only
     limits = MarkdownLimits()
     text = bytes(data).decode("utf-8")
     bounded = "\n".join(text.splitlines()[: limits.max_lines])

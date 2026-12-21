@@ -112,6 +112,7 @@ def nick_retry_wait(config: MeshConfig) -> float:
 
 def _no_mesh_ask(text: str) -> Optional[str]:
     """An agent conversation's ask detector: another agent never asks Gwen to remember."""
+    del text  # the detector's signature; nothing is read
     return None
 
 

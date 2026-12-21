@@ -31,7 +31,8 @@ class TestNoExceptionMessageBecomesText:
             files = (
                 sorted(package.rglob("*.py")) if package.is_dir() else [package.with_suffix(".py")]
             )
-            assert files and set(files) <= covered, module
+            assert files, module
+            assert set(files) <= covered, module
 
     @pytest.mark.parametrize(
         "path",

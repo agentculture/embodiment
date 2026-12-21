@@ -58,21 +58,6 @@ class _HandlerBase:
         strings.
         """
 
-    def do_GET(self) -> None:  # noqa: N802  # stdlib hook
-        self._dispatch("GET")
-
-    def do_HEAD(self) -> None:  # noqa: N802  # stdlib hook
-        self._dispatch("HEAD")
-
-    def do_POST(self) -> None:  # noqa: N802  # stdlib hook
-        self._dispatch("POST")
-
-    def do_PUT(self) -> None:  # noqa: N802  # stdlib hook
-        self._dispatch("PUT")
-
-    def do_DELETE(self) -> None:  # noqa: N802  # stdlib hook
-        self._dispatch("DELETE")
-
     def _dispatch(self, method: str) -> None:
         app = self._app
         try:

@@ -227,7 +227,7 @@ class _RealtimeIO:
         """Await the cancelled writer inside *budget*: ``(exceeded, close_error)``."""
         try:
             await asyncio.wait_for(asyncio.shield(_swallow(writer)), timeout=budget)
-        except (asyncio.TimeoutError, TimeoutError):
+        except TimeoutError:
             return True, False
         except asyncio.CancelledError:
             raise
@@ -246,7 +246,7 @@ class _RealtimeIO:
         """Close the socket inside *budget*: ``(exceeded, close_error)``."""
         try:
             await asyncio.wait_for(ws.close(), timeout=budget)
-        except (asyncio.TimeoutError, TimeoutError):
+        except TimeoutError:
             return True, False
         except asyncio.CancelledError:
             raise

@@ -183,7 +183,7 @@ class _RealtimeConnect:
             code, reason = self._classify_refusal(int(status or 0), body)
             self._record(code, reason)
             return False
-        except (asyncio.TimeoutError, TimeoutError):
+        except TimeoutError:
             self._record(HANDSHAKE_TIMEOUT, f"no handshake inside {deadline}s")
             return False
         except (OSError, ValueError) as exc:

@@ -30,3 +30,18 @@ class _Handler(
     protocol_version = "HTTP/1.1"
     server_version = "embodiment"
     sys_version = ""
+
+    def do_GET(self) -> None:  # noqa: N802  # stdlib hook
+        self._dispatch("GET")
+
+    def do_HEAD(self) -> None:  # noqa: N802  # stdlib hook
+        self._dispatch("HEAD")
+
+    def do_POST(self) -> None:  # noqa: N802  # stdlib hook
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:  # noqa: N802  # stdlib hook
+        self._dispatch("PUT")
+
+    def do_DELETE(self) -> None:  # noqa: N802  # stdlib hook
+        self._dispatch("DELETE")

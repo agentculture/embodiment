@@ -79,7 +79,7 @@ class _RemoteAuth:
             raw = await asyncio.wait_for(connection.recv(), timeout=self.config.auth_deadline)
         except asyncio.CancelledError:
             raise
-        except (asyncio.TimeoutError, TimeoutError):
+        except TimeoutError:
             await self._refuse_unauthenticated(connection, "no auth message inside the deadline")
             return False
         except Exception:  # noqa: BLE001  # the peer vanished before authenticating
