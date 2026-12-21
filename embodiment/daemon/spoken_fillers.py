@@ -74,6 +74,7 @@ DROP_SUPERSEDED = "superseded"
 #: A tool round's filler within :data:`STILL_EVERY_S` of the last one ("hmm." then "let me
 #: check." in one breath sounds wrong); the "still on it" filler covers longer work.
 DROP_TOO_SOON = "too_soon"
+DROP_REASONS = (DROP_ANSWER_READY, DROP_NOT_READY, DROP_CAP, DROP_SUPERSEDED, DROP_TOO_SOON)
 
 #: The fixed phrases, per language and kind. Short (one to three words), Hebrew in the
 #: feminine first person where a verb needs it. Rotated so no phrase is said twice in a row.
@@ -175,7 +176,7 @@ class FillerCounts:
         self.rotor = Rotor()
         self.said = dict.fromkeys(KINDS, 0)
         self.dropped = 0
-        self.dropped_by_reason: dict[str, int] = {}
+        self.dropped_by_reason = dict.fromkeys(DROP_REASONS, 0)
         self.think_calls = 0
         self.thought_turns = 0
         #: The voice whose kept phrases were warmed, per language (a new ear is a new voice).
@@ -188,7 +189,7 @@ class FillerCounts:
     def count_dropped(self, reason: str) -> None:
         with self.lock:
             self.dropped += 1
-            self.dropped_by_reason[reason] = self.dropped_by_reason.get(reason, 0) + 1
+            self.dropped_by_reason[reason] += 1
 
     def count_think(self, first_in_turn: bool) -> None:
         with self.lock:

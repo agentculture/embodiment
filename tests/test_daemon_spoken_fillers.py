@@ -126,7 +126,8 @@ def test_a_spoken_preamble_means_no_tool_filler(
     assert _played_fillers(endpoint) == []
     assert _said(h)[0] == "Let me look that up."
     status = h.app.status()["spoken_fillers"]
-    assert status["dropped_by_reason"] == {sf.DROP_ANSWER_READY: 1}
+    assert status["dropped_by_reason"][sf.DROP_ANSWER_READY] == 1
+    assert status["dropped"] == 1
     assert _fillers(h) == []
 
 
@@ -163,7 +164,7 @@ def test_a_filler_whose_audio_is_not_kept_is_dropped(
     _Gateway(monkeypatch, *_tool_then_answer())
     h.app.run_turn(SPEECH)
     assert _played_fillers(endpoint) == []
-    assert h.app.status()["spoken_fillers"]["dropped_by_reason"] == {sf.DROP_NOT_READY: 1}
+    assert h.app.status()["spoken_fillers"]["dropped_by_reason"][sf.DROP_NOT_READY] == 1
 
 
 def test_the_phrases_are_warmed_once_per_voice(harness: Any) -> None:
@@ -235,7 +236,7 @@ def test_a_barge_in_stops_a_filler_and_the_ones_after_it(
     assert endpoint.stopped_playback >= 1
     assert endpoint.played == [long]  # nothing after it, not even the answer
     assert _kinds(h) == ["slow"]
-    assert h.app.status()["spoken_fillers"]["dropped_by_reason"].get(sf.DROP_SUPERSEDED) == 1
+    assert h.app.status()["spoken_fillers"]["dropped_by_reason"][sf.DROP_SUPERSEDED] == 1
 
 
 def test_a_daemon_started_line_never_gets_a_filler(harness: Any) -> None:

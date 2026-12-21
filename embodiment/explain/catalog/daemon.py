@@ -227,6 +227,13 @@ takes the thinking step off spoken turns, with `switch`, `switch_valid`, `defaul
 `first_synth_at`, `synth_pieces`, `first_piece_chars`, `first_piece_synth_ms`,
 `eos_to_first_sentence_ms`, `sentence_to_synth_start_ms`, `eos_to_first_synth_ms`,
 `streamed_sentences`, `streamed_groups`, `streamed_dropped` and `spoken_differs`.
+`spoken_fillers` (0.31.0): `enabled` (off by default; `switch` names `EMBODIMENT_SPOKEN_FILLERS`,
+with `switch_valid`, `default` and `turn_on_with`), `said_by_kind` (`tool`, `slow`, `still`,
+`think`), `dropped` and `dropped_by_reason` (`answer_ready`, `audio_not_ready`, `cap`,
+`superseded`, `too_soon`). `spoken_think_tool`: `enabled` (`EMBODIMENT_SPOKEN_THINK_TOOL`),
+`effective` (only with spoken thinking off), `tool` (`think_it_through`), `calls` and
+`thought_turns`. The transcript row of a spoken turn has `fillers` (`kind`, `text`, `at_ms`) and,
+when it thought, `thought` and `think_reasons`.
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
 zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
 explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.

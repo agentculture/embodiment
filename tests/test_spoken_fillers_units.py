@@ -147,7 +147,7 @@ def test_the_counts_and_the_status_entries() -> None:
     snap = counts.snapshot()
     fillers = sf.fillers_status(True, True, snap)
     assert fillers["said_by_kind"][sf.KIND_TOOL] == 1
-    assert fillers["dropped_by_reason"] == {sf.DROP_NOT_READY: 1}
+    assert fillers["dropped_by_reason"][sf.DROP_NOT_READY] == 1
     assert fillers["turn_on_with"] == "EMBODIMENT_SPOKEN_FILLERS=on"
     think = sf.think_tool_status(True, True, False, snap)
     assert think["effective"] is False  # thinking is on anyway: nothing to turn on

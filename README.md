@@ -441,8 +441,26 @@ the written rollout and roll back, for the operator, and runs nothing.
   cost in answer quality; the owner's choice for the live unit is thinking off on spoken turns.
   The two switches work alone or together. A real phone with the 0.30.0 streaming playback is
   NOT VERIFIED.
+- **Spoken fillers and the think tool** (0.31.0; the owner, 2026-12-21: "When gwen is performing
+  background work, I expect her to tell me that and keep going like hmm, and hold on, etc.", and
+  thinking "needs to be a toggle or command gwen enables for specific tasks, and defaults back to
+  no thinking"). Two switches, both off by default; unset, every request body, tool list and
+  spoken sentence is what it was, and the only new status keys are `spoken_fillers` and
+  `spoken_think_tool`. `EMBODIMENT_SPOKEN_FILLERS=on`: during a spoken turn only (never a typed
+  turn, an arrival or an unprompted line) Gwen says one short fixed phrase (Hebrew or English by
+  the persona, rotated, never model output) when a tool round starts and none of her own words
+  were spoken yet, when nothing of the answer is ready 1.5 s after the end of speech, and "still
+  on it" after every further 6 s of silent work (at most twice). Each phrase is synthesized once
+  and kept, so a filler never waits for synthesis; the answer wins over a filler not yet played;
+  a barge-in stops one. A filler is not the reply: the transcript row lists it under `fillers`.
+  `EMBODIMENT_SPOKEN_THINK_TOOL=on`, with `EMBODIMENT_SPOKEN_THINKING=off`, offers spoken turns
+  the tool `think_it_through`: the model decides when a question needs careful reasoning, and
+  the rest of that turn's completion chain runs with thinking on (with fillers on she says "let
+  me think" first); the next turn is back to no thinking. Fillers on a real phone are NOT
+  VERIFIED.
 - **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,
-  `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_SPOKEN_STREAM`, `EMBODIMENT_WEB_PUSH` and
+  `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_SPOKEN_STREAM`, `EMBODIMENT_SPOKEN_FILLERS`,
+  `EMBODIMENT_SPOKEN_THINK_TOOL`, `EMBODIMENT_WEB_PUSH` and
   `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
   `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
   too. With the inlet's switch off (the default) a start reads and writes no
