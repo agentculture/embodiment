@@ -51,13 +51,16 @@ KIND_TOOL = "tool"
 KIND_SLOW = "slow"
 KIND_STILL = "still"
 KIND_THINK = "think"
-KINDS = (KIND_TOOL, KIND_SLOW, KIND_STILL, KIND_THINK)
+#: The think tool called after her own words were already spoken: she says she is
+#: reconsidering, so the thought answer that follows does not sound like a contradiction.
+KIND_RETHINK = "rethink"
+KINDS = (KIND_TOOL, KIND_SLOW, KIND_STILL, KIND_THINK, KIND_RETHINK)
 
-#: The slow-start bound, from the end of the person's speech (the coordinator's choice,
-#: 2026-12-21). On the live unit (spoken stream on, thinking off) first audio came about 2.0
-#: to 2.5 s after end of speech, so a turn whose answer is not ready by 1.5 s is already
-#: slower than most: the filler covers the gap. An answer sentence ready first wins.
-SLOW_START_S = 1.5
+#: The slow-start bound, from the end of the person's speech. First audio in the last nine
+#: real runs (spoken stream on, thinking off) came 1.98 to 3.35 s after end of speech, so at
+#: 3.0 s the filler comes only on the slow tail (the owner: "if it happens all the time, it
+#: would be odd"; 1.5 s, the first choice, would have fired on most turns).
+SLOW_START_S = 3.0
 #: A "still on it" filler after this much more silence while the work goes on.
 STILL_EVERY_S = 6.0
 #: At most this many "still on it" fillers in one turn, and this many fillers of any kind.
@@ -65,6 +68,8 @@ MAX_STILL = 2
 MAX_PER_TURN = 4
 #: How often the turn's watcher looks at the clock.
 TICK_S = 0.1
+#: A rethink filler waits at most this long for the words already offered to be said.
+RETHINK_WAIT_S = 10.0
 
 #: Why a filler was not said (``status()["spoken_fillers"]["dropped_by_reason"]``).
 DROP_ANSWER_READY = "answer_ready"
@@ -84,16 +89,18 @@ PHRASES: dict[str, dict[str, tuple[str, ...]]] = {
         KIND_SLOW: ("הממ.", "רגע.", "שנייה."),
         KIND_STILL: ("עדיין בודקת.", "עוד רגע.", "אני עוד על זה."),
         KIND_THINK: ("הממ, אני חושבת.", "רגע, אני חושבת.", "אני חושבת על זה."),
+        KIND_RETHINK: ("רגע, אני חושבת על זה שוב.", "רגע, אבדוק את זה שוב."),
     },
     "en": {
         KIND_TOOL: ("Let me check.", "One moment.", "Hold on.", "Checking."),
         KIND_SLOW: ("Hmm.", "Hold on.", "One sec."),
         KIND_STILL: ("Still on it.", "Almost there.", "Bear with me."),
         KIND_THINK: ("Hmm, let me think.", "Let me think.", "Thinking it over."),
+        KIND_RETHINK: ("Wait, let me think about that.", "Hold on, let me rethink that."),
     },
 }
 #: The order phrases are synthesized ahead: the ones needed soonest first.
-WARM_ORDER = (KIND_SLOW, KIND_TOOL, KIND_THINK, KIND_STILL)
+WARM_ORDER = (KIND_SLOW, KIND_TOOL, KIND_THINK, KIND_RETHINK, KIND_STILL)
 
 THINK_TOOL = "think_it_through"
 #: "Call it first" was added after the measurement of 2026-12-21: with the spoken stream on,
@@ -183,6 +190,8 @@ class FillerCounts:
         self.dropped_by_reason = dict.fromkeys(DROP_REASONS, 0)
         self.think_calls = 0
         self.thought_turns = 0
+        #: Think calls made after the model's own words were already spoken in the turn.
+        self.think_after_words = 0
         #: The voice whose kept phrases were warmed, per language (a new ear is a new voice).
         self.warmed: dict[str, int] = {}
 
@@ -195,10 +204,11 @@ class FillerCounts:
             self.dropped += 1
             self.dropped_by_reason[reason] += 1
 
-    def count_think(self, first_in_turn: bool) -> None:
+    def count_think(self, first_in_turn: bool, after_words: bool = False) -> None:
         with self.lock:
             self.think_calls += 1
             self.thought_turns += int(first_in_turn)
+            self.think_after_words += int(after_words)
 
     def claim_warm(self, language: str, voice_id: int) -> bool:
         """True the first time *language*'s phrases are to be synthesized for this voice."""
@@ -216,6 +226,7 @@ class FillerCounts:
                 "dropped_by_reason": dict(self.dropped_by_reason),
                 "think_calls": self.think_calls,
                 "thought_turns": self.thought_turns,
+                "think_after_words": self.think_after_words,
             }
 
 
@@ -230,6 +241,15 @@ class TurnFillers:
         self.language = language_of(language)
         #: When a sentence of the model's own words was last ready to speak (None: never).
         self.real_at: Optional[float] = None
+        #: When a sentence was last offered to the spoken stream (ready, not yet spoken).
+        self.offered_at: Optional[float] = None
+        #: When the think tool was last asked for, and how often after words were spoken.
+        self.think_at: Optional[float] = None
+        self.words_before_think = 0
+        #: Whether a sentence of the model's own words was queued to the voice, and the
+        #: turn's spoken-stream speaker (so a rethink filler waits for what it is saying).
+        self.voiced = False
+        self.speech: Any = None
         self.filler_at: Optional[float] = None
         self.still = 0
         self.said: list[dict[str, Any]] = []
@@ -257,6 +277,9 @@ class TurnFillers:
             return DROP_SUPERSEDED
         if len(self.said) >= MAX_PER_TURN:
             return DROP_CAP
+        if kind == KIND_RETHINK:
+            answer_coming = (self.offered_at or 0.0) > (self.think_at or 0.0)
+            return DROP_ANSWER_READY if answer_coming else None
         if kind != KIND_STILL and self.real_at is not None:
             return DROP_ANSWER_READY
         if kind == KIND_TOOL and self.said and now - self.said[-1]["at"] < STILL_EVERY_S:
@@ -280,6 +303,7 @@ class TurnFillers:
         if self.thought:
             fields["thought"] = True
             fields["think_reasons"] = list(self.think_reasons)
+            fields["words_before_think"] = self.words_before_think
         return fields
 
 
@@ -311,4 +335,5 @@ def think_tool_status(
         "tool": THINK_TOOL,
         "calls": counts["think_calls"],
         "thought_turns": counts["thought_turns"],
+        "think_after_words": counts["think_after_words"],
     }

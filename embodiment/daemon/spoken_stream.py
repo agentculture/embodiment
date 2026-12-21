@@ -196,6 +196,10 @@ class StreamedSpeech:
             except Exception as exc:  # noqa: BLE001  # no thread: the turn's loop speaks
                 self._give_up(f"the speaker did not start: {safe_reason.describe_exception(exc)}")
 
+    def wait_idle(self, timeout: float) -> bool:
+        """Wait up to *timeout* for everything offered so far to be said or dropped."""
+        return self._idle.wait(max(0.0, float(timeout)))
+
     def finish(self, stall_s: Optional[float] = None) -> list[str]:
         """Wait for the queue to empty; what was said, in order. With *stall_s*, give up when
         no sentence was attempted for that long (a stalled voice): nothing more is said by

@@ -449,14 +449,14 @@ the written rollout and roll back, for the operator, and runs nothing.
   `spoken_think_tool`. `EMBODIMENT_SPOKEN_FILLERS=on`: during a spoken turn only (never a typed
   turn, an arrival or an unprompted line) Gwen says one short fixed phrase (Hebrew or English by
   the persona, rotated, never model output) when a tool round starts and none of her own words
-  were spoken yet, when nothing of the answer is ready 1.5 s after the end of speech, and "still
+  were spoken yet, when nothing of the answer is ready 3.0 s after the end of speech, and "still
   on it" after every further 6 s of silent work (at most twice). Each phrase is synthesized once
   and kept, so a filler never waits for synthesis; the answer wins over a filler not yet played;
   a barge-in stops one. A filler is not the reply: the transcript row lists it under `fillers`.
   `EMBODIMENT_SPOKEN_THINK_TOOL=on`, with `EMBODIMENT_SPOKEN_THINKING=off`, offers spoken turns
   the tool `think_it_through`: the model decides when a question needs careful reasoning, and
   the rest of that turn's completion chain runs with thinking on (with fillers on she says "let
-  me think" first); the next turn is back to no thinking. Fillers on a real phone are NOT
+  me think" first, or "wait, let me think about that" when her first words were already spoken); the next turn is back to no thinking. Fillers on a real phone are NOT
   VERIFIED.
 - **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,
   `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_SPOKEN_STREAM`, `EMBODIMENT_SPOKEN_FILLERS`,

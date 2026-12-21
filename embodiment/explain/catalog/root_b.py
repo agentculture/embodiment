@@ -203,7 +203,7 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Spoken fillers and the think tool** (0.31.0). Both off by default.
   `EMBODIMENT_SPOKEN_FILLERS=on` (or `1`, `true`, `yes`): on spoken turns only, a short fixed
   phrase when a tool round starts before any of her own words, when nothing of the answer is
-  ready 1.5 s after end of speech, and "still on it" every further 6 s of silent work (at most
+  ready 3.0 s after end of speech, and "still on it" every further 6 s of silent work (at most
   twice); kept as audio, never synthesized while the answer waits, never part of the reply (the
   row's `fillers`). `EMBODIMENT_SPOKEN_THINK_TOOL=on`, with `EMBODIMENT_SPOKEN_THINKING=off`,
   offers spoken turns `think_it_through`: the model calls it when a question needs careful

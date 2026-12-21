@@ -199,6 +199,7 @@ def test_a_slow_start_says_one_filler_then_still_on_it_up_to_the_cap(
         "slow": 1,
         "still": 2,
         "think": 0,
+        "rethink": 0,
     }
 
 

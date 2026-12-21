@@ -63,7 +63,7 @@ STREAM_BREATH_S = PAUSE_AFTER_SENTENCE_S
 #: synthesized when spoken, as before. Bounded so a long reply cannot grow memory.
 MAX_PREFETCH = 16
 #: At most this many fixed phrases (spoken fillers) keep their audio: every phrase of both
-#: languages (:data:`embodiment.daemon.spoken_fillers.PHRASES`, 26) fits.
+#: languages (:data:`embodiment.daemon.spoken_fillers.PHRASES`, 30) fits.
 MAX_PHRASES = 32
 
 #: A clause boundary: a comma, semicolon or colon (ASCII or full-width) followed by

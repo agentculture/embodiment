@@ -288,13 +288,16 @@ bodies, tool lists and speech are unchanged and only `status()["spoken_fillers"]
 `status()["spoken_think_tool"]` are new. `EMBODIMENT_SPOKEN_FILLERS=on`: on a spoken turn's own
 thread only, a fixed phrase (per language and kind, rotated, kept as audio per voice, played only
 when kept) when a completion step returns tool calls (not `stay_silent`; not after her own words
-were spoken), at `SLOW_START_S` (1.5 s) after end of speech with nothing of the answer ready, and
+were spoken), at `SLOW_START_S` (3.0 s, the slow tail of measured first audio) after end of speech with nothing of the answer ready, and
 `still` every `STILL_EVERY_S` (6 s) of idle work (at most `MAX_STILL`, 2; `MAX_PER_TURN`, 4, in
 all). An answer sentence marks the turn when ready and is handed to the voice under the turn's
 gate, so a filler never interleaves with it; the row has `fillers`, never in the reply text.
 `EMBODIMENT_SPOKEN_THINK_TOOL=on` (effective only with spoken thinking off) adds `think_it_through`
 to spoken turns' tools; when the model calls it, the rest of that completion chain is sent without
-`chat_template_kwargs` (no keyword rule decides; the model does). A real phone is NOT VERIFIED.
+`chat_template_kwargs` (no keyword rule decides; the model does). A call after spoken words gets a
+`rethink` filler once they are said (`words_before_think`, `think_after_words`); a thinking step is no
+voice-latency sample; a silence after spoken words still writes its row (`silent_after_speech`). A real
+phone is NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,

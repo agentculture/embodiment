@@ -157,15 +157,29 @@ class _FillersMixin:
         state.real_at = self._clock()
         return state.gate
 
-    def _ready_offer(self, turn: _VoiceTurn, offer: Callable[[str], Any]) -> Callable[[str], Any]:
-        """*offer* (the spoken stream's speaker), marking the turn when a sentence is ready."""
+    def _filler_settle(self, turn: Optional[_VoiceTurn], queued: bool) -> None:
+        """After :meth:`_filler_gate`: a sentence that was queued makes the turn voiced; while
+        nothing of the turn's own words was ever queued or offered, one that was not (its
+        synthesis failed, or a barge-in) leaves the turn as if it had not spoken."""
+        state = getattr(turn, "fillers", None)
+        if state is None:
+            return
+        if queued:
+            state.voiced = True
+        elif not state.voiced and state.offered_at is None:
+            state.real_at = None
+
+    def _ready_offer(self, turn: _VoiceTurn, speech: Any) -> Callable[[str], Any]:
+        """*speech*'s offer (the spoken stream's speaker), marking the turn when a sentence is
+        ready."""
         state = turn.fillers
         if state is None:
-            return offer
+            return speech.offer
+        state.speech = speech
 
         def ready(sentence: str) -> Any:
-            state.real_at = self._clock()
-            return offer(sentence)
+            state.real_at = state.offered_at = self._clock()
+            return speech.offer(sentence)
 
         return ready
 
@@ -207,7 +221,9 @@ class _FillersMixin:
     def _think_called(self, chain: _Chain, arguments: dict[str, Any]) -> str:
         """The think tool ran: the rest of this chain thinks. The reason is kept, never used."""
         state = chain.state
-        self._fillers.count_think(not state.thought)
+        after_words = state.real_at is not None  # with the stream on, those words were spoken
+        state.words_before_think += int(after_words)
+        self._fillers.count_think(not state.thought, after_words)
         chain.think = state.thought = True
         reason = arguments.get("reason")
         if isinstance(reason, str) and reason.strip() and len(state.think_reasons) < _REASONS_KEPT:
@@ -234,6 +250,11 @@ class _FillersMixin:
             setattr(step, BOUND_REGISTRY_ATTR, registry)
         return step
 
+    @staticmethod
+    def _chain_thinks(chain: Optional[_Chain]) -> Callable[[], bool]:
+        """Whether *chain*'s next step runs with thinking on (always False without a chain)."""
+        return lambda: chain is not None and chain.think
+
     def _thinking_block(self, chain: _Chain) -> Any:
         """A step after the think tool: no ``chat_template_kwargs`` (thinking on), the same
         role and streaming, bounded at least by the text completion deadline (the spoken bound
@@ -246,18 +267,37 @@ class _FillersMixin:
         return holder.using(role, bound, stream=holder.streams(), template_kwargs=None)
 
     def _after_step(self, chain: _Chain, reply: Any) -> None:
-        """A step that asked for a tool (not ``stay_silent``) starts a tool round: a filler."""
-        if not self._config.spoken_fillers:
-            return
+        """A step that asked for a tool (not ``stay_silent``) starts a tool round: a filler.
+        The think tool asked for after her own words were spoken gets a rethink filler once
+        those words are said."""
         names = [getattr(c, "name", "") for c in getattr(reply, "tool_calls", None) or ()]
         names = [n for n in names if n != STAY_SILENT_TOOL_NAME]
-        if names:
-            kind = (
-                fillers_module.KIND_THINK
-                if fillers_module.THINK_TOOL in names
-                else fillers_module.KIND_TOOL
-            )
-            self._filler_say(chain.turn, chain.state, kind)
+        if not names:
+            return
+        state = chain.state
+        think = fillers_module.THINK_TOOL in names
+        if think:
+            state.think_at = self._clock()
+        if not self._config.spoken_fillers:
+            return
+        if think and state.real_at is not None:
+            threading.Thread(
+                target=self._rethink_filler, args=(chain.turn, state), name="fillers", daemon=True
+            ).start()
+            return
+        kind = fillers_module.KIND_THINK if think else fillers_module.KIND_TOOL
+        self._filler_say(chain.turn, state, kind)
+
+    def _rethink_filler(self, turn: _VoiceTurn, state: fillers_module.TurnFillers) -> None:
+        """After the words already offered are said (bounded), the rethink filler; dropped when
+        a sentence of the thought answer is ready first. Never raises."""
+        try:
+            speech = state.speech
+            if speech is not None:
+                speech.wait_idle(fillers_module.RETHINK_WAIT_S)
+            self._filler_say(turn, state, fillers_module.KIND_RETHINK)
+        except Exception as exc:  # noqa: BLE001  # a filler may fail; the turn may not
+            self._record(APP_TURN_FAILED, f"fillers: {_describe(exc)}", once=True)
 
     # ── the record and status ───────────────────────────────────────────────
 

@@ -257,10 +257,12 @@ class _TurnMixin:
 
         # The transcript record carries the timings, so a reader has the turn
         # and its measurement in one place rather than two files to join.
-        if session is not None and final:
+        # A chosen silence after the spoken stream already voiced words still gets its row.
+        logged = result.spoken if final else self._said_before_silence(turn)
+        if session is not None and logged:
             self._safely(
                 lambda: session.add_assistant(
-                    result.spoken,
+                    logged,
                     metadata={
                         **timing.to_dict(),
                         "timestamps": stamps(stamp(STAMP_GENERATED, time.time())),
@@ -270,6 +272,7 @@ class _TurnMixin:
                         **_actions_trace(turn),
                         **self._spoken_trace(turn),
                         **self._fillers_trace(turn),
+                        **({} if final else {"silent_after_speech": True}),
                         TURN_REF_FIELD: turn.turn_ref,
                     },
                 ),

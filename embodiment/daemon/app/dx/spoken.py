@@ -163,7 +163,7 @@ class _SpokenMixin:
             discard=discard,
             record=lambda code, reason: self._record(code, reason, once=True),
             head=turn.result is None,
-            speak=self._ready_offer(turn, speech.offer) if speech is not None else None,
+            speak=self._ready_offer(turn, speech) if speech is not None else None,
         )
 
     def _spoken_clean(self, sentence: str) -> str:
@@ -241,6 +241,11 @@ class _SpokenMixin:
             self._spoken_counts["differed"] += int(differs)
             self._spoken_counts["dropped_on_barge_in"] += turn.streamed_dropped
         return differs
+
+    def _said_before_silence(self, turn: _VoiceTurn) -> str:
+        """What the spoken stream voiced in a turn that then chose silence (``stay_silent``
+        after a preamble, seen live on 2026-12-21: the turn wrote no row); ``""`` if nothing."""
+        return " ".join(turn.streamed_said).strip()
 
     def _spoken_trace(self, turn: _VoiceTurn) -> dict[str, Any]:
         """The transcript row's ``said`` whenever the stream is on: what was queued to the

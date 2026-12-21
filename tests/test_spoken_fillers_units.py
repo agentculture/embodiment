@@ -36,7 +36,8 @@ def test_the_phrases_are_short_in_both_languages_and_every_kind() -> None:
         for kind in sf.KINDS:
             phrases = sf.PHRASES[language][kind]
             assert len(phrases) >= 2
-            assert all(1 <= len(p.split()) <= 4 for p in phrases), phrases
+            longest = 6 if kind == sf.KIND_RETHINK else 4  # "Wait, let me think about that."
+            assert all(1 <= len(p.split()) <= longest for p in phrases), phrases
     every = [p for lang in sf.PHRASES.values() for kind in lang.values() for p in kind]
     assert len(every) <= prefetch_module.MAX_PHRASES
     assert sf.language_of("en") == "en"
@@ -94,9 +95,13 @@ def test_still_fillers_come_every_bound_while_idle_up_to_the_cap() -> None:
     assert state.due(at + 100, idle=True, working=True) is None  # MAX_STILL
     assert state.trace() == {
         "fillers": [
-            {"kind": "slow", "text": "Hmm.", "at_ms": 1500},
-            {"kind": "still", "text": "Still on it.", "at_ms": 7500},
-            {"kind": "still", "text": "Almost there.", "at_ms": 13500},
+            {"kind": "slow", "text": "Hmm.", "at_ms": round(sf.SLOW_START_S * 1e3)},
+            {
+                "kind": "still",
+                "text": "Still on it.",
+                "at_ms": round((at - sf.STILL_EVERY_S) * 1e3),
+            },
+            {"kind": "still", "text": "Almost there.", "at_ms": round(at * 1e3)},
         ]
     }
 
@@ -132,7 +137,12 @@ def test_the_think_reasons_are_on_the_trace_only_when_it_thought() -> None:
     assert state.trace() == {"fillers": []}
     state.thought = True
     state.think_reasons.append("a plan")
-    assert state.trace() == {"fillers": [], "thought": True, "think_reasons": ["a plan"]}
+    assert state.trace() == {
+        "fillers": [],
+        "thought": True,
+        "think_reasons": ["a plan"],
+        "words_before_think": 0,
+    }
 
 
 def test_the_counts_and_the_status_entries() -> None:
