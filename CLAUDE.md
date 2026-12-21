@@ -229,6 +229,15 @@ it (a core older than that cannot take an answer after about 10 minutes). Off by
 turns (`EMBODIMENT_PROACTIVE_TURNS=on`), arrival audio (`EMBODIMENT_SPEECH_LEVEL=normal` or `urgent`)
 the runs lane (its three names) web push (`EMBODIMENT_WEB_PUSH=on`) and the event inlet (`EMBODIMENT_EVENT_INLET=on`; its credential must then also be handed to a
 relay by hand before anything arrives) and the still strip (`EMBODIMENT_CONTEXT_STRIP=on`) (see `docs/rollout-d5.md`).
+Device voice (owner decision d8, 0.29.0; `daemon/device_voice.py`, `daemon/app/dx/device_ear.py`,
+`http/server/ear.py`, `web/src/audio/deviceEar.ts`): OFF unless `EMBODIMENT_DEVICE_VOICE=on` (the
+same words). On, `GET /api/ear` is a WebSocket upgrade behind the same guard as every route,
+relayed to a `RemoteEndpoint` on loopback whose per-connection secret only the relay sends; the
+daemon attaches it as the ear `device` with `attach_ear`, so replies, the arrival tone and the
+warm-up go through that endpoint's `play`. Live off loopback uses the page's own device; on
+loopback, or off, the room ear as before. Off, `/api/ear` is the unknown-route 404 and only
+`status()["device_voice"]` is new. A real phone, Access on the upgrade and a real gateway turn
+are NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,

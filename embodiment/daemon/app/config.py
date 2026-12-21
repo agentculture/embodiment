@@ -91,13 +91,14 @@ class AppConfig:
     #: comes up deaf, says so (``mic`` event, ``ear: None``), and serves text.
     listen_on_start: bool = False
     #: Whether a browser/robot ear (:class:`~embodiment.audio.remote.RemoteEndpoint`)
-    #: is started by the daemon. **Always False in v1**, by the operator's
-    #: decision — the field exists so the dashboard has a stable contract to
-    #: read rather than a key that appears later (t18).
+    #: is started by the daemon. False by default; ``status()`` reads it True
+    #: when :attr:`device_voice` is on (d8), whose relay starts that ear. The
+    #: field exists so the dashboard has a stable contract to read (t18).
     realtime_ear_enabled: bool = False
-    #: The URL such an ear would be reached on. ``None`` in v1, for the same
-    #: reason. Never carries a secret: the install secret goes in a header,
-    #: never in a URL (``embodiment.audio.remote``'s own rule).
+    #: The URL such an ear would be reached on. ``None`` by default; with
+    #: :attr:`device_voice` on, ``status()`` names the same-origin ``/api/ear``.
+    #: Never carries a secret: a credential never goes in a URL
+    #: (``embodiment.audio.remote``'s own rule).
     realtime_ws_url: Optional[str] = None
     #: Bind the memory tools — ``remember`` (``d7``) and ``forget`` (``d8``) —
     #: into the turn. On by default: the operator's decision is that

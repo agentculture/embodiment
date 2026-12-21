@@ -385,7 +385,19 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Push.** Web push to a subscribed phone, from the page's Push switch; off by default,
   `EMBODIMENT_WEB_PUSH=on` with the public hostname set turns it on (the hostname alone does
   not); the payload is a level and a count, never content.
-- **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`,
+- **Device voice** (owner decision d8). Off by default; `EMBODIMENT_DEVICE_VOICE=on` turns it
+  on. Then Live on a page open anywhere but this machine's loopback (the phone, at the page's
+  public address) uses that device's microphone and speaker: the page asks for the microphone
+  on the tap and opens `GET /api/ear`, a WebSocket on its own origin behind the same guard as
+  every route (the install secret, or the Access assertion on the public hostname), which the
+  daemon relays to an ear bound to loopback with a secret made per connection; that ear is
+  attached as `device` through the usual handover, so Gwen's replies and the arrival tone play
+  on the device. Live off, a refused permission, a dropped socket or the page put in the
+  background ends it and detaches the ear. On loopback, or with the setting off, Live opens the
+  room ear as before. One device at a time. A word and a dot under Live name the ear.
+  `status()["device_voice"]` counts it. A real phone, iPhone Safari, Access on the upgrade and a
+  real gateway turn are NOT VERIFIED.
+- **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,
   `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
   `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
   too. With the inlet's switch off (the default) a start reads and writes no

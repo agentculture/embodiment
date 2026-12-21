@@ -144,16 +144,21 @@ class _HandlerEar:
         try:
             connection = _open_upstream(lease)
             if connection is None:
-                self._ear_refuse(502, EAR_ENDPOINT_FAILED_CODE, "the ear endpoint did not answer")
+                self._ear_unreachable(lease)
                 return
             with connection as upstream:
                 first = _authenticate(upstream, lease)
                 if first is None:
-                    self._ear_refuse(502, EAR_ENDPOINT_FAILED_CODE, "the ear endpoint refused")
+                    self._ear_unreachable(lease)
                     return
                 self._ear_serve(protocol, response, upstream, first, lease)
         finally:
             lease.close()
+
+    def _ear_unreachable(self, lease: Any) -> None:
+        """The endpoint did not answer: give the ear back first, then refuse."""
+        lease.close()
+        self._ear_refuse(502, EAR_ENDPOINT_FAILED_CODE, "the ear endpoint did not answer")
 
     def _ear_refuse(self, status: int, code: str, message: str) -> None:
         self._app._count_refusal(code)

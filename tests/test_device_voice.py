@@ -144,10 +144,12 @@ class TestTheRelay:
             assert wait_for(lambda: h.app.status()["audio"]["frames_captured"] >= before + 3)
             h.app._ear_endpoint.play(b"\x02\x00" * 2400)
             assert recv_type(ws, "response.audio.delta") is not None
+            # Counted once the send returned, which can be just after the frame arrived.
+            assert wait_for(lambda: h.app.status()["device_voice"]["frames_out"] >= 1)
+            assert wait_for(lambda: h.app.status()["device_voice"]["frames_in"] == 3)
             entry = h.app.status()["device_voice"]
             assert entry["connected"] is True
             assert entry["frames_in"] == 3
-            assert entry["frames_out"] >= 1
             assert h.app._ear_endpoint.status()["unknown_frames"] == 0
         assert wait_for(lambda: h.app.status()["ear"]["active"] is None)
         entry = h.app.status()["device_voice"]

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-21
+
+### Added
+
+- Device voice (owner decision d8): `EMBODIMENT_DEVICE_VOICE`, off by default (`on`, `1`, `true`, `yes` turn it on; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off too). Unset, nothing changes: `GET /api/ear` is the unknown-route 404, `realtime_ear_enabled` is false, `realtime_ws_url` is null and the page is as before; the one new status key is `device_voice`.
+- On, the dashboard serves `GET /api/ear`, a WebSocket upgrade on the page's own origin (no tunnel change), behind the same guard as every route: Host, Origin, then the install secret, or the Cloudflare Access assertion on the public hostname. It relays to a `RemoteEndpoint` the daemon binds to loopback on a free port, with a random secret made per connection that only the relay sends and that is never in a URL, a response, a log or status; the browser sends no secret, and an `auth` message it sends is dropped. The daemon attaches it as the ear `device` through the existing `attach_ear` handover, so the replies, the arrival tone and the warm-up play on that device while it is attached. One device at a time (409 `device-ear-busy`); a refused handover is 409 `device-ear-refused`; every refusal of the route is counted in the server's `refusals_by_code`. When the browser's socket ends, the ear is detached if it is still that one.
+- The Live button chooses the device: with the setting on and the page not on a loopback origin, Live starts the page's own microphone (`echoCancellation` and `noiseSuppression` on; the audio context is made and resumed inside the tap) and speaker; on loopback, or with the setting off, it opens the room ear as before. A refused permission, a dropped socket, the page hidden or left, and no `session.created` within 10 seconds each end the session cleanly. Under the button, one word and a dot name the ear (`room`, `device`, `off`) or how the last session ended (`denied`, `dropped`, `away`, `failed`).
+- `status()["device_voice"]`: `enabled`, `switch`, `switch_valid`, `default`, `turn_on_with`, `route`, `connected`, `opened`, `released`, `refused_by_code`, `frames_in`, `frames_out`.
+
+### Not verified
+
+- A real phone, iPhone Safari, Cloudflare Access on the upgrade request, a real gateway turn through the device and barge-in timing on a phone were not run. A headless Chromium page on a non-loopback name, with a fake microphone and the secret as a cookie, reached the daemon (frames counted) and Live off detached the ear; a refused permission showed `denied`.
+
 ## [0.28.3] - 2026-12-21
 
 ### Fixed

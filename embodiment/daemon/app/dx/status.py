@@ -87,9 +87,8 @@ class _StatusMixin:
         return {
             "running": self._started and not self._closed,
             "closed": self._closed,
-            # The browser-ear contract t18 reads. Fixed at False/None in v1 —
-            # this daemon starts no RemoteEndpoint — but present, so the web
-            # app branches on a value rather than on a missing key.
+            # The browser-ear contract t18 reads: False/None unless device voice
+            # is on, always present, so the web app branches on a value.
             # With device voice on (d8) they name the same-origin relay route.
             "realtime_ear_enabled": bool(
                 self._config.realtime_ear_enabled or self._config.device_voice
