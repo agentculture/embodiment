@@ -182,8 +182,11 @@ phone, press Live and allow the microphone: `status["ear"]["active"]` reads `dev
 `status["device_voice"]["connected"]` true, `frames_in` and `status["audio"]["frames_captured"]`
 move while you speak, and the word under the Live button reads `device`. Live off: the ear is
 `null` again and `released` moves. On this machine's own page (loopback) Live still opens the
-room ear. Only one device at a time; a second answers 409 `device-ear-busy`. None of this was
-run on a real phone, through Cloudflare Access, or with a real gateway turn (NOT VERIFIED). To
+room ear. Only one device at a time; a second answers 409 `device-ear-busy`. The ear sends the
+device at most a quarter second ahead of what it has sounded, and a barge-in sends it one
+`response.interrupted`, on which the page drops what it has scheduled. None of this was run on
+a real phone or through Cloudflare Access, and barge-in timing on a phone was not measured (NOT
+VERIFIED). To
 turn it off, unset the setting (or set it to `off`) and restart: nothing is kept on disk.
 
 ## What each status key counts

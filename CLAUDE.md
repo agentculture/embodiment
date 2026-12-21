@@ -234,10 +234,12 @@ Device voice (owner decision d8, 0.29.0; `daemon/device_voice.py`, `daemon/app/d
 same words). On, `GET /api/ear` is a WebSocket upgrade behind the same guard as every route,
 relayed to a `RemoteEndpoint` on loopback whose per-connection secret only the relay sends; the
 daemon attaches it as the ear `device` with `attach_ear`, so replies, the arrival tone and the
-warm-up go through that endpoint's `play`. Live off loopback uses the page's own device; on
+warm-up go through that endpoint's `play`; the endpoint paces sends to at most 0.25 s ahead of an
+estimated playout clock (`playing` true until it ends) and `stop_playback` sends the device one
+`response.interrupted`, which flushes the page's player. Live off loopback uses the page's own device; on
 loopback, or off, the room ear as before. Off, `/api/ear` is the unknown-route 404 and only
-`status()["device_voice"]` is new. A real phone, Access on the upgrade and a real gateway turn
-are NOT VERIFIED.
+`status()["device_voice"]` is new. A real phone, Access on the upgrade and barge-in timing on a
+phone are NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,

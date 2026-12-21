@@ -161,6 +161,27 @@ _SLICE_SAMPLES = max(1, int(SAMPLE_RATE_HZ * _WRITE_SLICE_MS / 1000.0))
 _SLICE_BYTES = _SLICE_SAMPLES * SAMPLE_WIDTH_BYTES
 
 
+#: How far ahead of the peer's estimated playout clock the sender may run (device voice,
+#: d8). The sender used to hand the socket a whole reply in one burst, so ``playing`` went
+#: false while the device was still sounding it (the voice then recorded
+#: ``voice-pace-stalled``) and a barge-in had nothing left here to cut. Paced, at most this
+#: much audio is on the wire or in the browser's player beyond what has already sounded:
+#: enough to ride out a network hiccup, small enough that a stop cancels little.
+_PLAYBACK_LEAD_S = 0.25
+
+
+#: How long after a chunk arrives on an idle peer it starts sounding: the cited lobes player
+#: starts a new run that far ahead of now (``DEFAULT_JITTER_BUFFER_MS``, 150 ms), so the
+#: playout clock starts there too and ``playing`` does not end before the device does.
+_PEER_JITTER_S = 0.15
+
+
+#: The server event a stop sends the peer, so it drops what it has scheduled. The name the
+#: cited lobes player already documents for the barge-in half a client owes the server
+#: (``web/src/audio/lobes/audio-playback.ts``, ``DeltaPlayer.stop``).
+INTERRUPTED_EVENT_TYPE = "response.interrupted"
+
+
 #: How long the sender loop's wait for new playback data is bounded to before
 #: re-checking state, even with nothing to wake it — the same discipline as
 #: ``host.py``'s ``_POLL_INTERVAL_S``, so a lost wakeup cannot park the

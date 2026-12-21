@@ -14,7 +14,9 @@ from embodiment.audio.endpoint import SAMPLE_RATE_HZ, SAMPLE_WIDTH_BYTES
 from embodiment.audio.remote.common import (
     _MAX_INFLIGHT_CONTROL_SENDS,
     _NO_PEER_RETRY_S,
+    _PEER_JITTER_S,
     _PLAYBACK_BUFFER_SECONDS,
+    _PLAYBACK_LEAD_S,
     _SENDER_POLL_S,
     _SLICE_BYTES,
     _slices,
@@ -91,8 +93,17 @@ class _RemotePlayback:
                 pass
 
     def stop_playback(self) -> int:
+        """Drop what is queued and tell the peer to drop what it has scheduled.
+
+        The ``response.interrupted`` event goes out once per stop, and only when something
+        was still queued here or still sounding on the peer's estimated clock: a stop with
+        nothing playing sends nothing.
+        """
         with self._lock:
             discarded_bytes = self._playback_queued_bytes + self._playback_active_bytes
+            sounding = discarded_bytes > 0 or self._pace_clock() < self._playout_end
+            self._playout_end = 0.0
+            self._playback_generation += 1
             discarded_samples = discarded_bytes // SAMPLE_WIDTH_BYTES
             self._playback_chunks.clear()
             self._playback_queued_bytes = 0
@@ -102,11 +113,24 @@ class _RemotePlayback:
             # reading ``status()`` from either endpoint reads the same unit.
             self._playback_stop_discarded_total += discarded_samples
             self._playing = False
+        if sounding and self._connection is not None:
+            with self._lock:
+                self._playback_clears_sent += 1
+            self._enqueue_control(self._interrupted_json())
         return discarded_samples
 
     @property
     def playing(self) -> bool:
-        return self._playing
+        """True while audio is queued here or the peer is still sounding what was sent."""
+        with self._lock:
+            if not self._playing:
+                return False
+            if self._playback_chunks or self._playback_active_bytes:
+                return True
+            if self._pace_clock() < self._playout_end:
+                return True
+            self._playing = False
+            return False
 
     async def _sender_loop(self) -> None:
 
@@ -121,7 +145,23 @@ class _RemotePlayback:
                 await self._requeue_for_peer(chunk)
                 continue
 
-            await self._send_playback_chunk(connection, chunk)
+            if await self._pace(chunk):
+                await self._send_playback_chunk(connection, chunk)
+
+    async def _pace(self, chunk: bytes) -> bool:
+        """Wait until sending *chunk* keeps at most :data:`_PLAYBACK_LEAD_S` ahead of the
+        peer's playout; ``False`` when a stop came meanwhile (the chunk is then dropped)."""
+        with self._lock:
+            generation = self._playback_generation
+            ahead = self._playout_end - self._pace_clock() - _PLAYBACK_LEAD_S
+        if ahead > 0:
+            await asyncio.sleep(ahead)
+        with self._lock:
+            if generation == self._playback_generation:
+                return True
+            if self._playback_active_bytes == len(chunk):
+                self._playback_active_bytes = 0
+        return False
 
     def _take_playback_chunk(self) -> Optional[bytes]:
         """Pop the next queued chunk and mark it active; ``None`` when idle."""
@@ -166,5 +206,8 @@ class _RemotePlayback:
         with self._lock:
             self._playback_sent_bytes += len(chunk)
             self._playback_active_bytes = 0
-            if not self._playback_chunks:
-                self._playing = False
+            # The peer sounds it after what it already holds: the playout clock moves on.
+            now = self._pace_clock()
+            seconds = len(chunk) / (SAMPLE_RATE_HZ * SAMPLE_WIDTH_BYTES)
+            start = self._playout_end if self._playout_end > now else now + _PEER_JITTER_S
+            self._playout_end = start + seconds

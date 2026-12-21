@@ -394,7 +394,9 @@ the written rollout and roll back, for the operator, and runs nothing.
   attached as `device` through the usual handover, so Gwen's replies and the arrival tone play
   on the device. Live off, a refused permission, a dropped socket or the page put in the
   background ends it and detaches the ear. On loopback, or with the setting off, Live opens the
-  room ear as before. One device at a time. A word and a dot under Live name the ear.
+  room ear as before. One device at a time. Audio goes to the device at most a quarter second
+  ahead of what it has sounded, and a barge-in sends it `response.interrupted`, on which the
+  page drops what it has scheduled. A word and a dot under Live name the ear.
   `status()["device_voice"]` counts it. A real phone, iPhone Safari, Access on the upgrade and a
   real gateway turn are NOT VERIFIED.
 - **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,

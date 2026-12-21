@@ -79,6 +79,8 @@ export const DEGRADED_APPEND_SOCKET_CLOSED = "browser_ear.append_socket_closed";
  *  auth frame merely being SENT as acceptance, which claimed a state the
  *  server had not yet confirmed. */
 export const SESSION_CREATED_EVENT_TYPE = "session.created";
+/** `RemoteEndpoint.stop_playback`'s clear (the lobes player's own barge-in name). */
+export const INTERRUPTED_EVENT_TYPE = "response.interrupted";
 
 /** The standard `WebSocket.OPEN` numeric ready-state (1) -- this module
  *  never references the `WebSocket` global itself (`SocketLike.readyState`
@@ -285,8 +287,12 @@ export class BrowserEar {
       this.state = "live";
       return;
     }
-    if (obj.type === AUDIO_DELTA_EVENT_TYPE && typeof obj.audio === "string" && this.player) {
-      this.player.enqueueDelta(obj.audio);
+    // The endpoint's barge-in: drop everything scheduled, at once (d8).
+    if (obj.type === INTERRUPTED_EVENT_TYPE) this.player?.stop("interrupted");
+    // `RemoteEndpoint` names the payload `delta` (the realtime wire); `audio` kept for lobes.
+    const audio = typeof obj.delta === "string" ? obj.delta : obj.audio;
+    if (obj.type === AUDIO_DELTA_EVENT_TYPE && typeof audio === "string" && this.player) {
+      this.player.enqueueDelta(audio);
     }
   }
 

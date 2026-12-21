@@ -63,6 +63,7 @@ __all__ = [
     "DEGRADED_SECRET_IN_URL",
     "DEGRADED_PLAYBACK_OVERFLOW",
     "AUTH_EVENT_TYPE",
+    "INTERRUPTED_EVENT_TYPE",
     "RemoteEndpointConfig",
     "RemoteEndpoint",
 ]
@@ -82,6 +83,7 @@ from embodiment.audio.remote.common import (  # noqa: F401
     _NO_PEER_RETRY_S,
     _PENDING_CLAIM_MARGIN_S,
     _PLAYBACK_BUFFER_SECONDS,
+    _PLAYBACK_LEAD_S,
     _REMOTE_SAMPLE_RATE_HZ,
     _SENDER_POLL_S,
     _SLICE_BYTES,
@@ -95,6 +97,7 @@ from embodiment.audio.remote.common import (  # noqa: F401
     DEGRADED_START_TIMEOUT,
     DEGRADED_TRANSPORT_MISSING,
     DEGRADED_UNAUTHORIZED,
+    INTERRUPTED_EVENT_TYPE,
     SECRET_QUERY_PARAM,
     RemoteEndpointConfig,
     _new_id,
@@ -199,6 +202,13 @@ class RemoteEndpoint(_RemoteServer, _RemoteAuth, _RemotePlayback, _RemoteCodec):
         self._playback_stop_discarded_total = 0
         self._playback_overflow_count = 0
         self._playing = False
+        #: Pacing (d8): when the peer will have sounded everything sent so far, on
+        #: :attr:`_pace_clock` (real monotonic time, apart from the injectable ``clock``
+        #: the pending-claim check uses); bumped stop generation; clear events sent.
+        self._pace_clock: Callable[[], float] = time.monotonic
+        self._playout_end = 0.0
+        self._playback_generation = 0
+        self._playback_clears_sent = 0
 
         self._frames_received = 0
         self._frames_muted_dropped = 0
