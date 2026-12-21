@@ -26,7 +26,8 @@ FORBIDDEN_CLIENT_EVENTS = ("response.create", "conversation.item.create")
 
 SOURCE_FILES = (
     Path(wire.__file__),
-    Path(__file__).resolve().parents[1] / "embodiment" / "realtime" / "client.py",
+    *sorted((Path(__file__).resolve().parents[1] / "embodiment" / "realtime").glob("client*.py")),
+    Path(wire.__file__).with_name("wire_events.py"),
 )
 
 
