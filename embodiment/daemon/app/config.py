@@ -156,6 +156,12 @@ class AppConfig:
     spoken_stream_valid: bool = True
     spoken_thinking_off: bool = False
     spoken_thinking_valid: bool = True
+    #: Spoken fillers and the think tool: each OFF unless set ``on``
+    #: (:mod:`embodiment.daemon.spoken_fillers`).
+    spoken_fillers: bool = False
+    spoken_fillers_valid: bool = True
+    spoken_think_tool: bool = False
+    spoken_think_tool_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT

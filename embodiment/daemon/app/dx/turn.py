@@ -269,6 +269,7 @@ class _TurnMixin:
                         **_target_trace(turn.target, turn.translation),
                         **_actions_trace(turn),
                         **self._spoken_trace(turn),
+                        **self._fillers_trace(turn),
                         TURN_REF_FIELD: turn.turn_ref,
                     },
                 ),

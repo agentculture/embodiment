@@ -72,12 +72,15 @@ class _SeamsMixin:
         target = target or self._default_target()
         translation = self._turn_translation(persona, query)
         bound, tools = self._turn_tools(collector, translation, target)
+        chain = self._fillers_chain(path, translation)  # spoken fillers / the think tool
+        bound, tools = self._think_tools(chain, bound, tools)
         complete, refused = _stop_after_refusal(bound)
         if path == "voice" and target.role != self._config.role and target.gate is None:
             # A measured spoken role (the speaker is exempt; a gated one does not speak): every
             # live completion is a sample, so the p90 its deadline is derived from follows
             # the rig (review of #117, finding 9).
             complete = self._timed_spoken(complete, target, translation)
+        complete = self._filler_complete(chain, complete)
         # Answers from the mesh enter beside recall, fenced and attributed (c14).
         here = self._turn_here()
         mesh_block = here.mesh_block if here is not None else ""
@@ -245,7 +248,9 @@ class _SeamsMixin:
         said: list[Any] = []
         self._barge_note_spoken(sentence, turn)  # what the barge-in decider is told (off: nothing)
         speak = voice.speak_whole if whole else voice.speak
-        with self._turn_speech(voice, turn):
+        # Never interleaved with a filler (fillers off: nothing); a filler stays outside the
+        # voice's turn scope.
+        with self._filler_gate(turn), self._turn_speech(voice, turn):
             self._safely(lambda: said.append(speak(sentence)), APP_TURN_FAILED, "speak")
         if turn is not None:
             turn.voiced = True

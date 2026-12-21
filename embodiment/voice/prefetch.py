@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
 from embodiment import safe_reason
-from embodiment.voice.synth import _read_deadline
+from embodiment.voice.synth import _read_deadline, sentence_audio_cap
 from embodiment.voice.text import (
     PAUSE_AFTER_COLON_S,
     PAUSE_AFTER_SENTENCE_S,
@@ -62,6 +62,9 @@ STREAM_BREATH_S = PAUSE_AFTER_SENTENCE_S
 #: At most this many prepared pieces are held at once; a reply's pieces past it are
 #: synthesized when spoken, as before. Bounded so a long reply cannot grow memory.
 MAX_PREFETCH = 16
+#: At most this many fixed phrases (spoken fillers) keep their audio: every phrase of both
+#: languages (:data:`embodiment.daemon.spoken_fillers.PHRASES`, 26) fits.
+MAX_PHRASES = 32
 
 #: A clause boundary: a comma, semicolon or colon (ASCII or full-width) followed by
 #: whitespace, or a dash with whitespace after it. "1,000" and "12:30" have no space after
@@ -297,6 +300,43 @@ class _VoicePrefetch:
         if self.queued_audio_s() <= 0:
             return b""
         return b"\x00" * (round(self._breath_s * SAMPLE_RATE_HZ) * BYTES_PER_SAMPLE)
+
+    def keep_phrase(self, text: object) -> bool:
+        """Synthesize a fixed phrase once and keep its audio (``EMBODIMENT_SPOKEN_FILLERS``;
+        at most :data:`MAX_PHRASES`). True when it is held. Never raises; a fault is recorded."""
+        if not isinstance(text, str) or not text.strip():
+            return False
+        if text in self._phrases:
+            return True
+        if len(self._phrases) >= MAX_PHRASES:
+            return False
+        try:
+            pcm = self._synthesize(text, self._config)
+        except Exception as exc:  # noqa: BLE001  # a phrase not kept is a filler not said
+            self._degrade(VOICE_PREFETCH_FAILED, safe_reason.describe_exception(exc))
+            return False
+        if not isinstance(pcm, (bytes, bytearray)) or not pcm:
+            return False
+        self._phrases[text] = bytes(pcm[: sentence_audio_cap(text, self._config)])
+        return True
+
+    def speak_filler(self, text: object) -> bool:
+        """Play a kept phrase (:meth:`keep_phrase`) at once: no synthesis, no reply event, no
+        breath, and the turn's first-sentence cut and breath are left as they were. A barge-in
+        stops it like any speech. False (nothing played) when it is not held. Never raises."""
+        pcm = self._phrases.get(text) if isinstance(text, str) else None
+        if not pcm:
+            return False
+        self._interrupted.clear()
+        self._speaking.set()
+        breath_due = self._breath_due
+        try:
+            progress = _SpeakProgress()
+            progress.breathed = True
+            return self._play_sentence(self._current_endpoint(), pcm, progress)
+        finally:
+            self._breath_due = breath_due
+            self._speaking.clear()
 
     def prefetch_clear(self) -> int:
         """Drop every prepared piece; the number dropped. Never raises."""

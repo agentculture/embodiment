@@ -112,6 +112,8 @@ class _VoiceTurn:
     streamed_dropped: int = 0
     stream_checked: bool = False
     streamed_groups: int = 0
+    #: EMBODIMENT_SPOKEN_FILLERS / _THINK_TOOL only: a :class:`TurnFillers`, else None.
+    fillers: Optional[Any] = None
     voiced: bool = False
     handed: bool = False
     no_voice_recorded: bool = False

@@ -15,6 +15,7 @@ from embodiment.daemon.app.dx.dashboard import _DashboardMixin
 from embodiment.daemon.app.dx.device_ear import _DeviceEarMixin
 from embodiment.daemon.app.dx.drain import _DrainMixin
 from embodiment.daemon.app.dx.ears import _EarsMixin
+from embodiment.daemon.app.dx.fillers import _FillersMixin
 from embodiment.daemon.app.dx.init import _InitMixin
 from embodiment.daemon.app.dx.library import _LibraryMixin
 from embodiment.daemon.app.dx.lifecycle import _LifecycleMixin
@@ -54,6 +55,7 @@ class DaemonApp(
     _TurnMixin,
     _SeamsMixin,
     _SpokenMixin,
+    _FillersMixin,
     _TypedMixin,
     _ChatMixin,
     _PersonasMixin,

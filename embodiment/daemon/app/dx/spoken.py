@@ -163,7 +163,7 @@ class _SpokenMixin:
             discard=discard,
             record=lambda code, reason: self._record(code, reason, once=True),
             head=turn.result is None,
-            speak=speech.offer if speech is not None else None,
+            speak=self._ready_offer(turn, speech.offer) if speech is not None else None,
         )
 
     def _spoken_clean(self, sentence: str) -> str:
@@ -172,13 +172,17 @@ class _SpokenMixin:
         return mesh_tools.strip_action_records(self._redacted(sentence))[0]
 
     def _spoken_turn_begin(self) -> None:
-        """Arm the voice to cut the turn's first sentence short (spoken stream on only)."""
+        """Arm the voice to cut the turn's first sentence short (spoken stream on only), and
+        start the turn's fillers (either filler switch on only)."""
+        self._fillers_begin()
         arm = getattr(self._voice, "arm_head_cut", None)
         if self._config.spoken_stream and callable(arm):
             arm(True)
 
     def _spoken_turn_end(self) -> None:
-        """Disarm the voice and drop what the turn prepared and never said."""
+        """End the turn's fillers; disarm the voice and drop what the turn prepared and never
+        said."""
+        self._fillers_end()
         voice = self._voice
         if not self._config.spoken_stream or voice is None:
             return
@@ -264,6 +268,7 @@ class _SpokenMixin:
             "spoken_thinking": spoken_stream_module.thinking_status(
                 self._config.spoken_thinking_off, self._config.spoken_thinking_valid
             ),
+            **self._fillers_status(),
         }
 
     def _spoken_counts_now(self) -> dict[str, int]:
