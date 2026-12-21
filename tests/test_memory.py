@@ -65,6 +65,7 @@ from tests.test_safe_reason import (
 )
 
 MODULE_PATH = Path(mem.__file__)
+RENDER_PATH = MODULE_PATH.with_name("memory_render.py")  # the render code moved there
 
 # A short, generous bound: every "did the turn come back promptly" assertion is
 # against a worker that would otherwise block forever, so any finite number
@@ -1467,7 +1468,7 @@ class TestTheFenceHoldsUnderFuzzing:
         ``_label`` and ``_quoted`` and nothing else, both of those call
         ``_neutralise``, and no other function calls any of the three.
         """
-        tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+        tree = ast.parse(RENDER_PATH.read_text(encoding="utf-8"))
         callers: dict[str, set[str]] = {}
 
         def walk(node: ast.AST, scope: str) -> None:
@@ -1685,7 +1686,7 @@ class TestTheAttributedBlock:
         assertion above. So the module's own AST is walked: every reference to
         ``KNOWLEDGE_ATTRIBUTION`` outside ``render_recalled`` fails this test.
         """
-        tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+        tree = ast.parse(RENDER_PATH.read_text(encoding="utf-8"))
         offenders: list[str] = []
 
         def walk(node: ast.AST, scope: str) -> None:
