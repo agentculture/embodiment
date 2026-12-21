@@ -9,8 +9,8 @@ from typing import Any, Iterator
 import pytest
 
 from embodiment.runs import history
+from tests._http_runs_support import Rig
 from tests.runs_fakes import RUN_STATE_KIND, event, question, state
-from tests.test_http_runs import Rig
 
 CONTROL = "run.control"
 STEER_ACTION = {"kind": "steer", "outcome": "accepted"}

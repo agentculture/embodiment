@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from embodiment.realtime import wire
+from tests._package_sources import EMBODIMENT_ROOT, package_files
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "realtime"
 
@@ -24,10 +25,12 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "realtime"
 #: the test, and nowhere in the package — `TestEarsOnly` is what enforces that.
 FORBIDDEN_CLIENT_EVENTS = ("response.create", "conversation.item.create")
 
-SOURCE_FILES = (
-    Path(wire.__file__),
-    Path(__file__).resolve().parents[1] / "embodiment" / "realtime" / "client.py",
-)
+SOURCE_FILES = (*package_files("realtime/wire"), *package_files("realtime/client"))
+
+
+def _relative(path: Path) -> str:
+    """A source file's id: its path under ``embodiment/``."""
+    return path.relative_to(EMBODIMENT_ROOT).as_posix()
 
 
 def load(name: str) -> str:
@@ -250,7 +253,7 @@ class TestUnknownAndMalformed:
 class TestEarsOnly:
     """No encoder, and no string, that could arm a reply."""
 
-    @pytest.mark.parametrize("path", SOURCE_FILES, ids=lambda p: p.name)
+    @pytest.mark.parametrize("path", SOURCE_FILES, ids=_relative)
     @pytest.mark.parametrize("forbidden", FORBIDDEN_CLIENT_EVENTS)
     def test_no_source_string_constant_names_an_arming_event(
         self, path: Path, forbidden: str
@@ -265,7 +268,7 @@ class TestEarsOnly:
         ]
         assert offenders == [], f"{path.name} names {forbidden!r}"
 
-    @pytest.mark.parametrize("path", SOURCE_FILES, ids=lambda p: p.name)
+    @pytest.mark.parametrize("path", SOURCE_FILES, ids=_relative)
     @pytest.mark.parametrize("forbidden", FORBIDDEN_CLIENT_EVENTS)
     def test_not_even_as_a_comment_or_an_f_string_piece(self, path: Path, forbidden: str) -> None:
         assert forbidden not in path.read_text(encoding="utf-8")

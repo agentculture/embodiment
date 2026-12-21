@@ -9,7 +9,7 @@ stdout, diagnostics on stderr, never a traceback.
 Idempotent: starting a daemon that is already running exits ``0`` and starts
 nothing, which is what makes ``start`` safe to put in a retry loop or a unit
 file. A target module that cannot be imported — the default
-(``embodiment/daemon/app.py``) or one given with ``--target`` — is a clean
+(``embodiment/daemon/app/``) or one given with ``--target`` — is a clean
 environment error (exit ``2``) naming it, never a traceback and never a
 half-made claim.
 

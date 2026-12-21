@@ -16,7 +16,7 @@ import pytest
 from embodiment.push import keys as keys_module
 from embodiment.push import subscriptions as subs_module
 from embodiment.push.service import PushService
-from tests.test_push import SUBJECT, FakeSender, browser_keys
+from tests._push_support import SUBJECT, FakeSender, browser_keys
 
 REFUSED = [
     "https://127.1/x",

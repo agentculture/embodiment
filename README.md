@@ -69,7 +69,7 @@ ear (n = 1), not timed. Before 0.23.0 Gwen
 kept her own copy (`read_item` was capped at 40 passages and 16,000 characters,
 `library/reading.py:36-37`; one spoken reply at 4,000, `voice.py:333`): a sync
 (`embodiment/library/sync.py`) fetched every item, and
-a 0600 document index (`embodiment/library/index.py`, version 3, a 0.715
+a 0600 document index (`embodiment/library/index/`, version 3, a 0.715
 threshold and a 60-character floor) answered search. That retrieval was
 **measured once**, against that retired index, in
 `docs/live-test-results/2026-10-24-library.md` (aggregates only, model-written
@@ -211,7 +211,7 @@ loop. It does not drive hardware and nothing here claims a body.
   answering through retrieve and `/text`. Unset config means no library tool and a
   visible "library not configured".
 - **Read aloud.** Gwen can read a library document to you, in order, and remember
-  where she got to. `embodiment/daemon/reading.py` splits an item's `/text` into
+  where she got to. `embodiment/daemon/reading/` splits an item's `/text` into
   units (a paragraph, or sentence-bounded parts of at most 4,000 characters) and keeps
   one cursor per item in `reading-positions.json` (0600, in the state dir).
   `GET /api/reading` lists the saved positions; `GET /api/reading/{id}/next` serves the
@@ -422,7 +422,7 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
   `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
   code (`embodiment explain` lists them).
-- **Left alone.** `mesh_client.py`, the ears thread, barge-in and the loop call in `turn.py`
+- **Left alone.** the `mesh_client/` package, the ears thread, barge-in and the loop call in `turn.py`
   are not changed, and a test pins their source. A turn another agent starts on the mesh is
   offered no run tool.
 
@@ -563,7 +563,7 @@ named by `--hostname`. It never gates loopback names (`localhost`,
 nothing for Access to intercept. Loopback is not authentication, so the
 daemon does not rely on Access alone either (see below).
 
-**How the daemon validates the assertion.** `embodiment/http/access.py`
+**How the daemon validates the assertion.** `embodiment/http/access/`
 verifies the `Cf-Access-Jwt-Assertion` JWT with the standard library (RS256 is
 one modular exponentiation, so no new dependency): the `kid` must name a key in
 the team JWKS, the signature must verify, `iss` must be the team domain, `aud`
@@ -614,9 +614,9 @@ their source in the chat view.
 
 ## Inbound realtime endpoint — a browser-shaped, robot-shaped seam
 
-`embodiment/audio/remote.py` is a `websockets` server that speaks the lobes
+`embodiment/audio/remote/` is a `websockets` server that speaks the lobes
 `/v1/realtime` wire **inbound**, implementing the same `AudioEndpoint`
-protocol `embodiment/audio/host.py` implements for the machine's own
+protocol `embodiment/audio/host/` implements for the machine's own
 microphone and speaker. A client dials in, the WebSocket handshake completes
 carrying no credential at all, and the FIRST message on the socket must be
 `{"type": "auth", "secret": "..."}` — checked against an install secret (or a
@@ -653,7 +653,7 @@ composes endpoints.
 
 ## Dependencies — what installing this costs you
 
-Dependencies are human-gated: `tests/test_zero_deps.py` pins the exact approved
+Dependencies are human-gated: `tests/test_zero_deps.py` (the pinned sets are in `tests/_zero_deps_support.py`) pins the exact approved
 set and fails on any change in either direction.
 
 | Dependency | Pulls in |
@@ -696,7 +696,9 @@ uv run teken cli doctor . --strict                 # the agent-first rubric CI e
 ```
 
 Lint stack (line length 100): `black`, `isort`, `flake8`, `bandit`,
-`markdownlint-cli2`. Every PR bumps the version. The dashboard has its own
+`markdownlint-cli2`, plus `python3 scripts/check-file-length.py` (every tracked
+`.py`/`.ts`/`.tsx` file at or under 400 lines; only the cited `embodiment/runs/client.py`
+is excluded). Every PR bumps the version. The dashboard has its own
 `vitest` suite under `web/`.
 
 ## Where embodiment sits

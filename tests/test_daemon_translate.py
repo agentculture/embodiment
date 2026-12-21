@@ -28,6 +28,7 @@ import pytest
 from embodiment import voice_latency as vl
 from embodiment.contract import ModelResponse, ToolCall
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app.dx import seams as app_seams
 from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState
 from embodiment.memory import MemorySeams, RoomMemory, SemanticRecall
 from embodiment.translate import DATA_TO_ENGLISH_PROMPT, TO_ENGLISH_PROMPT
@@ -348,7 +349,7 @@ class TestTheOperatorsWords:
             packets.append(result.packet)
             return result
 
-        monkeypatch.setattr(app_module, "run_one_turn", spy)
+        monkeypatch.setattr(app_seams, "run_one_turn", spy)
         h = _wired(harness)
         _translating(h, measured=True)
         h.app.controls().chat(TYPED)

@@ -18,46 +18,29 @@ import os
 import socket
 import stat
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any
 
 import pytest
 
 from embodiment.http import guard as g
 from embodiment.http import server as s
+from tests import _http_inlet_support as _support
+from tests._http_inlet_support import (
+    INLET,
+    INSTALL,
+    STATUS_ROUTE,
+    WRONG,
+    FakeStore,
+    Rig,
+    bearer,
+    event,
+    make_guard,
+    request_headers,
+    start,
+)
 
-INSTALL = "-".join(("install", "x" * 6, "k3y"))
-INLET = "-".join(("inlet", "y" * 6, "k3y"))
-WRONG = "-".join(("wrong", "z" * 6, "k3y"))
-LOCAL_HOST = "127.0.0.1:8823"
-JSON_TYPE = "application/json"
-STATUS_ROUTE = "/api/status"
-
-
-def bearer(value: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {value}"}
-
-
-def request_headers(**extra: str) -> dict[str, str]:
-    return {"Host": LOCAL_HOST, **extra}
-
-
-def make_guard(**kwargs: Any) -> g.Guard:
-    config: dict[str, Any] = {"install_secret": INSTALL, "inlet_credential": INLET}
-    on_degrade = kwargs.pop("on_degrade", None)
-    config.update(kwargs)
-    return g.Guard(g.GuardConfig(**config), on_degrade=on_degrade)
-
-
-def event(**overrides: Any) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "id": "evt-0001",
-        "source": "culture-rules://workflow",
-        "type": "workflow.finished",
-        "text": "the nightly workflow finished",
-    }
-    base.update(overrides)
-    return base
-
+store = _support.store
+rig = _support.rig
 
 # ── the guard: whose credential opens what ───────────────────────────────────
 
@@ -193,84 +176,6 @@ class TestTheCredentialFile:
     def test_the_status_dict_carries_no_credential(self, tmp_path: Path) -> None:
         found = g.load_or_create_inlet_credential(tmp_path)
         assert found.secret not in json.dumps(found.to_dict())
-
-
-# ── the route, over a real socket ────────────────────────────────────────────
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
-class FakeStore:
-    """A control that deduplicates on the event's id, as the store behind it will."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.stored: dict[str, dict[str, Any]] = {}
-
-    def __call__(self, incoming: dict[str, Any]) -> dict[str, Any]:
-        self.calls.append(incoming)
-        if incoming["id"] in self.stored:
-            return {"ok": True, "outcome": "duplicate"}
-        self.stored[incoming["id"]] = incoming
-        return {"ok": True, "outcome": "accepted"}
-
-
-class Rig:
-    def __init__(self, server: s.DashboardServer, port: int) -> None:
-        self.server = server
-        self.port = port
-
-    def send(
-        self,
-        method: str,
-        path: str,
-        body: Optional[bytes] = None,
-        *,
-        credential: Optional[str] = INLET,
-        headers: Optional[dict[str, str]] = None,
-    ) -> tuple[int, dict[str, Any]]:
-        sent = {"Host": f"127.0.0.1:{self.port}", "Content-Type": JSON_TYPE}
-        if credential is not None:
-            sent.update(bearer(credential))
-        sent.update(headers or {})
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        try:
-            conn.request(method, path, body=body, headers=sent)
-            response = conn.getresponse()
-            raw = response.read()
-        finally:
-            conn.close()
-        return response.status, json.loads(raw) if raw else {}
-
-    def post_event(self, payload: Any, **kwargs: Any) -> tuple[int, dict[str, Any]]:
-        return self.send("POST", s.INLET_ROUTE, json.dumps(payload).encode(), **kwargs)
-
-
-def start(controls: s.Controls, **overrides: Any) -> Rig:
-    port = free_port()
-    guard = g.Guard(g.GuardConfig(install_secret=INSTALL, inlet_credential=INLET))
-    config = s.ServerConfig(bind="127.0.0.1", port=port, dist_dir=None, **overrides)
-    server = s.DashboardServer(config=config, guard=guard, controls=controls)
-    server.start()
-    return Rig(server, port)
-
-
-@pytest.fixture
-def store() -> FakeStore:
-    return FakeStore()
-
-
-@pytest.fixture
-def rig(store: FakeStore) -> Iterator[Rig]:
-    built = start(s.Controls(event_inlet=store))
-    try:
-        yield built
-    finally:
-        built.server.shutdown(2.0)
 
 
 class TestTheRoute:
@@ -431,67 +336,3 @@ class TestTheSizeLimit:
             conn.close()
         assert " 411 " in answer.splitlines()[0]
         assert store.calls == []
-
-
-class TestABadBody:
-    def test_a_body_that_is_not_json_is_a_400(self, rig: Rig, store: FakeStore) -> None:
-        status, body = rig.send("POST", s.INLET_ROUTE, b"not json")
-        assert status == 400
-        assert body["code"] == s.BAD_REQUEST_CODE
-        assert store.calls == []
-
-    def test_a_json_list_is_a_400(self, rig: Rig, store: FakeStore) -> None:
-        status, body = rig.post_event([event()])
-        assert status == 400
-        assert body["code"] == s.BAD_REQUEST_CODE
-        assert store.calls == []
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            {"id": None},
-            {"id": ""},
-            {"id": "has space"},
-            {"id": "x" * 161},
-            {"id": 7},
-            {"source": ""},
-            {"source": "a\nb"},
-            {"source": "s" * (s.INLET_NAME_MAX_CHARS + 1)},
-            {"type": None},
-            {"type": "t\x00"},
-            {"text": "   "},
-            {"text": ["a"]},
-            {"text": "lone \ud800 surrogate"},
-            {"level": "LOUD"},
-            {"level": 3},
-            {"time": True},
-            {"time": -1},
-            {"time": float("inf")},
-            {"time": "t" * (s.INLET_TIME_MAX_CHARS + 1)},
-            {"run_id": "no spaces"},
-            {"conversation": 4},
-        ],
-    )
-    def test_each_malformed_field_is_a_400_and_stores_nothing(
-        self, rig: Rig, store: FakeStore, bad: dict[str, Any]
-    ) -> None:
-        raw = json.dumps(event(**bad), allow_nan=True).encode("utf-8", "surrogatepass")
-        status, body = rig.send("POST", s.INLET_ROUTE, raw)
-        assert status == 400
-        assert body["code"] == s.INLET_BAD_EVENT_CODE
-        assert store.calls == []
-
-    @pytest.mark.parametrize("missing", ["id", "source", "type", "text"])
-    def test_each_required_field_is_required(
-        self, rig: Rig, store: FakeStore, missing: str
-    ) -> None:
-        payload = event()
-        del payload[missing]
-        status, body = rig.post_event(payload)
-        assert status == 400
-        assert body["code"] == s.INLET_BAD_EVENT_CODE
-        assert store.calls == []
-
-    def test_text_keeps_its_newlines(self, rig: Rig, store: FakeStore) -> None:
-        rig.post_event(event(text="line one\nline two"))
-        assert store.calls[0]["text"] == "line one\nline two"

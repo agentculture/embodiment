@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.2] - 2026-12-21
+
+### Changed
+
+- Every tracked Python and TypeScript file is now at or under 400 lines (`python3 scripts/check-file-length.py`, run in CI's `lint` job; the one exclusion is the cited `embodiment/runs/client.py`, which is pinned byte for byte and never edited here). The check has 10 tests.
+- 116 files were split by moving code, with every import path kept. A module that was over the cap is now a package of the same name: its `__init__.py` re-exports the public names and the parts are files inside (`embodiment/daemon/app/` with the 30 `DaemonApp` mixins in `dx/`, `embodiment/memory/`, `embodiment/loop/`, `embodiment/mesh_client/`, `embodiment/http/server/` and 37 more). Test files are split by theme into `tests/test_<module>_<theme>.py` with helpers in `tests/_*_support*.py`. No test was removed.
+- Behaviour notes on the split: private names are imported only inside their own package, as before the split, and no part imports its own package back, so a test patches a name in the module that uses it; `python -m embodiment.daemon.lifecycle` (the daemon child) now starts through the package's `__main__.py`; public names that were never in a module's `__all__` are no longer importable from `daemon.app`, `http.server`, `http.guard`, `session`, `memory` and `continuity` unless the repository reads them; the `mesh_client` source pin in the D5 release test hashes every file of the package in sorted order (it no longer proves identity with the 0.26.0 file); the `loop.py` archive test compares syntax trees per definition instead of bytes; tests that read source read the whole package.
+
 ## [0.28.1] - 2026-12-21
 
 ### Added

@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from embodiment.http import server as s
-from tests.test_http_server import build, post_json
+from tests._http_server_support import build, post_json
 
 RID = "req-0123456789abcdef"
 

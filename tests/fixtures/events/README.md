@@ -1,6 +1,6 @@
 # Event bus fixtures
 
-These files are a **CONTRACT**, not test-only scaffolding. `embodiment/bus.py`
+These files are a **CONTRACT**, not test-only scaffolding. `embodiment/bus/`
 (plan task `t13`) and the realtime dashboard web app (plan task `t17`) both
 validate against these exact files — `tests/test_bus.py` on this side, and the
 web app's own test suite on the other. If either side's understanding of an
@@ -21,5 +21,5 @@ them.
 
 `transcript.json` and `reply.json` are the only two fixtures that carry speech
 (the `text` field) — this mirrors `embodiment.bus.SPEECH_KINDS` and the
-privacy boundary documented in `embodiment/bus.py`'s module docstring: every
+privacy boundary documented in `embodiment/bus/`'s module docstring: every
 other kind's fixture carries only status, counts, and degradation codes.

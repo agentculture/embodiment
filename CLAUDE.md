@@ -52,7 +52,7 @@ model-written queries) **and applied by t23:** the similarity threshold is
 `0.715`, **provisional** (hit@5 39/48, false positives 2/44, chosen in-sample;
 one held-out fold 2/22 = 9%; easy negatives, so a floor); the recall bound is
 derived per recall from the active store (embed p90 161 ms + 0.13 ms/record +
-0.15 s, capped at 3 s — `daemon/app.py:derive_recall_deadline`), while a spoken
+0.15 s, capped at 3 s — `daemon/app_models.py:derive_recall_deadline`), while a spoken
 turn still waits only the 0.25 s head start; status warns past ~400 and ~600
 active records; clips are capped at 60 s with a 46.8 s `stt` clock from the
 measured max 0.614 s per audio second (n = 28, synthetic, speed only); the 30 s
@@ -466,7 +466,7 @@ operator's decisions, recorded in the spec:
 
 - **Dependencies are human-gated** (deviation `d2` of the first cycle,
   superseding the original zero-dependency rule). `tests/test_zero_deps.py`
-  pins the exact approved set — today `eidetic-cli`, `coherence-cli`,
+  (the pinned sets are in `tests/_zero_deps_support.py`) pins the exact approved set — today `eidetic-cli`, `coherence-cli`,
   `events-cli` — and fails on any delta in either direction, naming what
   approval is being requested. Install footprint and import footprint are
   pinned **separately**: `neo4j`, `pymongo` and `paho` are installed and never
@@ -538,6 +538,7 @@ uv run isort --check-only embodiment tests
 uv run flake8 embodiment tests
 uv run bandit -c pyproject.toml -r embodiment
 markdownlint-cli2 "**/*.md" "#node_modules" "#.local" "#.claude/skills" "#.teken"
+python3 scripts/check-file-length.py               # every tracked .py/.ts/.tsx at or under 400 lines
 ```
 
 CI (`.github/workflows/tests.yml`) has three jobs: `test` (pytest + SonarCloud,
@@ -548,6 +549,17 @@ TestPyPI on PRs from this repo and to PyPI on merge to `main`, both via Trusted
 Publishing.
 
 ## Code map (what exists today)
+
+A module that grew past the 400-line cap is a package: the folder carries the
+module's name, its `__init__.py` re-exports the public names so every import
+path still works, and the parts are files inside it. Examples: `daemon/app/`
+(`DaemonApp` is assembled in `wiring.py` from the 30 mixins in `dx/`, `main` is
+in `entry.py`), `memory/`, `loop/`, `mesh_client/`, `http/server/`,
+`http/guard/`. Rules for this layout: a private name (leading underscore) is
+imported only inside its own package; no part imports its own package back; a
+test patches a name in the module that uses it. Tests are split by theme
+(`tests/test_<module>_<theme>.py`, helpers in `tests/_*_support*.py`); a test
+that reads source reads the whole package (`tests/_package_sources.py`).
 
 ```text
 embodiment/
@@ -568,10 +580,10 @@ embodiment/
                         role per conversation, app-text-model-unavailable
   voice_latency.py      background voice-latency probe; the gate on non-senses voices
   translate.py          the Gemma translator (persona translate_via); original text kept
-  mesh_client.py        spark-gwen: Gwen's own agentirc connection (stdlib), degrade-never-raise
+  mesh_client.py        spark-gwen: Gwen's own agentirc connection (stdlib), degrade-never-raise (facade; the parts are mesh_values, mesh_wire, mesh_presence, mesh_client_{state,api}, mesh_session, mesh_sasl, mesh_receive)
                         + PRESENCE (MODE +A, PresenceGauge driven by the chat seam; #121)
   mesh_tools.py         ask_culture + the mesh write guard; mesh answers fenced as untrusted
-  mesh_asks.py          open asks, late answers (d2); cli/_commands/mesh.py prints the setup
+  mesh_asks.py          open asks, late answers (d2; mesh_asks_match, mesh_asks_book hold the parts); cli/_commands/mesh.py prints the setup
   mesh_judge.py         "was it for me?": a small senses call picks which ask a line answers (d7)
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
@@ -639,14 +651,14 @@ embodiment/
   session.py            the conversation: explicit-ask detector (Hebrew/English), the
                         turn queue, supersede on barge-in, summary on close
   safe_reason.py        degradation reasons that never carry speech, a secret or a raw id
-  bus.py                in-process event bus + optional MQTT publish; redact at publish
+  bus.py                in-process event bus + optional MQTT publish; redact at publish (facade; bus_{common,schema,subscription,state,lifecycle,broker} hold the parts)
   audio/features.py     FeatureExtractor: streaming min/max envelope + level, no IO
   audio/endpoint.py     AudioEndpoint protocol (+ NullEndpoint): start_capture, play,
                         stop_playback, playing, sample_rate, close -> EndpointCloseReport
   audio/host.py         the reSpeaker through pw-record/pw-play (arecord/aplay fallback,
                         d4): targets by pipewire node name, link verified, own stream by
                         client pid, mute in the capture path; imported only inside
-                        daemon/app.py:main() (AST test)
+                        daemon/app_main.py:main() (AST test)
   audio/remote.py       the inbound /v1/realtime endpoint (browser ear / robot relay):
                         first-message auth, one peer, bounded handshake reclaim
   realtime/wire.py      the lobes /v1/realtime wire, typed
@@ -768,6 +780,14 @@ Contracts worth knowing before you add a verb:
 
 ## Conventions
 
+- **Every tracked Python and TypeScript file stays at or under 400 lines**
+  (`python3 scripts/check-file-length.py`, run in CI's `lint` job; the web page
+  and `tests/` count too). Split into sibling modules by prefix and keep the
+  original as the re-exporting facade. The one exclusion is the cited
+  `embodiment/runs/client.py` (from its "cited: begin" marker on), which is text
+  copied byte for byte from another repository and pinned by
+  `tests/test_runs_client_cited.py`; a cited file is never edited here. The
+  vendored `.claude/skills/` are exempt for the same reason.
 - **Every PR bumps the version** — even docs/config/CI-only PRs. Use the
   `version-bump` skill; the `version-check` job blocks merge otherwise.
 - **PRs go through the `cicd` skill** (`devex pr` + SonarCloud gating; `status`

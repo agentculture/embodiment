@@ -109,6 +109,8 @@ jobs:
 
       - name: afi rubric gate
         run: uv run teken cli doctor . --strict
+      - name: file length (400-line cap)
+        run: python3 scripts/check-file-length.py
 
   version-check:
     # Only run on PR events. On push to main after a merged PR, the comparison

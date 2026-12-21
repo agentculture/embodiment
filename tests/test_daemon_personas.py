@@ -23,6 +23,7 @@ import pytest
 from embodiment import persona_prompt, silence
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app.dx import seams as app_seams
 from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState
 from embodiment.personas import BUILTIN_ID, builtin_persona
 from embodiment.turn import SYSTEM_PROMPT
@@ -155,7 +156,7 @@ class TestPersonaPrompt:
             configs.append((config, sorted(getattr(tools, "specs", {}) or {})))
             return real(query, complete, tools=tools, config=config)
 
-        monkeypatch.setattr(app_module, "run_one_turn", spy)
+        monkeypatch.setattr(app_seams, "run_one_turn", spy)
         seen = Seen()
         h = harness(complete=seen)
         h.app.controls().chat(TYPED)

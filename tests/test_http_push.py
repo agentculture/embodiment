@@ -14,9 +14,9 @@ from embodiment.daemon.push_relay import push_controls
 from embodiment.http import push_routes as pr
 from embodiment.http import server as s
 from embodiment.push.service import PushService
+from tests._http_server_support import Harness, build
+from tests._push_support import subscription
 from tests.test_http_push_fakes import FakeSender
-from tests.test_http_server import Harness, build
-from tests.test_push import subscription
 
 JSON = {"Content-Type": "application/json"}
 SUBJECT = "https://gwen.example.test"

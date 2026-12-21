@@ -15,6 +15,8 @@ import pytest
 
 from embodiment.contract import ModelResponse
 from embodiment.http import server as s
+from tests._http_server_support import PUBLIC_HOST, _Asserted
+from tests._http_server_support import build as build_server
 from tests.test_daemon_app import REPLY
 from tests.test_daemon_library import (
     PLANTED,
@@ -28,8 +30,6 @@ from tests.test_daemon_library import (
     _lane,
 )
 from tests.test_daemon_library import harness as _harness
-from tests.test_http_server import PUBLIC_HOST, _Asserted
-from tests.test_http_server import build as build_server
 
 #: The daemon tests' fixture, reused (pytest finds a fixture by its module attribute).
 harness = _harness

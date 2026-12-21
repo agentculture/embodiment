@@ -1,4 +1,4 @@
-"""embodiment/daemon/reading.py: saved positions and the next/heard state machine."""
+"""embodiment/daemon/reading/__init__.py: saved positions and the next/heard state machine."""
 
 from __future__ import annotations
 

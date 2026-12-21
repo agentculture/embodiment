@@ -35,13 +35,13 @@ def _command_paths(
 def test_explain_catalog_covers_every_registered_command() -> None:
     """`Register a verb` means three edits; this is the one that gets forgotten.
 
-    ``embodiment/explain/catalog.py`` is the agent-readable documentation
+    ``embodiment/explain/catalog/__init__.py`` is the agent-readable documentation
     surface, and the rubric gate checks it exists — but only for the paths it
     happens to probe. This walks the whole parser tree.
     """
     missing = sorted(path for path in _command_paths(_build_parser()) if path not in ENTRIES)
     assert not missing, (
-        "these registered commands have no embodiment/explain/catalog.py entry: "
+        "these registered commands have no embodiment/explain/catalog/__init__.py entry: "
         f"{[' '.join(p) for p in missing]}"
     )
 

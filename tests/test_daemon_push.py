@@ -16,8 +16,8 @@ from embodiment.daemon import push_relay as relay_module
 from embodiment.push.keys import VAPID_NAME
 from embodiment.push.subscriptions import SUBSCRIPTIONS_NAME
 from tests import test_daemon_arrival_turns as base
+from tests._push_support import subscription
 from tests.test_http_push_fakes import FakeSender
-from tests.test_push import subscription
 
 harness = base.harness
 HOST = "gwen.example.test"
