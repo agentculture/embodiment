@@ -124,7 +124,9 @@ _D5_MODULES = (
     "embodiment/push/subscriptions.py",
     "embodiment/arrivals/inlet.py",
     "embodiment/daemon/arrival_turns.py",
+    "embodiment/daemon/arrival_turns_types.py",
     "embodiment/daemon/arrival_voice.py",
+    "embodiment/daemon/arrival_voice_types.py",
     "embodiment/daemon/context_strip.py",
     "embodiment/daemon/push_relay.py",
     "embodiment/decider.py",
@@ -155,8 +157,8 @@ def _d5_codes() -> set[str]:
 
 #: Codes the task reports named, each of which must be a constant in its module.
 _NAMED = {
-    "app-arrival-tone-failed": "embodiment/daemon/arrival_voice.py",
-    "app-arrival-audio-fault": "embodiment/daemon/arrival_voice.py",
+    "app-arrival-tone-failed": "embodiment/daemon/arrival_voice_types.py",
+    "app-arrival-audio-fault": "embodiment/daemon/arrival_voice_types.py",
     "context-strip-embed-failed": "embodiment/daemon/context_strip.py",
     "context-strip-no-embedder": "embodiment/daemon/context_strip.py",
     "context-strip-refresh-failed": "embodiment/daemon/context_strip.py",
