@@ -81,8 +81,8 @@ from embodiment.http import server as server_module
 from embodiment.ingest.spool import Spool
 from embodiment.memory import RoomMemory, SemanticRecall
 from embodiment.voice import Voice, VoiceConfig
+from tests._http_access_support import AUD, NOW, OPERATOR, TEAM, claims, jwks, token
 from tests.test_daemon_app import FakeEars, FakeEndpoint, _sync_spawn
-from tests.test_http_access import AUD, NOW, OPERATOR, TEAM, claims, jwks, token
 
 pytestmark = pytest.mark.skipif(
     not continuity.eidetic_available(), reason="eidetic is not installed"

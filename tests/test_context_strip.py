@@ -18,9 +18,9 @@ import pytest
 from embodiment.daemon import app as app_module
 from embodiment.daemon import context_strip as cs
 from embodiment.http import server as s
+from tests._http_server_support import build as build_server
 from tests.test_daemon_app import _sync_spawn
 from tests.test_daemon_app import harness as _harness
-from tests.test_http_server import build as build_server
 
 harness = _harness
 
