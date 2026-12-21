@@ -96,12 +96,16 @@ PHRASES: dict[str, dict[str, tuple[str, ...]]] = {
 WARM_ORDER = (KIND_SLOW, KIND_TOOL, KIND_THINK, KIND_STILL)
 
 THINK_TOOL = "think_it_through"
+#: "Call it first" was added after the measurement of 2026-12-21: with the spoken stream on,
+#: a model that wrote a first attempt (or a sentence about the question, in English) before
+#: calling the tool had those words spoken aloud.
 THINK_TOOL_DESCRIPTION = (
     "Turn on careful reasoning for your next step of this spoken answer. Call it only when "
     "the question needs careful reasoning or several steps (a calculation, a plan, a "
     "comparison, a tricky question), or when the person asks you to think. Do not call it "
-    "for ordinary conversation, greetings, small talk or simple facts. It takes no action "
-    "and says nothing to the person by itself."
+    "for ordinary conversation, greetings, small talk or simple facts. When you call it, "
+    "call it first, before writing any words: everything you write is spoken aloud at once. "
+    "It takes no action and says nothing to the person by itself."
 )
 THINK_TOOL_PARAMETERS: dict[str, Any] = {
     "type": "object",
