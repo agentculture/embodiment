@@ -104,6 +104,13 @@ Released in 0.24.0 (#117, merged 2026-10-31); measured only where stated.
   exempt; any other role speaks only after its voice latency has been measured
   by the background probe. `stt`, `tts`, the realtime session and the embedder
   do not change with the choice.
+- **The configured speaker.** `senses` above is the configured speaker: the role
+  a built-in Gwen conversation asks when none was chosen, typed and spoken, the
+  one role exempt from the voice gate, and the session summary's role.
+  `EMBODIMENT_SPEAKER_ROLE` names another; unset or empty it is `senses`. A
+  chosen role and a persona's own `default_role` still win. A value that is not
+  a role name is not used (the speaker stays `senses`, the start goes on);
+  `status()["models"]["speaker"]` names the setting, the role and `valid`.
 - **The translator.** A persona's `translate_via` role is the Gemma translator
   (`embodiment/translate.py`): the chosen role sees English; `search_*` use
   the operator's own words, not the translation, and `remember` stores the

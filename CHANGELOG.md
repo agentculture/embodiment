@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.1] - 2026-12-21
+
+### Added
+
+- `EMBODIMENT_SPEAKER_ROLE`, the configured speaker by role name (owner decision: the live unit's rig serves no `senses`). It sets the role a conversation with the built-in Gwen asks when no role was chosen for it and none is in its log, for typed and spoken turns alike; the one role a spoken turn asks without a measured voice latency (any other role, `senses` included when it is not the speaker, waits for its probe); and the session summary's role. A chosen role and a persona's own `default_role` still win. Unset or empty it is `senses`, byte for byte as before. A value that is not a role name (the rule a chosen role meets) is not used: the speaker stays `senses`, the start goes on, and `status()["models"]["speaker"]["valid"]` reads false. The gateway is not asked at start: a role it does not serve fails each such turn as an unserved `senses` does.
+- `status()["models"]["speaker"]`: `{"setting": "EMBODIMENT_SPEAKER_ROLE", "role": <the role in effect>, "valid": <bool>}`.
+
 ## [0.28.0] - 2026-12-16
 
 ### Added

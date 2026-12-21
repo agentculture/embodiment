@@ -396,6 +396,9 @@ __all__ = [
     "SUMMARY_MAX_TOKENS",
     "ENV_RECALL_MODE",
     "ENV_S2S_ROLE",
+    "ENV_SPEAKER_ROLE",
+    "DEFAULT_SPEAKER_ROLE",
+    "speaker_role_from_env",
     "RECALL_MODE_SEMANTIC",
     "RECALL_MODE_KEYWORD",
     "RECALL_MODES",
@@ -526,6 +529,16 @@ ENV_RECALL_MODE = "EMBODIMENT_RECALL_MODE"
 #: Never inferred from a model name; unset means no such role is configured.
 #: Turning speech-to-speech on is not in this cycle — the name is reported only.
 ENV_S2S_ROLE = "EMBODIMENT_S2S_ROLE"
+#: The configured speaker's role, by NAME (owner decision, 0.28.1): the role a
+#: built-in-persona conversation with no chosen role asks, typed and spoken, the one role
+#: a spoken turn asks without a measured voice latency, and the session summary's role.
+#: Unset or empty: :data:`DEFAULT_SPEAKER_ROLE`, byte for byte what ran before. A value
+#: that is not a role name is not used: the speaker stays the default and
+#: ``status()["models"]["speaker"]["valid"]`` reads false. Never checked against the
+#: gateway at start: an unserved speaker fails its turns as an unserved role does.
+ENV_SPEAKER_ROLE = "EMBODIMENT_SPEAKER_ROLE"
+#: The configured speaker when :data:`ENV_SPEAKER_ROLE` is unset, empty or invalid.
+DEFAULT_SPEAKER_ROLE = "senses"
 #: ``1`` opens the room ear when the daemon starts (the old hot mic on start).
 #: Unset or ``0``, the default: live voice is OFF until the page's Live button
 #: (``POST /api/voice/start``) opts in; ``/api/voice/stop`` turns it off again
@@ -1607,8 +1620,11 @@ class AppConfig:
     turn_queue_size: int = 8
     #: The model seam's own bound, in seconds.
     completion_deadline: float = 60.0
-    #: The role the speaker resolves by NAME on the gateway (never by model).
-    role: str = "senses"
+    #: The role the speaker resolves by NAME on the gateway (never by model);
+    #: :data:`ENV_SPEAKER_ROLE` sets it.
+    role: str = DEFAULT_SPEAKER_ROLE
+    #: Whether :data:`ENV_SPEAKER_ROLE` was unset or a role name (status shows it).
+    role_valid: bool = True
     system_prompt: str = SYSTEM_PROMPT
     memory_scope: str = "gwen"
     added_by: str = "gwen"
@@ -2383,8 +2399,8 @@ def gateway_summariser(
     writes a summary record only when it is GIVEN a summariser, and a daemon built
     without one reported ``session-summary-not-provided`` and wrote nothing, which is
     exactly what the live runs showed. Bounded by the close step that calls it. It
-    never reads :class:`RoleHolder`: the summary stays on senses whatever model a
-    conversation chose (t12).
+    never reads :class:`RoleHolder`: the summary stays on the configured speaker
+    (:data:`ENV_SPEAKER_ROLE`) whatever model a conversation chose (t12).
     """
 
     def summarise(messages: list[dict[str, Any]]) -> str:
@@ -5221,7 +5237,7 @@ class DaemonApp:
         bound, tools = self._turn_tools(collector, translation, target)
         complete, refused = _stop_after_refusal(bound)
         if path == "voice" and target.role != self._config.role and target.gate is None:
-            # A measured spoken role (senses is exempt; a gated one does not speak): every
+            # A measured spoken role (the speaker is exempt; a gated one does not speak): every
             # live completion is a sample, so the p90 its deadline is derived from follows
             # the rig (review of #117, finding 9).
             complete = self._timed_spoken(complete, target, translation)
@@ -6225,11 +6241,12 @@ class DaemonApp:
     def _turn_target(self, session: Any, *, spoken: bool, query: str = "") -> _ChatTarget:
         """The role ONE turn asks and its bound, snapshotted when the turn begins.
 
-        The configured speaker (senses) keeps the text completion deadline on every
-        path, byte for byte. Any other role answers a typed turn under that same
-        bound (the same quantity: one text completion), and a SPOKEN turn only when
-        its voice latency is measured, under the deadline derived from that
-        measurement; otherwise the turn is gated (``gate`` names the state).
+        The configured speaker (senses, unless :data:`ENV_SPEAKER_ROLE` names another)
+        keeps the text completion deadline on every path, byte for byte. Any other role
+        answers a typed turn under that same bound (the same quantity: one text
+        completion), and a SPOKEN turn only when its voice latency is measured, under
+        the deadline derived from that measurement; otherwise the turn is gated
+        (``gate`` names the state).
         """
         role = self._session_role(session)
         routed = self._mesh_route(session, role, query, spoken)
@@ -6465,6 +6482,11 @@ class DaemonApp:
             "model": target.model,
             "host": target.host,
             "voice_gate": target.gate,
+            "speaker": {
+                "setting": ENV_SPEAKER_ROLE,
+                "role": self._config.role,
+                "valid": self._config.role_valid,
+            },
             "roles": [
                 {
                     "role": getattr(r, "role", None),
@@ -11420,9 +11442,27 @@ def inlet_credential_for(state_dir: Any, *, enabled: bool) -> Optional[guard_mod
     return guard_module.load_or_create_inlet_credential(state_dir)
 
 
+def speaker_role_from_env(value: Optional[str]) -> tuple[str, bool]:
+    """:data:`ENV_SPEAKER_ROLE` read as ``(role, valid)``.
+
+    Unset or blank: the default, valid. A role name (the rule a chosen role meets,
+    :func:`~embodiment.voice_latency.combo_key`): that role, valid. Anything else: the
+    default, invalid; a bad value never stops a start.
+    """
+    word = str(value or "").strip()
+    if not word:
+        return DEFAULT_SPEAKER_ROLE, True
+    if voice_latency_module.combo_key(word) == word:
+        return word, True
+    return DEFAULT_SPEAKER_ROLE, False
+
+
 def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) -> AppConfig:
     """The :class:`AppConfig` the environment asks for."""
+    role, role_valid = speaker_role_from_env(os.environ.get(ENV_SPEAKER_ROLE))
     return AppConfig(
+        role=role,
+        role_valid=role_valid,
         gateway_url=realtime.gateway_url,
         api_key=realtime.api_key,
         # The runner's watchdog bound, exported by the lifecycle child; the
