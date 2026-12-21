@@ -143,7 +143,10 @@ _HELPERS = (
         "embodiment/daemon/app",
         "_TurnMixin",
         "submit_transcript",
-        "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
+        # Changed in 0.29.1 (barge-in decider, review of PR 141 N3): a ``kept`` that carries
+        # ``eos`` (a tracked segment's own end of speech) uses it and leaves ``_pending_eos``
+        # alone; every other caller passes no ``eos`` and takes ``_pending_eos`` as before.
+        "a1d74f11c44af0f7da04f9c6cb8188c58e6a305fb84646c3a198ce7b34bb9fe1",
     ),
     (
         "embodiment/daemon/app",

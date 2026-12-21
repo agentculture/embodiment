@@ -105,19 +105,3 @@ def test_an_endpoint_probe_that_raises_reads_not_sounding(harness: Any) -> None:
     rig = Rig(harness, decider=FakeDecider())
     assert rig.app._barge_sounding(object(), _Broken()) is False
     assert "app-turn-failed" in rig.h.ledger_codes()
-
-
-def test_a_timer_that_cannot_start_is_recorded_and_the_transcript_still_decides(
-    harness: Any,
-) -> None:
-    rig = Rig(harness, decider=FakeDecider(probability=0.1))
-
-    def no_timer(delay: float, job: Any) -> None:
-        del delay, job  # the timer cannot start
-        raise RuntimeError("no threads left")
-
-    rig.app._barge_timer = no_timer
-    rig.onset()
-    rig.transcript("hm")
-    assert rig.endpoint.resumed == 1
-    assert "app-turn-failed" in rig.h.ledger_codes()

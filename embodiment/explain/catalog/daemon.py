@@ -208,12 +208,14 @@ runs lane is off), `decider`, `threshold` (0.8), the counters `asked`, `claims`,
 `connected`, `opened`, `released`, `refused_by_code`, `frames_in` and `frames_out`.
 `barge_decider` is the barge-in decider: `enabled` (off by default; `switch` names
 `EMBODIMENT_BARGE_DECIDER`, with `switch_valid` and `turn_on_with`), `decider`, `threshold`
-(0.5), `onset_bound_s` (2.0), `transcript_bound_s` (1.5), the counters `onsets_while_speaking`,
-`onsets_not_pausable`, `pauses`, `resumes_after_empty`, `resumes_after_decision`,
-`decided_barge_in`, `decided_not_for_her`, `bound_expiries` and `failures_by_code` (by the
-decider's code), `last_probabilities`, `onset_to_decision_ms` (`last`, `max`), and the dropped
-segments: `dropped`, `dropped_with_audio` and `dropped_recent` (time, why, probability and the
-sha256 of the kept clip; never words).
+(0.5), `onset_bound_s` (2.0), `speech_bound_s` (8.0), `transcript_bound_s` (1.5), the counters
+`onsets_while_speaking`, `onsets_while_generating`, `onsets_not_pausable`, `pauses` (sustained
+segments only), `decided_while_speaking`, `transcripts_missing`, `resumes_after_empty`,
+`resumes_after_decision`, `decided_barge_in`, `decided_not_for_her`, `bound_expiries` and
+`failures_by_code` (by the decider's code, or `app-barge-decision-failed`),
+`last_probabilities`, `onset_to_decision_ms` (`last`, `max`), and the dropped segments:
+`dropped`, `dropped_with_audio` and `dropped_recent` (time, why, probability and the sha256 of
+the kept clip; never words).
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
 zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
 explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.

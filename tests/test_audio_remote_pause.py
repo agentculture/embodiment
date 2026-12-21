@@ -115,3 +115,29 @@ class TestPauseAndResume:
         assert endpoint.playing is False
         assert endpoint.resume_playback() == 0
         assert endpoint.paused is False
+
+
+class TestReviewN5:
+    def test_a_peer_that_goes_takes_the_sent_tail_with_it(self, connected: Any) -> None:
+        endpoint, peer = connected
+        endpoint.play(_numbered(30))
+        assert _wait(lambda: peer.audio_bytes() > 0)
+        with endpoint._lock:
+            assert endpoint._sent_tail
+        peer.close()
+        assert _wait(lambda: not endpoint.status()["connected"])
+        with endpoint._lock:
+            assert not endpoint._sent_tail
+
+    def test_a_slice_a_pause_requeued_is_not_requeued_again_for_no_peer(self) -> None:
+        import asyncio
+
+        endpoint = RemoteEndpoint(secret=SECRET, port=0)
+        endpoint.play(_numbered(2))
+        taken = endpoint._take_playback_chunk()
+        assert taken is not None
+        chunk, generation = taken
+        endpoint.pause_playback()  # puts the taken slice back in front
+        queued = endpoint.status()["playback_queued_bytes"]
+        asyncio.run(endpoint._requeue_for_peer(chunk, generation))
+        assert endpoint.status()["playback_queued_bytes"] == queued

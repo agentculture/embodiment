@@ -72,7 +72,7 @@ class Rig:
             **extra,
         )
         self.app = self.h.app
-        self.timers: list[tuple[float, Callable[[], None]]] = []
+        self.timers: list[tuple[float, Optional[Callable[[], None]]]] = []
         self.app._barge_spawn = lambda job: job()
         self.app._barge_timer = lambda delay, job: self.timers.append((delay, job))
         self.app.start()
@@ -88,6 +88,19 @@ class Rig:
 
     def transcript(self, text: str, item: str = "i1") -> None:
         self.app._on_event(wire.TranscriptionCompleted(text=text, item_id=item))
+
+    def fire(self, delay: float) -> int:
+        """Run every armed bound of *delay* not run yet; how many ran."""
+        ran = 0
+        for index, (armed, job) in enumerate(list(self.timers)):
+            if armed == delay and job is not None:
+                self.timers[index] = (armed, None)
+                job()
+                ran += 1
+        return ran
+
+    def armed(self) -> list[float]:
+        return [delay for delay, job in self.timers if job is not None]
 
     def status(self) -> dict[str, Any]:
         return self.app.status()["barge_decider"]

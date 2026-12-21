@@ -240,20 +240,24 @@ estimated playout clock (`playing` true until it ends) and `stop_playback` sends
 loopback, or off, the room ear as before. Off, `/api/ear` is the unknown-route 404 and only
 `status()["device_voice"]` is new. A real phone, Access on the upgrade and barge-in timing on a
 phone are NOT VERIFIED.
-The barge-in decider (owner decision 2026-12-21, 0.29.1; `daemon/barge_decider.py`,
-`daemon/app/dx/barge_hold.py`, `audio/remote/pause.py`): OFF unless `EMBODIMENT_BARGE_DECIDER=on`
-(the same words). On, a `speech_started` while Gwen speaks through an endpoint with
-`pause_playback`/`resume_playback` (the device ear's `RemoteEndpoint`; the room's `HostEndpoint`
-has none and keeps today's stop) pauses her and holds the turn in flight; the segment's
-transcript decides: empty resumes her, words go to the gateway's decider (`DeciderClient`, one
-`addressed` question, threshold 0.5) with the sentences she was saying; at or above it is
-today's `_barge_in` and the words are a turn, below she resumes and the words are a `heard` row
-in the transcript log (never a turn). A decider failure or no decider, no stop within 2 s of
-the onset, or no transcript within 1.5 s of the stop, is a barge-in. After a resume a further
-onset in the same reply does not pause, but is still decided. The endpoint's pause sends the
-page the existing `response.interrupted` and requeues what the page was told to drop (the
-sent chunks whose estimated playout had not ended), so the page needs no new event. Off, the
-only change is `status()["barge_decider"]`. A real phone and a real decider are NOT VERIFIED.
+The barge-in decider (owner decisions 2026-12-21, 0.29.1; `daemon/barge_decider.py`,
+`daemon/app/dx/barge_hold.py`, `dx/barge_lane.py`, `audio/remote/pause.py`): OFF unless
+`EMBODIMENT_BARGE_DECIDER=on` (the same words). On, a `speech_started` while Gwen speaks, or while
+a reply is generated, through an endpoint with `pause_playback`/`resume_playback` (the device
+ear's `RemoteEndpoint`; the room's `HostEndpoint` has none and keeps today's stop) does NOT pause
+or supersede: the segment is tracked (keyed uniquely, so an empty `item_id` never collides). Its
+transcript decides: empty, nothing; words go to the gateway's decider (`DeciderClient`, one
+`addressed` question, threshold 0.5) with the reply being spoken; at or above is today's
+`_barge_in` and the words are a turn; below, nothing, and the words are a `heard` row in the
+transcript log (never a turn). No `speech_stopped` 2 s after the onset pauses her (the endpoint's
+pause, and `_voice_speak` holds a reply's next sentence) until decided; then no stop within 8 s
+more, or no transcript 1.5 s after the stop, is a barge-in. A bound and a transcript claim a
+segment under one lock (only one owns it); decisions run in order on one lane thread; any failure
+(decider, answer, queue, timer) is a barge-in. After one resume, a later sustained segment of the
+same reply (a counter advanced wherever a new reply starts speaking) does not pause. The cost
+the owner accepted: an interruption shorter than 2 s is heard over her until decided (about 1 to
+2.6 s). Off, the only change is `status()["barge_decider"]` (and the device endpoint's own pause
+counters). A real phone and a real decider are NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
