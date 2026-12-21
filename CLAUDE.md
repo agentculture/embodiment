@@ -466,7 +466,7 @@ operator's decisions, recorded in the spec:
 
 - **Dependencies are human-gated** (deviation `d2` of the first cycle,
   superseding the original zero-dependency rule). `tests/test_zero_deps.py`
-  pins the exact approved set — today `eidetic-cli`, `coherence-cli`,
+  (the pinned sets are in `tests/_zero_deps_support.py`) pins the exact approved set — today `eidetic-cli`, `coherence-cli`,
   `events-cli` — and fails on any delta in either direction, naming what
   approval is being requested. Install footprint and import footprint are
   pinned **separately**: `neo4j`, `pymongo` and `paho` are installed and never

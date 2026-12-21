@@ -12,6 +12,9 @@ Excluded:
 * ``.claude/skills/**`` — the guildmaster skill kit is cited verbatim and must
   never be edited here, so it cannot be held to this repo's cap (re-sync from
   upstream instead; see ``docs/skill-sources.md``).
+* ``embodiment/runs/client.py`` — from its "cited: begin" marker on it is text cited
+  byte for byte from another repository and pinned by ``tests/test_runs_client_cited.py``;
+  a cited file is never edited here (same reason as the cited skills).
 * ``**/node_modules/**`` and ``**/dist/**`` — installed and generated code.
 
 Usage:
@@ -46,6 +49,9 @@ CHECKED_SUFFIXES = (".py", ".ts", ".tsx", ".mts")
 #: Path prefixes (repo-relative, POSIX) never checked — see the docstring.
 EXCLUDED_PREFIXES = (".claude/skills/",)
 
+#: Single files never checked — see the docstring.
+EXCLUDED_FILES = ("embodiment/runs/client.py",)
+
 #: Path segments that exclude a file wherever they appear (generated/installed).
 EXCLUDED_SEGMENTS = ("node_modules", "dist")
 
@@ -53,6 +59,8 @@ EXCLUDED_SEGMENTS = ("node_modules", "dist")
 def is_checked(rel: str) -> bool:
     """Whether a repo-relative path is held to the cap."""
     if not rel.endswith(CHECKED_SUFFIXES) or rel.startswith(EXCLUDED_PREFIXES):
+        return False
+    if rel in EXCLUDED_FILES:
         return False
     return not set(rel.split("/")[:-1]) & set(EXCLUDED_SEGMENTS)
 

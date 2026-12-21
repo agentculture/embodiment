@@ -653,7 +653,7 @@ composes endpoints.
 
 ## Dependencies — what installing this costs you
 
-Dependencies are human-gated: `tests/test_zero_deps.py` pins the exact approved
+Dependencies are human-gated: `tests/test_zero_deps.py` (the pinned sets are in `tests/_zero_deps_support.py`) pins the exact approved
 set and fails on any change in either direction.
 
 | Dependency | Pulls in |
