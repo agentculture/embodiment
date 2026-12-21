@@ -422,7 +422,7 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Status and codes.** `status()` counts `runs`, `inlet`, `arrivals`, `proactive`,
   `arrival_audio`, `push` and `context_strip`; every refusal and failure D5 adds has a declared
   code (`embodiment explain` lists them).
-- **Left alone.** `mesh_client.py`, the ears thread, barge-in and the loop call in `turn.py`
+- **Left alone.** `mesh_client.py` (and its sibling modules `mesh_values.py`, `mesh_wire.py`, `mesh_presence.py`, `mesh_client_*.py`, `mesh_session.py`, `mesh_sasl.py`, `mesh_receive.py`), the ears thread, barge-in and the loop call in `turn.py`
   are not changed, and a test pins their source. A turn another agent starts on the mesh is
   offered no run tool.
 

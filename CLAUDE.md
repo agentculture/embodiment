@@ -568,10 +568,10 @@ embodiment/
                         role per conversation, app-text-model-unavailable
   voice_latency.py      background voice-latency probe; the gate on non-senses voices
   translate.py          the Gemma translator (persona translate_via); original text kept
-  mesh_client.py        spark-gwen: Gwen's own agentirc connection (stdlib), degrade-never-raise
+  mesh_client.py        spark-gwen: Gwen's own agentirc connection (stdlib), degrade-never-raise (facade; the parts are mesh_values, mesh_wire, mesh_presence, mesh_client_{state,api}, mesh_session, mesh_sasl, mesh_receive)
                         + PRESENCE (MODE +A, PresenceGauge driven by the chat seam; #121)
   mesh_tools.py         ask_culture + the mesh write guard; mesh answers fenced as untrusted
-  mesh_asks.py          open asks, late answers (d2); cli/_commands/mesh.py prints the setup
+  mesh_asks.py          open asks, late answers (d2; mesh_asks_match, mesh_asks_book hold the parts); cli/_commands/mesh.py prints the setup
   mesh_judge.py         "was it for me?": a small senses call picks which ask a line answers (d7)
   senses_text.py        SENSES_GROUNDING + KNOWLEDGE_ATTRIBUTION (measured text)
   continuity.py         the eidetic/coherence seam, in-process
@@ -639,7 +639,7 @@ embodiment/
   session.py            the conversation: explicit-ask detector (Hebrew/English), the
                         turn queue, supersede on barge-in, summary on close
   safe_reason.py        degradation reasons that never carry speech, a secret or a raw id
-  bus.py                in-process event bus + optional MQTT publish; redact at publish
+  bus.py                in-process event bus + optional MQTT publish; redact at publish (facade; bus_{common,schema,subscription,state,lifecycle,broker} hold the parts)
   audio/features.py     FeatureExtractor: streaming min/max envelope + level, no IO
   audio/endpoint.py     AudioEndpoint protocol (+ NullEndpoint): start_capture, play,
                         stop_playback, playing, sample_rate, close -> EndpointCloseReport
