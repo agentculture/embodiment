@@ -1059,7 +1059,7 @@ class TestStatusAndRoutes:
 def _http_route(controls: Any, route: str) -> tuple[int, dict[str, Any]]:
     """One library route through the real HTTP server, behind its guard."""
     from embodiment.http import server as s
-    from tests.test_http_server import build as build_server
+    from tests._http_server_support import build as build_server
 
     path = {"list": "/api/library", "get": "/api/library/9", "search": "/api/library/search?q=x"}
     built = build_server(
@@ -1696,7 +1696,7 @@ def _todo_h(harness: Any, tmp_path: Path, library: Optional[FakeLibrary] = None,
 
 def _http_get(controls: Any, path: str) -> tuple[int, dict[str, Any]]:
     from embodiment.http import server as s
-    from tests.test_http_server import build as build_server
+    from tests._http_server_support import build as build_server
 
     built = build_server(controls=s.Controls(todos=controls.todos))
     try:

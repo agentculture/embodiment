@@ -24,7 +24,7 @@ from tests._acceptance_ingest_support import (
     echoing_complete,
     seed_both,
 )
-from tests.test_http_access import AUD, NOW, OPERATOR, TEAM, claims, jwks, token
+from tests._http_access_support import AUD, NOW, OPERATOR, TEAM, claims, jwks, token
 
 rig = _support.rig
 pytestmark = _support.pytestmark

@@ -24,7 +24,7 @@ from embodiment.daemon import history
 from embodiment.http import guard as g
 from embodiment.http import server as s
 from tests import test_daemon_arrival_turns as base
-from tests.test_http_inlet import free_port
+from tests._http_inlet_support import free_port
 
 harness = base.harness
 

@@ -20,7 +20,7 @@ from embodiment.push import _files as files_module
 from embodiment.push import keys as keys_module
 from embodiment.push.keys import VapidKeys
 from embodiment.push.subscriptions import SubscriptionStore
-from tests.test_push import subscription
+from tests._push_support import subscription
 
 UNREADABLE = ".unreadable"
 PLAIN_FILE = "f.json"

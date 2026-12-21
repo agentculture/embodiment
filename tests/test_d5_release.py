@@ -417,7 +417,7 @@ class TestStateFilesAreVersioned:
 
 
 def _subscription() -> dict[str, Any]:
-    from tests.test_push import subscription
+    from tests._push_support import subscription
 
     return subscription("one")
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
-import stat
 from pathlib import Path
 
 import pytest
@@ -14,60 +12,23 @@ from embodiment.push import keys as keys_module
 from embodiment.push import service as service_module
 from embodiment.push import subscriptions as subs_module
 from embodiment.push.keys import VapidKeys
-from embodiment.push.sender import SEND_TIMEOUT_S, WebPushSender
+from embodiment.push.sender import SEND_TIMEOUT_S
 from embodiment.push.service import PushService
 from embodiment.push.subscriptions import SubscriptionStore
+from tests import _push_support as _support
+from tests._push_support import (
+    ENDPOINT,
+    HOST,
+    SUBJECT,
+    FakeSender,
+    browser_keys,
+    make,
+    mode,
+    real_service,
+    subscription,
+)
 
-SUBJECT = "https://gwen.example.test"
-HOST = "fcm.googleapis.com"  # on the allow-list of push services (review S8)
-ENDPOINT = f"https://{HOST}/fcm/send/"
-
-
-def b64url(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-
-def browser_keys() -> dict[str, str]:
-    """A made-up browser's keys, built at run time: a real P-256 point and 16 bytes."""
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    point = (
-        ec.generate_private_key(ec.SECP256R1())
-        .public_key()
-        .public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    )
-    return {"p256dh": b64url(point), "auth": b64url(os.urandom(16))}
-
-
-def subscription(tag: str = "a") -> dict:
-    return {"endpoint": ENDPOINT + tag + "x" * 20, "keys": browser_keys()}
-
-
-def mode(path: Path) -> int:
-    return stat.S_IMODE(path.stat().st_mode)
-
-
-class FakeSender:
-    """Records each call and answers a status per endpoint (default 201)."""
-
-    def __init__(self, answers: dict[str, object] | None = None) -> None:
-        self.calls: list[tuple[dict, str, str, str]] = []
-        self.answers = answers or {}
-
-    def __call__(self, info, payload, subject, urgency):
-        self.calls.append((info, payload, subject, urgency))
-        return self.answers.get(info["endpoint"], 201)
-
-
-@pytest.fixture
-def state(tmp_path):
-    return tmp_path / "state"
-
-
-def make(state, sender=None, subject=SUBJECT) -> tuple[PushService, FakeSender]:
-    fake = sender or FakeSender()
-    return PushService.open(state, subject, fake), fake
+state = _support.state
 
 
 # -- the signing key ----------------------------------------------------------------------
@@ -353,28 +314,6 @@ def test_the_page_gets_the_public_key(state):
     assert service.public_key() == service.keys.public_key()
 
 
-# -- the real sender, with the HTTP call made up (h68) -----------------------------------
-class FakeResponse:
-    def __init__(self, status: int) -> None:
-        self.status_code = status
-        self.reason = "made up"
-        self.text = ""
-        self.headers: dict = {}
-
-
-def real_service(state, monkeypatch, status):
-    import requests
-
-    posts: list[tuple[tuple, dict]] = []
-
-    def fake_post(*args, **kwargs):
-        posts.append((args, kwargs))
-        return FakeResponse(status)
-
-    monkeypatch.setattr(requests, "post", fake_post)
-    return PushService.open(state, SUBJECT), posts
-
-
 def test_one_request_goes_to_the_endpoint_and_a_410_removes_it(state, monkeypatch):
     service, posts = real_service(state, monkeypatch, 410)
     sub = subscription()
@@ -386,39 +325,3 @@ def test_one_request_goes_to_the_endpoint_and_a_410_removes_it(state, monkeypatc
     assert posts[0][1]["headers"]["Urgency"] == "high"
     assert result.removed == 1
     assert service.subscriptions.all() == []
-
-
-def test_a_201_from_the_real_sender_is_a_sent_push(state, monkeypatch):
-    service, posts = real_service(state, monkeypatch, 201)
-    service.subscribe(subscription())
-    assert service.notify("normal", 1).sent == 1
-    assert len(posts) == 1
-
-
-def test_the_body_on_the_wire_is_encrypted_and_not_the_payload(state, monkeypatch):
-    service, posts = real_service(state, monkeypatch, 201)
-    service.subscribe(subscription())
-    service.notify("urgent", 1)
-    body = posts[0][1]["data"]
-    assert b"urgent" not in body
-    assert b"count" not in body
-
-
-def test_a_network_failure_is_a_value(state, monkeypatch):
-    import requests
-
-    def refuse(*args, **kwargs):
-        raise requests.ConnectionError("made up")
-
-    monkeypatch.setattr(requests, "post", refuse)
-    service = PushService.open(state, SUBJECT)
-    service.subscribe(subscription())
-    result = service.notify("urgent", 1)
-    assert result.failed == 1
-    assert len(service.subscriptions.all()) == 1
-
-
-def test_a_sender_without_a_key_answers_none():
-    sender = WebPushSender(lambda: None)
-    assert sender({"endpoint": ENDPOINT, "keys": {}}, "{}", SUBJECT, "normal") is None
-    assert repr(sender) == "WebPushSender()"

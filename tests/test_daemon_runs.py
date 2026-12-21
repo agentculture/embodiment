@@ -31,9 +31,9 @@ from embodiment.runs import lane as lane_module
 from embodiment.runs import replies as replies_module
 from embodiment.runs import tool as tool_module
 from embodiment.runs.config import RunsConfig
+from tests import _http_server_support as http_base
 from tests import test_daemon_app as base
 from tests import test_daemon_mesh as mesh_base
-from tests import test_http_server as http_base
 from tests.runs_fakes import AGENT, HARNESS, REPO, FakeCore, FakeDecider, gate_for
 from tests.test_daemon_app import FakeEndpoint
 from tests.test_mesh_client import FakeIrcd, make_config

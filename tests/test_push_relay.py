@@ -14,7 +14,7 @@ import pytest
 from embodiment.daemon import push_relay as relay_module
 from embodiment.daemon.push_relay import ArrivalPush, push_controls
 from embodiment.push.service import PushService
-from tests.test_push import subscription
+from tests._push_support import subscription
 
 SUBJECT = "https://gwen.example.test"
 HOST = "gwen.example.test"

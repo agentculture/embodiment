@@ -140,7 +140,7 @@ class TestTheCredentialForAStart:
 
     def test_a_guard_with_no_credential_refuses_the_one_on_disk(self, tmp_path: Path) -> None:
         """Turned off again after use: the file stays, and it no longer opens the inlet."""
-        from tests.test_http_inlet import INSTALL, bearer, request_headers
+        from tests._http_inlet_support import INSTALL, bearer, request_headers
 
         minted = g.load_or_create_inlet_credential(tmp_path)
         guard = g.Guard(g.GuardConfig(install_secret=INSTALL, inlet_credential=""))
