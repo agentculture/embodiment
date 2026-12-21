@@ -234,7 +234,7 @@ import os  # noqa: F401
 
 from embodiment import continuity  # noqa: F401
 
-__all__ = [
+__all__ = [  # noqa: F405
     "PRIVATE",
     "PUBLIC",
     "PRIVATE_DIR_MODE",
@@ -314,45 +314,6 @@ __all__ = [
     "render_recalled",
 ]
 
-# fmt: off
-# isort: off
-from embodiment.memory_codes import (  # noqa: F401
-    CODE_ABANDONED_FORGET, CODE_ABANDONED_RECALL, CODE_ABANDONED_REMEMBER, CODE_BACKFILL_FAILED,
-    CODE_BACKFILL_OFFLINE, CODE_CLOSED, CODE_DEADLINE_EXCEEDED, CODE_EMBEDDER_OFFLINE,
-    CODE_FORGET_DEFERRED, CODE_INGEST_COLLAPSED, CODE_INGEST_NOT_ATTEMPTED, CODE_PERMISSIONS,
-    CODE_REMEMBER_DEFERRED, CODE_REMEMBER_UNCONFIRMED_AT_CLOSE, CODE_SATURATED,
-    CODE_STORE_NOT_REGULAR, CODE_STORE_ROOT_SYMLINK, CODE_STORE_SCAN_CAPPED, CODE_STORE_SYMLINK,
-    CODE_VECTOR_CACHE_MISMATCH, CODE_VECTOR_DROP_FAILED,
-)
-from embodiment.memory_common import (  # noqa: F401
-    BEGIN_MARK, DEFAULT_BACKFILL_BATCH, DEFAULT_BACKFILL_BUDGET, DEFAULT_BACKFILL_BUSY_INTERVAL,
-    DEFAULT_BACKFILL_IDLE_INTERVAL, DEFAULT_CLOSE_DEADLINE, DEFAULT_DEADLINE, DEFAULT_MAX_CHARS,
-    DEFAULT_MAX_WORKERS, DEFAULT_MODE, DEFAULT_SIMILARITY_THRESHOLD, DEFAULT_TOP_K,
-    DEFAULT_TYPE, DEFAULT_WRITE_DEADLINE, DOCUMENT_PROMPT, END_MARK, FAST_MODE,
-    HEADER_FIELD_LIMIT, HEADER_LABEL_CHARSET, HEADER_PATTERN, HEADER_PLACEHOLDER,
-    HEADER_TIMESTAMP_CHARSET, INGEST_SCOPE, INGEST_VISIBILITY, MAX_ABANDONED, MAX_INFLIGHT,
-    MAX_TIGHTEN_ENTRIES, NEUTRALISED_CLOSE, NEUTRALISED_OPEN, PRIVATE, PRIVATE_DIR_MODE,
-    PRIVATE_FILE_MODE, PUBLIC, QUERY_PROMPT, QUOTE, RECALL_MODE_LEXICAL, RECALL_MODE_SEMANTIC,
-    SEMANTIC_MODE, SEMANTIC_MODES, SIMILARITY_THRESHOLD_CALIBRATED, STRIPPED_CATEGORIES,
-    _MAX_REASON_LEN, _SOURCE_ID_KEYS, _StrPath,
-)
-from embodiment.memory_helpers import (  # noqa: F401
-    _cosine, _degradation, _enumerate_scope, _spawn_daemon_thread, default_embed_probe,
-    vector_cache_for, vector_model_tag,
-)
-from embodiment.memory_render import (  # noqa: F401
-    PROVENANCE_KEYS, PROVENANCE_TEXT_LIMIT, _label, _neutralise, _quoted,
-    neutralise_source_text, recalled_provenance, render_recalled,
-)
-from embodiment.memory_results import (  # noqa: F401
-    AbandonedDrain, CloseReport, ForgetResult, IngestForgetResult, IngestResult, RecallResult,
-    RememberResult,
-)
-from embodiment.memory_room import (  # noqa: F401
-    RoomMemory,
-)
-from embodiment.memory_tallies import (  # noqa: F401
-    MemorySeams, SemanticRecall,
-)
-# isort: on
-# fmt: on
+# Re-exported: importers and tests reach these names through this module; the
+# imports live in memory_reexports (which lists what it binds in __all__).
+from embodiment.memory_reexports import *  # noqa: F401,F403

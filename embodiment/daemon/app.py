@@ -125,6 +125,9 @@ unverified against a running one (plan task ``t21``).
 
 from __future__ import annotations
 
+# Re-exported: importers and tests reach these names through this module; the
+# imports live in the app_reexports* modules (each lists what it binds in __all__).
+from embodiment.daemon.app_all import APP_ALL
 from embodiment.daemon.app_dx_arrivals import _ArrivalsMixin
 from embodiment.daemon.app_dx_barge import _BargeMixin
 from embodiment.daemon.app_dx_capture import _CaptureMixin
@@ -155,227 +158,43 @@ from embodiment.daemon.app_dx_todos import _TodosMixin
 from embodiment.daemon.app_dx_tools import _ToolsMixin
 from embodiment.daemon.app_dx_turn import _TurnMixin
 from embodiment.daemon.app_dx_typed import _TypedMixin
+from embodiment.daemon.app_reexports import *  # noqa: F401,F403
+from embodiment.daemon.app_reexports_app import *  # noqa: F401,F403
+from embodiment.daemon.app_reexports_rest import *  # noqa: F401,F403
 
-# Re-exported: importers and tests reach these names through this module.
-# fmt: off
-# isort: off
-import urllib.error  # noqa: F401
-import urllib.request  # noqa: F401
-from embodiment import (  # noqa: F401
-    memory as memory_module, mesh_judge, mesh_tools, safe_reason, silence as silence_module,
-    vectors, voice_latency as voice_latency_module,
-)
-from embodiment.arrivals import inlet as inlet_module  # noqa: F401
-from embodiment.arrivals.default import (  # noqa: F401
-    DEFAULT_NAME as DEFAULT_CONVERSATION_NAME, DefaultConversation,
-)
-from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ, NullEndpoint  # noqa: F401
-from embodiment.audio.features import FeatureExtractor  # noqa: F401
-from embodiment.bus import MESH_EVENTS, fold_degradation  # noqa: F401
-from embodiment.contract import ModelResponse  # noqa: F401
-from embodiment.daemon import (  # noqa: F401
-    arrival_turns as arrival_turns_module, arrival_voice as arrival_voice_module, context_strip as
-    context_strip_module, drain as drain_module, inlet_host, push_relay as push_relay_module,
-    reading as daemon_reading, todos as todos_module,
-)
-from embodiment.daemon.app_codes import (  # noqa: F401
-    _STALE_FRAME_TOLERANCE, APP_BARGE_IN_STOP_TIMEOUT, APP_BOOTSTRAP_DEGRADED, APP_CAPTURE_FAILED,
-    APP_CLOCK_FAILED, APP_CLOSED, APP_CONVERSATION_NOT_FOUND, APP_DRAIN_FAILED,
-    APP_EAR_ATTACH_FAILED, APP_EAR_DETACH_FAILED, APP_EAR_PREEMPTED, APP_EAR_RATE_UNKNOWN,
-    APP_EAR_REFUSED, APP_EAR_TEARDOWN_TIMEOUT, APP_EARS_CLOSE_INCOMPLETE, APP_EARS_REDIALLED,
-    APP_EARS_STREAM_ENDED, APP_EARS_THREAD_FAILED, APP_EARS_UNAVAILABLE, APP_FEATURES_FAILED,
-    APP_FORGET_REFUSED, APP_FRAME_FROM_STALE_EAR, APP_FRAMES_NO_SESSION, APP_FRAMES_REFUSED,
-    APP_HTTP_UNAVAILABLE, APP_NO_ENDPOINT, APP_PERSONA_MISSING, APP_PERSONAS_DEGRADED,
-    APP_PUBLISH_FAILED, APP_RECALL_FAILED, APP_RECALL_MODE_UNKNOWN, APP_REMEMBER_REFUSED,
-    APP_REPLY_SECRET_SCRUBBED, APP_REPLY_TRUNCATED, APP_SHUTDOWN_INCOMPLETE, APP_STT_ERROR,
-    APP_STT_FRAME_MALFORMED, APP_TEXT_FOLLOW_UP_UNROUTED, APP_TEXT_TURN_BUSY,
-    APP_TOOL_REPLY_UNSPOKEN, APP_TRANSCRIPT_NOT_TEXT, APP_TURN_FAILED, APP_TURN_QUEUE_FULL,
-    APP_VECTOR_CACHE_DEGRADED, BARGE_IN_STOP_BOUND_S, BARGE_IN_STOP_MARGIN_S,
-    CONVERSATION_PERSONAS_KEPT, ENDPOINT_PLAYBACK_QUIET, MAX_FEATURE_DRAIN, PERSONA_MISSING_TEXT,
-    PERSONAS_FILENAME, RECENT_TURNS, REMEMBER_FACT_MAX_CHARS, REPLY_REDACTED, TEARDOWN_DEADLINE_S,
-    TRANSCRIPT_EMPTY, TRANSCRIPT_NOT_TEXT, TRANSCRIPT_SPEECH, WARMUP_SILENCE_S, classify_transcript,
-)
-from embodiment.daemon.app_config import (  # noqa: F401
-    AppCloseReport, AppConfig, EarHandover, TurnTiming,
-)
-from embodiment.daemon.app_env import (  # noqa: F401
-    VECTOR_DIRNAME, _config_from_env, _runs_lane_from_env, allowed_origins_for, guard_host_of,
-    inlet_credential_for, loopback_origin_hosts, parse_allowed_hosts, retire_library_index,
-    speaker_role_from_env,
-)
-from embodiment.daemon.app_http import (  # noqa: F401
-    APP_STREAM_FAILED, MAX_STREAM_CHARS, STREAM_PUBLISH_INTERVAL_S, STREAM_STEP,
-    TextModelUnavailable, _wire_tool_arguments, _wire_tool_calls, http_complete,
-)
-from embodiment.daemon.app_lanes import (  # noqa: F401
-    APP_ACTION_RECORD_FORGED, APP_ARRIVAL_GUARDED_WRITE, APP_MESH_CLAIM_UNBACKED, APP_MESH_DOWN,
-    APP_MESH_FAILED, APP_MESH_GUARDED_WRITE, APP_MESH_INBOX_FULL, APP_MESH_JUDGE_FAILED,
-    APP_MESH_NICK_TAKEN, APP_MESH_REPLY_FAILED, APP_MESH_ROUTE_UNAVAILABLE, ARRIVAL_GUARDED_REASON,
-    ARRIVALS_SOURCE, CHAT_ROUTED_FIELD, FETCH_SOURCE_TOOL, MESH_AGENT_FIELD,
-    MESH_CONVERSATIONS_KEPT, MESH_EVENT_KIND, MESH_GUARDED_REASON, MESH_INBOUND_NOTE,
-    MESH_INBOX_SIZE, MESH_JUDGE_ROLE, MESH_PENDING_ANSWERS, MESH_ROUTE_ROLES, MESH_VIA,
-    WINDOW_DERIVED_NOTE, AppFactories, AppLanes, ConversationLane, MeshLane, nick_retry_wait,
-)
-from embodiment.daemon.app_library import (  # noqa: F401
-    APP_CONVERSATIONS_INDEX_FAILED, APP_LIBRARY_DEGRADED, APP_LIBRARY_GUARDED_WRITE,
-    APP_LIBRARY_INDEX_RETIRED, APP_LIBRARY_UNAVAILABLE, APP_TODO_NOT_SAVED, APP_TODOS_DEGRADED,
-    LIBRARY_ANCHOR_BUDGET_S, LIBRARY_CATALOG_INTERVAL_S, LIBRARY_CATCH_UP_S,
-    LIBRARY_DOCUMENT_CACHE_ITEMS, LIBRARY_GUARDED_REASON, LIBRARY_SEARCH_LIMIT,
-    LIBRARY_UNAVAILABLE_CODE, NEW_CONVERSATION_WAIT_S, SETTLE_CHECK_S, TODO_CHECK_INTERVAL_S,
-    TODO_ROUND_TRIP_BOUND_S, LibraryItemUnknown, LibraryLane, _LibraryDue, build_library_lane,
-)
-from embodiment.daemon.app_main import main  # noqa: F401
-from embodiment.daemon.app_models import (  # noqa: F401
-    APP_CHAT_TURN_FAILED, APP_RECALL_LEXICAL_BLIND, APP_RECALL_STORE_LARGE,
-    APP_TEXT_MODEL_UNAVAILABLE, APP_VOICE_PROBE_UNMEASURED, APP_VOICE_ROLE_GATED, CHAT_HOST_FIELD,
-    CHAT_LATENCY_FIELD, CHAT_MODEL_FIELD, CHAT_RESULT_FIELDS, CHAT_ROLE_FIELD,
-    CONVERSATION_ROLES_KEPT, MAX_CHAT_RESULTS, MEMORY_DEADLINE_EXCEEDED, MEMORY_MODE_EXACT,
-    ORIGINAL_FIELD, RECALL_COMFORTABLE_RECORDS, RECALL_DEADLINE_CAP_S, RECALL_EMBED_P90_S,
-    RECALL_P90_CEILING_RECORDS, RECALL_RESULTS_DOC, RECALL_SCORE_S_PER_RECORD, RECALL_SLACK_S,
-    RECALL_STORE_WARNINGS, RESUMED_CONVERSATIONS, TRANSLATE_LATENCY_FIELD, TRANSLATE_VIA_FIELD,
-    TRANSLATION_CACHES_KEPT, TRANSLATION_LANGUAGES, VOICE_GATE_FIELD, derive_recall_deadline,
-    text_model_unavailable_text, voice_gate_text,
-)
-from embodiment.daemon.app_names import (  # noqa: F401
-    ACCESS_MODE_INCOMPLETE, ACCESS_MODE_OFF, ACCESS_MODE_ON, APP_CLOSE_SHARE, APP_SOURCE,
-    CHAT_ROUTE, DEFAULT_SPEAKER_ROLE, ENV_ALLOWED_HOSTS, ENV_BIND_PUBLIC, ENV_HTTP_BIND,
-    ENV_LISTEN_ON_START, ENV_PUBLIC_HOSTNAME, ENV_RECALL_MODE, ENV_S2S_ROLE, ENV_SPEAKER_ROLE,
-    MAX_DEGRADATION_CODES, MAX_REASON_CHARS, RECALL_MODE_KEYWORD, RECALL_MODE_SEMANTIC,
-    RECALL_MODES, WINDOW_HEADER, close_budget_for,
-)
-from embodiment.daemon.app_prompts import (  # noqa: F401
-    CLOCK_LINE_PATTERN, CLOCK_LINE_PREFIX, CLOCK_ZONE, CLOCK_ZONE_AVAILABLE, CLOCK_ZONE_NAME,
-    CONVERSATIONS_TOOL_PROMPT, FALLBACK_TEXT_EN, FORGET_FACT_DESCRIPTION, FORGET_ID_DESCRIPTION,
-    FORGET_TEXT_TOP_K, FORGET_TOOL_DESCRIPTION, FORGET_TOOL_NAME, HEBREW_DAYS, LIBRARY_TOOL_PROMPT,
-    PREVIOUS_SOURCES_FOOTER, PREVIOUS_SOURCES_HEADER, REMEMBER_FACT_DESCRIPTION,
-    REMEMBER_TOOL_DESCRIPTION, REMEMBER_TOOL_NAME, REMEMBER_TOOL_PROMPT, RUN_SENT_CONFIRMATION,
-    SINCE_LINE_PREFIX, SUMMARY_MAX_TOKENS, SUMMARY_PROMPT, TODOS_TOOL_PROMPT, TOOL_CONFIRMATION,
-    TOOL_CONFIRMATION_EN, clock_line, previous_sources_line, since_line,
-)
-from embodiment.daemon.app_roles import (  # noqa: F401
-    RoleHolder, _LiveText, gateway_seam, gateway_summariser,
-)
-from embodiment.daemon.app_sources import (  # noqa: F401
-    chat_source, library_chat_source, paragraph_anchor, reader_anchor, user_turn_asks,
-)
-from embodiment.daemon.app_status import (  # noqa: F401
-    _endpoint_rate_or_none, access_mode_of, drain_budget_for, recall_mode_from_env,
-)
-from embodiment.daemon.app_turn_helpers import _compose_prompt  # noqa: F401
-from embodiment.daemon.app_turns import (  # noqa: F401
-    _ChatTarget, _fallback_terms, _lexical_can_index, _previous_page_sources, _TextTurn,
-    _Translation,
-)
-from embodiment.daemon.history import (  # noqa: F401
-    CORRECTION_FIELD, CORRECTION_RUN_CLAIM, CORRECTS_FIELD, SETTLED_NAME, STAMP_GENERATED,
-    STAMP_RECEIVED, STAMP_TRANSCRIBED, STAMP_WITNESSED, TURN_REF_FIELD, VIA_EVENT, VIA_SPOKEN,
-    VIA_TYPED, ConversationHistory, SettledLedger, clip_via, settled, stamp, stamps,
-)
-from embodiment.daemon.lifecycle import DEFAULT_SHUTDOWN_DEADLINE  # noqa: F401
-from embodiment.daemon.recall_events import (  # noqa: F401
-    PURPOSE_FOLLOW_UP, BackgroundRecall, CompletionRequest, Recalled, RecallEventsConfig,
-    Unprompted, UnpromptedEvent,
-)
-from embodiment.daemon.recordings import (  # noqa: F401
-    RECORDINGS_DIRNAME, RecordingStore, UtteranceTap,
-)
-from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState  # noqa: F401
-from embodiment.daemon.text_turns import TextTurns, TextTurnsConfig  # noqa: F401
-from embodiment.daemon.todos import BY_OPERATOR, valid_todo_id  # noqa: F401
-from embodiment.http import server as server_module  # noqa: F401
-from embodiment.library import (  # noqa: F401
-    conversations as conversations_module, reading as reading_module, tools as library_tools, web as
-    web_module,
-)
-from embodiment.library.checklist import parse_group, recording_id_of  # noqa: F401
-from embodiment.library.client import LibraryError  # noqa: F401
-from embodiment.library.document import Document  # noqa: F401
-from embodiment.library.markdown import clean_text as markdown_clean_text  # noqa: F401
-from embodiment.library.todo_source import (  # noqa: F401
-    UNAVAILABLE as TODOS_UNAVAILABLE, TodoSource,
-)
-from embodiment.memory import PRIVATE, render_recalled  # noqa: F401
-from embodiment.mesh_asks import (  # noqa: F401
-    EXPIRED, MAX_TEXT_CHARS as MESH_MAX_TEXT_CHARS, REFUSE_RATE, THREAD_PREFIX,
-)
-from embodiment.mesh_client import MeshClient, MeshMessage, PresenceGauge  # noqa: F401
-from embodiment.perception import perceive  # noqa: F401
-from embodiment.persona_prompt import compose_base, tool_prompt_language  # noqa: F401
-from embodiment.personas import (  # noqa: F401
-    BUILTIN_ID, LANGUAGES, Persona, PersonaError, PersonaStore, builtin_persona,
-)
-from embodiment.realtime import wire  # noqa: F401
-from embodiment.realtime.client import RealtimeConfig, RealtimeEars  # noqa: F401
-from embodiment.runs import (  # noqa: F401
-    claims as run_claims_module, control as runs_control_module, lane as runs_lane_module, replies
-    as runs_replies, tool as runs_tool_module, words as runs_words_module,
-)
-from embodiment.runs.book import TERMINAL_STATES as RUN_TERMINAL_STATES  # noqa: F401
-from embodiment.runs.config import RunsConfig  # noqa: F401
-from embodiment.session import (  # noqa: F401
-    ASK_RECORD_TYPE, PERSONA_FIELD, STARTED_BY_FIELD as SESSION_STARTED_BY_FIELD, Session,
-)
-from embodiment.tools import BOUND_REGISTRY_ATTR, ToolRegistry, ToolSpec, bind_tools  # noqa: F401
-from embodiment.translate import OriginalText, TranslationCache, translated_complete  # noqa: F401
-from embodiment.turn import (  # noqa: F401
-    DEGRADED_SEAM_ABORTED, FALLBACK_TEXT, SYSTEM_PROMPT, TurnConfig, TurnResult, turn as
-    run_one_turn,
-)
-# isort: on
-
-__all__ = [
-    "APP_SOURCE", "CHAT_ROUTE", "WINDOW_HEADER", "MAX_REASON_CHARS", "MAX_DEGRADATION_CODES",
-    "MAX_FEATURE_DRAIN", "APP_BOOTSTRAP_DEGRADED", "APP_CAPTURE_FAILED", "APP_FRAMES_NO_SESSION",
-    "APP_FRAMES_REFUSED", "APP_REPLY_SECRET_SCRUBBED", "APP_REMEMBER_REFUSED", "REMEMBER_TOOL_NAME",
-    "REMEMBER_TOOL_PROMPT", "FORGET_TOOL_NAME", "FORGET_TOOL_DESCRIPTION", "FORGET_ID_DESCRIPTION",
-    "CLOCK_ZONE_NAME", "CLOCK_ZONE", "CLOCK_LINE_PREFIX", "CLOCK_LINE_PATTERN", "HEBREW_DAYS",
-    "clock_line", "REMEMBER_FACT_MAX_CHARS", "REPLY_REDACTED", "RECENT_TURNS", "TurnTiming",
-    "APP_EAR_TEARDOWN_TIMEOUT", "APP_BARGE_IN_STOP_TIMEOUT", "TEARDOWN_DEADLINE_S",
-    "BARGE_IN_STOP_BOUND_S", "APP_RECALL_FAILED", "APP_RECALL_LEXICAL_BLIND",
-    "APP_RECALL_STORE_LARGE", "RECALL_RESULTS_DOC", "RECALL_EMBED_P90_S",
-    "RECALL_SCORE_S_PER_RECORD", "RECALL_SLACK_S", "RECALL_DEADLINE_CAP_S",
-    "RECALL_COMFORTABLE_RECORDS", "RECALL_P90_CEILING_RECORDS", "RECALL_STORE_WARNINGS",
-    "derive_recall_deadline", "ENDPOINT_PLAYBACK_QUIET", "APP_CLOSED", "APP_EARS_STREAM_ENDED",
-    "APP_EARS_CLOSE_INCOMPLETE", "APP_EARS_REDIALLED", "APP_EAR_RATE_UNKNOWN",
-    "APP_EARS_THREAD_FAILED", "APP_EARS_UNAVAILABLE", "APP_EAR_ATTACH_FAILED",
-    "APP_EAR_DETACH_FAILED", "APP_EAR_PREEMPTED", "APP_EAR_REFUSED", "APP_FEATURES_FAILED",
-    "APP_FRAME_FROM_STALE_EAR", "APP_HTTP_UNAVAILABLE", "APP_NO_ENDPOINT", "APP_PUBLISH_FAILED",
-    "APP_SHUTDOWN_INCOMPLETE", "APP_STT_ERROR", "APP_STT_FRAME_MALFORMED", "TRANSCRIPT_EMPTY",
-    "TRANSCRIPT_NOT_TEXT", "TRANSCRIPT_SPEECH", "APP_TRANSCRIPT_NOT_TEXT", "APP_TURN_FAILED",
-    "APP_TURN_QUEUE_FULL", "AppConfig", "AppFactories", "AppCloseReport", "EarHandover",
-    "DaemonApp", "http_complete", "gateway_seam", "gateway_summariser", "RoleHolder",
-    "TextModelUnavailable", "APP_TEXT_MODEL_UNAVAILABLE", "APP_VOICE_ROLE_GATED",
-    "APP_VOICE_PROBE_UNMEASURED", "CHAT_ROLE_FIELD", "CHAT_MODEL_FIELD", "CHAT_HOST_FIELD",
-    "VOICE_GATE_FIELD", "TRANSLATE_VIA_FIELD", "CHAT_LATENCY_FIELD", "TRANSLATE_LATENCY_FIELD",
-    "voice_gate_text", "text_model_unavailable_text", "ENV_HTTP_BIND", "ENV_BIND_PUBLIC",
-    "ENV_ALLOWED_HOSTS", "ENV_PUBLIC_HOSTNAME", "APP_CLOSE_SHARE", "close_budget_for",
-    "guard_host_of", "allowed_origins_for", "loopback_origin_hosts", "SUMMARY_PROMPT",
-    "SUMMARY_MAX_TOKENS", "ENV_RECALL_MODE", "ENV_S2S_ROLE", "ENV_SPEAKER_ROLE",
-    "DEFAULT_SPEAKER_ROLE", "speaker_role_from_env", "RECALL_MODE_SEMANTIC", "RECALL_MODE_KEYWORD",
-    "RECALL_MODES", "ACCESS_MODE_OFF", "ACCESS_MODE_ON", "ACCESS_MODE_INCOMPLETE",
-    "APP_RECALL_MODE_UNKNOWN", "APP_DRAIN_FAILED", "APP_VECTOR_CACHE_DEGRADED",
-    "APP_TEXT_TURN_BUSY", "APP_TEXT_FOLLOW_UP_UNROUTED", "AppLanes", "chat_source",
-    "drain_budget_for", "access_mode_of", "recall_mode_from_env", "main",
-    # Re-exported: importers and tests reach these through this module, and
-    # the code that used them here moved to the app_* modules beside it.
-    "APP_LIBRARY_INDEX_RETIRED", "APP_STREAM_FAILED", "BARGE_IN_STOP_MARGIN_S", "CHAT_ROUTED_FIELD",
-    "CONVERSATIONS_TOOL_PROMPT", "ConversationLane", "ENV_LISTEN_ON_START",
-    "LIBRARY_DOCUMENT_CACHE_ITEMS", "LIBRARY_TOOL_PROMPT", "MAX_STREAM_CHARS", "MESH_JUDGE_ROLE",
-    "MeshClient", "PREVIOUS_SOURCES_FOOTER", "PREVIOUS_SOURCES_HEADER", "PresenceGauge",
-    "RealtimeConfig", "RealtimeEars", "SINCE_LINE_PREFIX", "STREAM_PUBLISH_INTERVAL_S",
-    "STREAM_STEP", "TODOS_TOOL_PROMPT", "TODO_CHECK_INTERVAL_S", "TODO_ROUND_TRIP_BOUND_S",
-    "VECTOR_DIRNAME", "WINDOW_DERIVED_NOTE", "_config_from_env", "_runs_lane_from_env",
-    "_wire_tool_arguments", "_wire_tool_calls", "build_library_lane", "inlet_credential_for",
-    "library_chat_source", "parse_allowed_hosts", "retire_library_index", "urllib",
-]
+__all__ = list(APP_ALL)
 
 
 class DaemonApp(
-    _InitMixin, _SetupMixin, _RunsMixin, _ArrivalsMixin, _RecordMixin, _LifecycleMixin, _EarsMixin,
-    _CaptureMixin, _TurnMixin, _SeamsMixin, _TypedMixin, _ChatMixin, _PersonasMixin, _RolesMixin,
-    _ModelsMixin, _RoutesMixin, _ToolsMixin, _LibraryMixin, _SettleMixin, _MeshMixin,
-    _MeshReplyMixin, _MeshTurnMixin, _TodosMixin, _DrainMixin, _MemoryToolsMixin, _RecallMixin,
-    _ThreadsMixin, _BargeMixin, _DashboardMixin, _StatusMixin,
+    _InitMixin,
+    _SetupMixin,
+    _RunsMixin,
+    _ArrivalsMixin,
+    _RecordMixin,
+    _LifecycleMixin,
+    _EarsMixin,
+    _CaptureMixin,
+    _TurnMixin,
+    _SeamsMixin,
+    _TypedMixin,
+    _ChatMixin,
+    _PersonasMixin,
+    _RolesMixin,
+    _ModelsMixin,
+    _RoutesMixin,
+    _ToolsMixin,
+    _LibraryMixin,
+    _SettleMixin,
+    _MeshMixin,
+    _MeshReplyMixin,
+    _MeshTurnMixin,
+    _TodosMixin,
+    _DrainMixin,
+    _MemoryToolsMixin,
+    _RecallMixin,
+    _ThreadsMixin,
+    _BargeMixin,
+    _DashboardMixin,
+    _StatusMixin,
 ):
     """The wiring: one ear, one turn at a time, everything published."""
-# fmt: on
