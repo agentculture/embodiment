@@ -128,7 +128,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import math
 import os
 import queue
 import re
@@ -137,10 +136,9 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone, tzinfo
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence, cast
 
@@ -167,6 +165,186 @@ from embodiment.daemon import inlet_host
 from embodiment.daemon import push_relay as push_relay_module
 from embodiment.daemon import reading as daemon_reading
 from embodiment.daemon import todos as todos_module
+from embodiment.daemon.app_codes import (
+    _EARS_CLOSE_GRACE_S,
+    _STALE_FRAME_TOLERANCE,
+    APP_BARGE_IN_STOP_TIMEOUT,
+    APP_BOOTSTRAP_DEGRADED,
+    APP_CAPTURE_FAILED,
+    APP_CLOCK_FAILED,
+    APP_CLOSED,
+    APP_CONVERSATION_NOT_FOUND,
+    APP_DRAIN_FAILED,
+    APP_EAR_ATTACH_FAILED,
+    APP_EAR_DETACH_FAILED,
+    APP_EAR_PREEMPTED,
+    APP_EAR_RATE_UNKNOWN,
+    APP_EAR_REFUSED,
+    APP_EAR_TEARDOWN_TIMEOUT,
+    APP_EARS_CLOSE_INCOMPLETE,
+    APP_EARS_REDIALLED,
+    APP_EARS_STREAM_ENDED,
+    APP_EARS_THREAD_FAILED,
+    APP_EARS_UNAVAILABLE,
+    APP_FEATURES_FAILED,
+    APP_FORGET_REFUSED,
+    APP_FRAME_FROM_STALE_EAR,
+    APP_FRAMES_NO_SESSION,
+    APP_FRAMES_REFUSED,
+    APP_HTTP_UNAVAILABLE,
+    APP_NO_ENDPOINT,
+    APP_PERSONA_MISSING,
+    APP_PERSONAS_DEGRADED,
+    APP_PUBLISH_FAILED,
+    APP_RECALL_FAILED,
+    APP_RECALL_MODE_UNKNOWN,
+    APP_REMEMBER_REFUSED,
+    APP_REPLY_SECRET_SCRUBBED,
+    APP_REPLY_TRUNCATED,
+    APP_SHUTDOWN_INCOMPLETE,
+    APP_STT_ERROR,
+    APP_STT_FRAME_MALFORMED,
+    APP_TEXT_FOLLOW_UP_UNROUTED,
+    APP_TEXT_TURN_BUSY,
+    APP_TOOL_REPLY_UNSPOKEN,
+    APP_TRANSCRIPT_NOT_TEXT,
+    APP_TURN_FAILED,
+    APP_TURN_QUEUE_FULL,
+    APP_VECTOR_CACHE_DEGRADED,
+    BARGE_IN_STOP_BOUND_S,
+    BARGE_IN_STOP_MARGIN_S,
+    CONVERSATION_PERSONAS_KEPT,
+    ENDPOINT_PLAYBACK_QUIET,
+    MAX_FEATURE_DRAIN,
+    PERSONA_MISSING_TEXT,
+    PERSONAS_FILENAME,
+    RECENT_TURNS,
+    REMEMBER_FACT_MAX_CHARS,
+    REPLY_REDACTED,
+    TEARDOWN_DEADLINE_S,
+    TRANSCRIPT_EMPTY,
+    TRANSCRIPT_NOT_TEXT,
+    TRANSCRIPT_SPEECH,
+    WARMUP_SILENCE_S,
+    _as_text,
+    _describe,
+    _elapsed_ms,
+    _finite_or_none,
+    _is_timeout,
+    _safe_name,
+    _safe_reason_text,
+    _spawn_daemon_thread,
+    classify_transcript,
+)
+from embodiment.daemon.app_models import (
+    _FALLBACK_TERMS,
+    APP_CHAT_TURN_FAILED,
+    APP_RECALL_LEXICAL_BLIND,
+    APP_RECALL_STORE_LARGE,
+    APP_TEXT_MODEL_UNAVAILABLE,
+    APP_VOICE_PROBE_UNMEASURED,
+    APP_VOICE_ROLE_GATED,
+    CHAT_HOST_FIELD,
+    CHAT_LATENCY_FIELD,
+    CHAT_MODEL_FIELD,
+    CHAT_RESULT_FIELDS,
+    CHAT_ROLE_FIELD,
+    CONVERSATION_ROLES_KEPT,
+    MAX_CHAT_RESULTS,
+    MAX_ERROR_BODY_BYTES,
+    MEMORY_DEADLINE_EXCEEDED,
+    MEMORY_MODE_EXACT,
+    ORIGINAL_ARGUMENTS,
+    ORIGINAL_FIELD,
+    RECALL_COMFORTABLE_RECORDS,
+    RECALL_DEADLINE_CAP_S,
+    RECALL_EMBED_P90_S,
+    RECALL_P90_CEILING_RECORDS,
+    RECALL_RESULTS_DOC,
+    RECALL_SCORE_S_PER_RECORD,
+    RECALL_SLACK_S,
+    RECALL_STORE_WARNINGS,
+    RESUMED_CONVERSATIONS,
+    TRANSLATE_LATENCY_FIELD,
+    TRANSLATE_VIA_FIELD,
+    TRANSLATION_CACHES_KEPT,
+    TRANSLATION_LANGUAGES,
+    VOICE_GATE_FIELD,
+    _fixed_reply,
+    _late_result,
+    _new_turn_ref,
+    _store_level,
+    _valid_request_id,
+    derive_recall_deadline,
+    text_model_unavailable_text,
+    voice_gate_text,
+)
+from embodiment.daemon.app_names import (
+    _EARS_CLOSE_WAIT_SHARE,
+    _EARS_LOOP_WAIT_SHARE,
+    _EARS_STEP_END,
+    _EARS_STEP_FRACTION,
+    _SUMMARY_STEP_FRACTION,
+    ACCESS_MODE_INCOMPLETE,
+    ACCESS_MODE_OFF,
+    ACCESS_MODE_ON,
+    APP_CLOSE_SHARE,
+    APP_SOURCE,
+    CHAT_ROUTE,
+    DEFAULT_SPEAKER_ROLE,
+    ENV_ALLOWED_HOSTS,
+    ENV_BIND_PUBLIC,
+    ENV_HTTP_BIND,
+    ENV_LISTEN_ON_START,
+    ENV_PUBLIC_HOSTNAME,
+    ENV_RECALL_MODE,
+    ENV_S2S_ROLE,
+    ENV_SPEAKER_ROLE,
+    MAX_DEGRADATION_CODES,
+    MAX_REASON_CHARS,
+    RECALL_MODE_KEYWORD,
+    RECALL_MODE_SEMANTIC,
+    RECALL_MODES,
+    WINDOW_HEADER,
+    close_budget_for,
+)
+from embodiment.daemon.app_prompts import (
+    _ASK_STEMS,
+    _FORGET_REFUSAL_BY_CODE,
+    CLOCK_LINE_PATTERN,
+    CLOCK_LINE_PREFIX,
+    CLOCK_ZONE,
+    CLOCK_ZONE_AVAILABLE,
+    CLOCK_ZONE_NAME,
+    CONVERSATIONS_TOOL_PROMPT,
+    FALLBACK_TEXT_EN,
+    FORGET_FACT_DESCRIPTION,
+    FORGET_ID_DESCRIPTION,
+    FORGET_TEXT_TOP_K,
+    FORGET_TOOL_DESCRIPTION,
+    FORGET_TOOL_NAME,
+    HEBREW_DAYS,
+    LIBRARY_TOOL_PROMPT,
+    PREVIOUS_SOURCES_FOOTER,
+    PREVIOUS_SOURCES_HEADER,
+    REMEMBER_FACT_DESCRIPTION,
+    REMEMBER_TOOL_DESCRIPTION,
+    REMEMBER_TOOL_NAME,
+    REMEMBER_TOOL_PROMPT,
+    RUN_SENT_CONFIRMATION,
+    SINCE_LINE_PREFIX,
+    SUMMARY_MAX_TOKENS,
+    SUMMARY_PROMPT,
+    TODOS_TOOL_PROMPT,
+    TOOL_CONFIRMATION,
+    TOOL_CONFIRMATION_EN,
+    _fallback_code,
+    _now_local,
+    _says_something,
+    clock_line,
+    previous_sources_line,
+    since_line,
+)
 from embodiment.daemon.history import (
     CORRECTION_FIELD,
     CORRECTION_RUN_CLAIM,
@@ -224,16 +402,9 @@ from embodiment.library.retrieve import RetrieveClient
 from embodiment.library.todo_source import UNAVAILABLE as TODOS_UNAVAILABLE
 from embodiment.library.todo_source import TodoSource
 from embodiment.memory import PRIVATE, RoomMemory, SemanticRecall, render_recalled
-from embodiment.mesh_asks import (
-    ASKS_NAME,
-    EXPIRED,
-)
+from embodiment.mesh_asks import ASKS_NAME, EXPIRED
 from embodiment.mesh_asks import MAX_TEXT_CHARS as MESH_MAX_TEXT_CHARS
-from embodiment.mesh_asks import (
-    REFUSE_RATE,
-    THREAD_PREFIX,
-    AskBook,
-)
+from embodiment.mesh_asks import REFUSE_RATE, THREAD_PREFIX, AskBook
 from embodiment.mesh_client import (
     MeshClient,
     MeshConfig,
@@ -264,23 +435,11 @@ from embodiment.runs.book import TERMINAL_STATES as RUN_TERMINAL_STATES
 from embodiment.runs.book import RunBook
 from embodiment.runs.config import RunsConfig
 from embodiment.runs.gate import gate_for_gateway
-from embodiment.session import (
-    ACTIONS_FIELD,
-    ASK_RECORD_TYPE,
-    PERSONA_FIELD,
-)
+from embodiment.session import ACTIONS_FIELD, ASK_RECORD_TYPE, PERSONA_FIELD
 from embodiment.session import STARTED_BY_FIELD as SESSION_STARTED_BY_FIELD
-from embodiment.session import (
-    Session,
-    default_ask_detector,
-)
+from embodiment.session import Session, default_ask_detector
 from embodiment.tools import BOUND_REGISTRY_ATTR, ToolRegistry, ToolSpec, bind_tools
-from embodiment.translate import (
-    OriginalText,
-    TranslationCache,
-    bind_original,
-    translated_complete,
-)
+from embodiment.translate import OriginalText, TranslationCache, bind_original, translated_complete
 from embodiment.turn import (
     DEGRADED_SEAM_ABORTED,
     FALLBACK_TEXT,
@@ -289,7 +448,7 @@ from embodiment.turn import (
     TurnResult,
 )
 from embodiment.turn import turn as run_one_turn
-from embodiment.voice import BARGE_IN_BOUND_S, Voice, VoiceConfig, http_synthesize, split_sentences
+from embodiment.voice import Voice, VoiceConfig, http_synthesize, split_sentences
 
 __all__ = [
     "APP_SOURCE",
@@ -416,932 +575,13 @@ __all__ = [
     "access_mode_of",
     "recall_mode_from_env",
     "main",
+    # Re-exported: importers and tests reach these through this module, and
+    # the code that used them here moved to the app_* modules beside it.
+    "BARGE_IN_STOP_MARGIN_S",
+    "PREVIOUS_SOURCES_FOOTER",
+    "PREVIOUS_SOURCES_HEADER",
+    "SINCE_LINE_PREFIX",
 ]
-
-#: The ``source`` every degradation this module records for itself carries.
-APP_SOURCE = "app"
-
-#: The gateway route :func:`http_complete` posts to. Unverified against a live
-#: lobes instance — see the module docstring's "What is NOT here".
-CHAT_ROUTE = "/v1/chat/completions"
-
-#: The header that introduces the conversation window inside the system prompt.
-#: The window is the only way prior turns can reach the model:
-#: :func:`embodiment.turn.turn` takes exactly one utterance, verbatim, and the
-#: verbatim invariant forbids splicing anything into it.
-WINDOW_HEADER = "השיחה עד כה:"
-
-#: Cap on any reason string this module records. A **judgement call**, matched
-#: to the cap the sibling modules already use for the same field.
-MAX_REASON_CHARS = 300
-
-#: How many DISTINCT degradation codes :meth:`DaemonApp.status` keeps a count
-#: for. A **judgement call**: this module's own vocabulary is 20 codes and the
-#: sibling vocabularies it folds are fixed too, so 128 is generous headroom
-#: while still bounding memory against a sub-module that invents codes.
-MAX_DEGRADATION_CODES = 128
-
-#: The share of the ears' shutdown slice that may be spent waiting for the
-#: ears thread to publish its event loop. A **judgement call**: the loop is
-#: created on the thread's first statement, so this only ever covers thread
-#: start-up, and a quarter of the slice leaves three quarters for the close
-#: and the join themselves.
-_EARS_LOOP_WAIT_SHARE = 0.25
-
-#: The share of the ears' shutdown slice handed to the CLIENT's own ``close``
-#: — and therefore the quantity this module's wait is derived from, never the
-#: other way round. A **judgement call**: half, so the join afterwards still
-#: has half a slice to see the thread finish.
-_EARS_CLOSE_WAIT_SHARE = 0.5
-
-#: How WIDE the ears step is, as a share of the shutdown budget. Named
-#: because two places must agree on it: the step itself, and the bound the ear
-#: is handed. It became a width rather than a position when the summary moved
-#: to the front (``d9``) — the ear's own bound is derived from how much time
-#: the step has, never from where in the close it happens to sit.
-_EARS_STEP_FRACTION = 0.18
-
-#: Where the ears step ENDS in the budget, after the summary and the endpoint.
-_EARS_STEP_END = 0.81
-
-#: The share of the close budget the end-of-session SUMMARY is allowed, and
-#: it runs FIRST (decision 19 / ``d9``). At the new 4.0 s watchdog this is
-#: 4.0 x 0.8 x 0.55 = 1.76 s for a step that used to be scheduled inside
-#: ~0.24 s, and every step after it still gets more absolute time than it had
-#: before, because the budget itself doubled. The summary is a model call and the
-#: only step whose work cannot be resumed later — an ear, a voice, a server
-#: and a bus all close again on the next stop, but the conversation that was
-#: never summarised is gone. Running it last meant it ran with whatever the
-#: other six steps left, which on a 2 s watchdog was ~0.24 s and a recorded
-#: ``session-summary-timeout``. It is safe first because ``_stopping`` is set
-#: before any step, so no new turn can start while it runs.
-_SUMMARY_STEP_FRACTION = 0.55
-
-#: The share of the RUNNER's watchdog bound that the app's whole close gets.
-#: The watchdog (:data:`embodiment.daemon.lifecycle.DEFAULT_SHUTDOWN_DEADLINE`)
-#: is the one clock; every step share in :meth:`DaemonApp.close` is a
-#: fraction of the budget derived here, so the last step (the bus, at 1.0)
-#: is scheduled strictly before the watchdog fires and the summary and the
-#: memory close — the two that used to sit past it — land inside it. A
-#: **judgement call**: a fifth left over covers the runner's own bookkeeping
-#: after ``run`` returns (``shutdown``, the ledger, the pidfile) and the
-#: ``_bounded`` join granularity, on this rig measured well under 50 ms.
-APP_CLOSE_SHARE = 0.8
-
-
-def close_budget_for(runner_deadline: object) -> float:
-    """The app's close budget, derived from the runner's watchdog bound.
-
-    Strictly below *runner_deadline* for any positive value; a value that is
-    not a positive number degrades to the runner's default rather than to a
-    budget nothing else agrees with. Never raises.
-    """
-    try:
-        bound = float(runner_deadline)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        bound = float(DEFAULT_SHUTDOWN_DEADLINE)
-    if not (math.isfinite(bound) and bound > 0):
-        bound = float(DEFAULT_SHUTDOWN_DEADLINE)
-    return max(0.05, bound * APP_CLOSE_SHARE)
-
-
-#: How the ``start`` verb hands its HTTP flags to the daemon CHILD: ``start``
-#: re-execs a fresh interpreter, so a flag parsed in the CLI reaches
-#: :func:`main` only through the environment.
-ENV_HTTP_BIND = "EMBODIMENT_HTTP_BIND"
-ENV_BIND_PUBLIC = "EMBODIMENT_BIND_PUBLIC"
-#: Comma-separated.
-ENV_ALLOWED_HOSTS = "EMBODIMENT_ALLOWED_HOSTS"
-#: The ONE hostname the guard treats as public: a request whose ``Host`` is
-#: this name must carry a Cloudflare Access assertion, and the shipped
-#: verifier refuses every one (``http-access-verifier-missing``). Unset, no
-#: Host is public and nothing is asked — which is what a default install is.
-#: This is how ``--public-hostname`` reaches :class:`GuardConfig`; before it
-#: existed the documented refusal was unreachable (review finding 3).
-ENV_PUBLIC_HOSTNAME = push_relay_module.ENV_PUBLIC_HOSTNAME
-#: The recall mode, by name: ``semantic`` (the default — cached-vector recall
-#: through the ``gemma2-embed`` role, t12) or ``keyword`` (the one-flag
-#: rollback to keyword recall plus the d5 exact-substring fallback). Nothing
-#: else is accepted: eidetic's own ``approximate``/``hybrid`` re-embed every
-#: candidate per recall (s47) and are never asked for from here.
-ENV_RECALL_MODE = "EMBODIMENT_RECALL_MODE"
-#: The speech-to-speech role, by NAME, for the chat page's (disabled) button.
-#: Never inferred from a model name; unset means no such role is configured.
-#: Turning speech-to-speech on is not in this cycle — the name is reported only.
-ENV_S2S_ROLE = "EMBODIMENT_S2S_ROLE"
-#: The configured speaker's role, by NAME (owner decision, 0.28.1): the role a
-#: built-in-persona conversation with no chosen role asks, typed and spoken, the one role
-#: a spoken turn asks without a measured voice latency, and the session summary's role.
-#: Unset or empty: :data:`DEFAULT_SPEAKER_ROLE`, byte for byte what ran before. A value
-#: that is not a role name is not used: the speaker stays the default and
-#: ``status()["models"]["speaker"]["valid"]`` reads false. Never checked against the
-#: gateway at start: an unserved speaker fails its turns as an unserved role does.
-ENV_SPEAKER_ROLE = "EMBODIMENT_SPEAKER_ROLE"
-#: The configured speaker when :data:`ENV_SPEAKER_ROLE` is unset, empty or invalid.
-DEFAULT_SPEAKER_ROLE = "senses"
-#: ``1`` opens the room ear when the daemon starts (the old hot mic on start).
-#: Unset or ``0``, the default: live voice is OFF until the page's Live button
-#: (``POST /api/voice/start``) opts in; ``/api/voice/stop`` turns it off again
-#: and it can be re-enabled any time (operator, 2026-10-24; deviation d6).
-ENV_LISTEN_ON_START = "EMBODIMENT_LISTEN_ON_START"
-
-#: The two recall modes this daemon will ask memory for.
-RECALL_MODE_SEMANTIC = memory_module.SEMANTIC_MODE
-RECALL_MODE_KEYWORD = memory_module.FAST_MODE
-RECALL_MODES = (RECALL_MODE_SEMANTIC, RECALL_MODE_KEYWORD)
-
-#: What ``status()["access"]["mode"]`` can say. ``off``: the Access env is
-#: unset and the guard is byte-identical to before t7. ``on``: a verifier is
-#: injected. ``incomplete``: the env is partial or malformed, and the injected
-#: verifier refuses every assertion (recorded at start). Never the team
-#: domain, the audience or an email.
-ACCESS_MODE_OFF = "off"
-ACCESS_MODE_ON = "on"
-ACCESS_MODE_INCOMPLETE = "incomplete"
-
-#: The system prompt for the end-of-session summary. Hebrew, because the
-#: window it summarises is Hebrew, and short because the record is a memory
-#: entry rather than minutes.
-SUMMARY_PROMPT = (
-    "סכמי בקצרה, במשפט או שניים, על מה דיברתם בשיחה הזו. "
-    "כתבי רק את הסיכום, בגוף שלישי, בלי פתיח ובלי סיום."
-)
-
-#: Token ceiling for that call. A **judgement call**: a summary that needs
-#: more than this is not a summary.
-SUMMARY_MAX_TOKENS = 300
-
-#: Stems that make an utterance worth reporting when the ask detector did NOT
-#: fire. A **heuristic, unmeasured**: there is no live series behind this
-#: list, and it exists for VISIBILITY only — nothing here writes, refuses or
-#: remembers anything, and the detector in :mod:`embodiment.session` remains
-#: the only thing that decides what an ask is. Kept deliberately narrow on
-#: the operator's instruction: wide enough not to miss a spoken "remember",
-#: narrow enough not to fire on ordinary speech.
-_ASK_STEMS: tuple[str, ...] = ("תזכר", "זכר", "remember", "don't forget", "dont forget")
-
-#: The tool the model calls to remember something, and the one sentence in
-#: the system prompt that makes it do so. **Measured on the rig before it was
-#: written** (deviation ``d7``): with nothing in the prompt the model called
-#: the tool on 3 of 5 spoken asks, with a bland one-sentence mention also 3 of
-#: 5 — and the two it missed were the operator's own words, "remember all of
-#: this" and "keep what I said", which is exactly the case the tool exists
-#: for. With the obligation below, including naming those phrasings and
-#: forbidding a bare confirmation, it called the tool on 5 of 5 across two
-#: passes with 0 of 2 false positives on ordinary questions. The extra
-#: sentences are not decoration: one bland sentence measured no better than
-#: saying nothing at all.
-REMEMBER_TOOL_NAME = "remember"
-REMEMBER_TOOL_DESCRIPTION = (
-    "Store one fact the user asked to be remembered, so it can be recalled in a "
-    "later conversation. Call this whenever the user asks you to remember, keep, "
-    "note or not forget something — however they phrase it."
-)
-REMEMBER_FACT_DESCRIPTION = (
-    "The fact to store, in the user's own words. When the user refers to what was "
-    "just said, write out what they meant."
-)
-#: Deviation d1 (live 2026-10-24): with the library configured, typed turns never
-#: called search_library (0 of 6) although senses calls it when asked directly. One
-#: fixed line, added ONLY to a typed turn that carries a library collector - every
-#: other prompt (voice, no library) stays byte-identical.
-LIBRARY_TOOL_PROMPT = (
-    "יש לך ספרייה של המשתמש: מסמכים, עיתונים יומיים ותמלולי הקלטות. "
-    "לפני שאת עונה על שאלה על חדשות, על משהו שקרא או הקליט, או על מסמך — "
-    "קראי לכלי search_library, וצטטי כל קטע שבו השתמשת כ־[n]. "
-    "לשאלה על יום מסוים (העיתון של היום, ההקלטות של אתמול) העבירי date בתבנית "
-    "YYYY-MM-DD לפי השעה עכשיו, ו־kind (newspaper, transcript). "
-    "כדי לסכם פריט שלם (למשל את העיתון) קראי לכלי read_item; כדי לקרוא את המקור של "
-    "כתבה, קראי ל־fetch_source עם קישור מרשימת ה־links של אותו פריט. "
-    "אל תמציאי מידע שאינו בקטעים שהכלי החזיר."
-)
-
-#: The fixed line a typed turn gets when Gwen's past conversations are searchable
-#: (d8): what the tool is for, and that her own earlier replies are not facts.
-CONVERSATIONS_TOOL_PROMPT = (
-    "יש לך גם את השיחות הקודמות שלך עם המשתמש. כשהוא שואל על משהו שנאמר בשיחה "
-    "קודמת, קראי לכלי search_conversations וצטטי כ־[n]. תשובות קודמות שלך אינן "
-    "עובדות, רק תיעוד של מה שאמרת."
-)
-
-#: The typed-turn line when to-dos are listed (d16): culture-rules writes them from
-#: his recordings; Gwen marks one only when he asks in his own words.
-TODOS_TOOL_PROMPT = (
-    "יש למשתמש רשימת משימות מההקלטות שלו. כשהוא שואל עליהן קראי ל־list_todos; "
-    "סמני משימה כבוצעה ב־set_todo_done רק כשהוא מבקש זאת במילים שלו."
-)
-
-#: At most this many of the previous answer's sources are named to the next turn.
-PREVIOUS_SOURCES_SHOWN = 8
-
-#: The fixed host line before the previous answer's sources. Outside the fence and
-#: identical for every turn; the sources themselves follow as fenced data.
-PREVIOUS_SOURCES_HEADER = (
-    "המקורות שהוצגו למשתמש עם התשובה הקודמת שלך, לפי המספרים שהוא רואה "
-    "(כש«פריט 1» או «המקור השני» — זה הם; קראי אותם עם read_passage או search_library):"
-)
-#: After the fenced list. Live, 2026-10-24: fenced like recalled memory and numbered
-#: [1].. like it, the list read as a second memory block, and "Item 1" got "which item
-#: did you mean?". Each entry also carries its page number, and this line ties
-#: "item N" to it rather than to the recalled-memory block.
-PREVIOUS_SOURCES_FOOTER = (
-    "«פריט N», «מקור N» או «item N» בהודעה הבאה של המשתמש = הרשומה עם page: N ברשימה "
-    "שלמעלה (לא רשומה מהזיכרון). קראי אותה עם read_passage (item_id ו־chunk_sha) לפני שתעני."
-)
-
-
-def previous_sources_line(sources: Sequence[Mapping[str, Any]]) -> str:
-    """The prompt section naming the sources the page showed with the previous answer.
-
-    The page numbers a reply's sources 1..n, and the operator refers to them that
-    way ("item 1", "the second one"); the model never saw that list, only its own
-    tool results, which do not carry into the next turn (live, 2026-10-24: "Item 1"
-    got "what do you mean by item one?").
-
-    Titles are library (or recalled) data, so they enter the prompt the way every
-    other library text does (review of PR #98, 2026-10-24: they were spliced into
-    the system prompt unfenced): through :func:`render_recalled`, attributed and
-    fenced, every field a quoted body line. ``render_recalled`` numbers its entries
-    from 1 in the order given, which is the page's order, so its ``[n]`` is the
-    page's ``n``. The caller arms the write guard whenever this section is present.
-    """
-    shown = [s for s in sources if isinstance(s, Mapping)][:PREVIOUS_SOURCES_SHOWN]
-    if not shown:
-        return ""
-    rendered = render_recalled([_shown_source_record(src, n) for n, src in enumerate(shown, 1)])
-    if not rendered:
-        return ""
-    return f"{PREVIOUS_SOURCES_HEADER}\n{rendered}\n{PREVIOUS_SOURCES_FOOTER}"
-
-
-def _shown_source_record(src: Mapping[str, Any], page: int) -> dict[str, Any]:
-    """One shown source as the record shape :func:`render_recalled` fences.
-
-    Only the item id (library) or the source kind, the writer and the date reach the
-    restricted header; the page number, the title and the ``chunk_sha``
-    ``read_passage`` takes (embodiment#107; the anchor when a source has none) are body.
-    """
-    kind = str(src.get("source") or "source")
-    if src.get("item_id"):  # a library citation: the reader's target
-        kind = library_tools.LIBRARY_SOURCE
-    parts = [("page", str(page)), ("title", str(src.get("title") or kind))]
-    if kind == library_tools.LIBRARY_SOURCE:
-        sha = str(src.get("chunk_sha") or "")
-        parts.append(("chunk_sha", sha) if sha else ("anchor", str(src.get("anchor") or "")))
-    elif kind == "room":
-        parts.append(("from", "Gwen's memory"))
-    return {
-        "id": str(src.get("item_id") or kind),
-        "added_by": kind,
-        "created": str(src.get("date") or ""),
-        "text": " | ".join(f"{k}: {v}" for k, v in parts if v),
-    }
-
-
-REMEMBER_TOOL_PROMPT = (
-    "כשהמשתמש מבקש ממך לזכור, לשמור, לרשום או לא לשכוח משהו — בכל ניסוח, "
-    "כולל «תזכרי את כל זה» או «שמרי את מה שאמרתי» — עלייך לקרוא לכלי remember "
-    "עם העובדה, לפני שאת עונה. אל תאשרי שזכרת בלי לקרוא לכלי. "
-    "כשהמשתמש מבקש ממך לשכוח משהו, קראי לכלי forget עם מזהה הרשומה — הוא מופיע "
-    "כ־id= ברשומה שנזכרה למעלה, או חוזר מהכלי remember. "
-    "אם אין מזהה כזה, קראי ל־forget עם fact — העובדה במילים שבהן נשמרה — ואל תמציאי מזהה. "
-    "לעולם אל תגידי שזכרת או ששכחת משהו אלא אם הכלי החזיר ok. "
-    "אם אין רשומה מתאימה לשכוח, אמרי שלא מצאת אותה. "
-    "אחרי שהכלי החזיר ok, עני משפט אחד קצר בעברית שמאשר מה נשמר או נשכח — "
-    "תמיד בעברית מדוברת, אף פעם לא באנגלית ולא במילה כמו ok."
-)
-
-#: The tool the model calls to forget something (decision 18, deviation
-#: ``d8``). Live, Gwen was asked to forget where a key was and said she had;
-#: the registry held one tool, the ledger showed no ``tool-unknown``, and the
-#: record was still ``active``. It archives — eidetic's own lifecycle — and
-#: never deletes a byte; only Gwen's own private store; the id is
-#: model-supplied and therefore validated before it goes anywhere.
-#:
-#: **Measured on the rig before it was committed** (single-turn asks to the
-#: live ``senses`` role, the real two schemas and the real prompt, a recalled
-#: record present, two passes of five per cell): a forget-ask called
-#: ``forget`` with the recalled id on 10 of 10; an ordinary question called
-#: no tool on 10 of 10; a forget-ask with NOTHING recalled invented no id and
-#: made no "I forgot" claim on 10 of 10. That last cell is what the no-claim
-#: sentence in :data:`REMEMBER_TOOL_PROMPT` buys. The claim check is a stem
-#: scan of the reply, so "neither" says the reply did not claim success; it
-#: does not prove the reply said "not found".
-FORGET_TOOL_NAME = "forget"
-FORGET_TOOL_DESCRIPTION = (
-    "Forget one stored fact the user asked you to forget. Call this whenever the "
-    "user asks you to forget, drop or erase something you remembered — however "
-    "they phrase it. Pass record_id when you have one: the id shown as id= on a "
-    "recalled record, or the id remember returned. When nothing was recalled and "
-    "you have no id, pass fact instead, in the words the fact was stored in. "
-    "Never invent an id."
-)
-FORGET_ID_DESCRIPTION = "The record id to forget, exactly as shown (id=...)."
-FORGET_FACT_DESCRIPTION = (
-    "The fact to forget, in the words it was stored in — use this only when no "
-    "record id is available, for example when nothing was recalled above."
-)
-
-#: How many records the text route may look at before it decides. Decision 20
-#: (``d10``): the model gets an id only when something was recalled INTO the
-#: prompt, and a spoken "forget that" often arrives with nothing recalled at
-#: all — live, that produced a ``forget`` call refused ``unknown-id`` on a
-#: perfectly ordinary ask. The daemon resolves the text itself instead of
-#: letting the model invent an id: exactly one exact match is archived, none
-#: is ``not-found``, several is ``ambiguous``. The daemon decides, so a
-#: hostile recalled record still cannot talk the model into archiving
-#: something else.
-FORGET_TEXT_TOP_K = 10
-
-#: The key of the confirmation for a stop, a steer or an answer the runs lane sent.
-RUN_SENT_CONFIRMATION = "run_sent"
-#: What the daemon says itself when the reply that followed a *successful*
-#: tool round has nothing this voice can speak. Found live during ``t21``
-#: step 2: five of five asks were stored and the room heard silence, because
-#: the model answered the tool result with two Latin letters — speakable by
-#: :func:`embodiment.turn.is_speakable`'s definition (they are letters),
-#: silence by this rig's (the synthesiser is Hebrew and returned no bytes).
-#: One sentence per tool, fixed text rather than a second model call: the
-#: turn has already spent its budget, and a confirmation that itself needs
-#: the gateway to work is no floor at all.
-TOOL_CONFIRMATION = {
-    REMEMBER_TOOL_NAME: "שמרתי.",
-    FORGET_TOOL_NAME: "שכחתי.",
-    runs_tool_module.START_RUN_TOOL_NAME: "התחלתי.",
-    RUN_SENT_CONFIRMATION: "שלחתי.",
-}
-#: The same fixed confirmations and apology for a persona that answers in English
-#: (t19 live, 2026-10-31: an English persona's library answer was replaced with the
-#: Hebrew apology because the post-tool check required Hebrew).
-TOOL_CONFIRMATION_EN = {
-    REMEMBER_TOOL_NAME: "Saved.",
-    FORGET_TOOL_NAME: "Forgotten.",
-    runs_tool_module.START_RUN_TOOL_NAME: "Started.",
-    RUN_SENT_CONFIRMATION: "Sent.",
-}
-FALLBACK_TEXT_EN = "Sorry, I couldn't put an answer together just now."
-#: Replies a post-tool check treats as saying nothing, in a non-Hebrew persona.
-_EMPTY_REPLIES_EN = frozenset({"ok", "okay", "done", "ok.", "done."})
-
-#: The Unicode block whose presence makes a reply speakable *here*. The check
-#: is deliberately this blunt: it asks whether the voice has anything to say,
-#: not whether the sentence is good Hebrew.
-_HEBREW_BLOCK = (0x0590, 0x05FF)
-
-
-def _fallback_code(
-    *,
-    refused: bool,
-    replaced: bool,
-    spoken: str,
-    fallback_text: str,
-    degradations: Sequence[Any],
-) -> Optional[str]:
-    """Why a fixed text stood in for the model's answer, or ``None`` when it did not."""
-    if refused:
-        return APP_TEXT_MODEL_UNAVAILABLE
-    if replaced:
-        return APP_TOOL_REPLY_UNSPOKEN
-    if spoken in (fallback_text, FALLBACK_TEXT, FALLBACK_TEXT_EN):
-        codes = [str(getattr(d, "code", "")) for d in degradations if getattr(d, "code", "")]
-        return codes[0] if codes else "turn-fallback"
-    return None
-
-
-def _says_something(text: str, language: str) -> bool:
-    """Whether a post-tool reply says anything in the turn's *language*.
-
-    Hebrew keeps the original, deliberately blunt test (any Hebrew letter). English asks
-    for letters and not a bare acknowledgement such as "ok".
-    """
-    if language != "en":
-        return _has_hebrew(text)
-    stripped = (text or "").strip()
-    return any(ch.isalpha() for ch in stripped) and stripped.lower() not in _EMPTY_REPLIES_EN
-
-
-def _has_hebrew(text: str) -> bool:
-    """True when *text* holds at least one Hebrew character."""
-    return any(_HEBREW_BLOCK[0] <= ord(char) <= _HEBREW_BLOCK[1] for char in text)
-
-
-#: Memory's own codes for a forget that was refused as a FACT about the
-#: store rather than a fault in it, mapped to the fixed tokens the tool
-#: reports. Anything else is a fault and is folded with its own code.
-_FORGET_REFUSAL_BY_CODE = {
-    memory_module.continuity.CODE_RECORD_NOT_FOUND: "unknown-id",
-    memory_module.continuity.CODE_ALREADY_ARCHIVED: "already-archived",
-    memory_module.continuity.CODE_INVALID_RECORD: "bad-id",
-}
-
-#: The clock the prompt carries (decision 18). Recalled records render
-#: ``recorded=<UTC ISO>``; without a "now" the model cannot relate that to
-#: anything. One fixed-shape line, local to the rig's room, injected through
-#: :class:`DaemonApp`'s ``now`` so a test can freeze it. It says what time it
-#: is, never who is speaking, so absent-identity byte-identity is untouched.
-CLOCK_ZONE_NAME = "Asia/Jerusalem"
-CLOCK_LINE_PREFIX = "השעה עכשיו:"
-#: Monday-first, as :meth:`datetime.weekday` counts.
-HEBREW_DAYS = ("יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "שבת", "יום ראשון")
-CLOCK_LINE_PATTERN = (
-    r"השעה עכשיו: \d{4}-\d{2}-\d{2} \d{2}:\d{2} \((?:" + "|".join(HEBREW_DAYS) + r")\)"
-)
-
-
-def _resolve_zone() -> tuple[tzinfo, bool]:
-    """``(zone, available)``: the rig's zone, or UTC and ``False`` without tzdata.
-
-    Degrade, never raise — a daemon with no timezone database still runs, and
-    :meth:`DaemonApp.status` reports which clock the prompt is carrying.
-    """
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(CLOCK_ZONE_NAME), True
-    except Exception:  # noqa: BLE001  # a missing tzdata is a degradation, not a crash
-        return timezone.utc, False
-
-
-CLOCK_ZONE, CLOCK_ZONE_AVAILABLE = _resolve_zone()
-
-
-def clock_line(moment: datetime) -> str:
-    """The one prompt line that says what time it is, in the documented shape.
-
-    An aware *moment* is converted to :data:`CLOCK_ZONE`; a naive one is taken
-    as already local. Minutes, not seconds — the model is relating a timestamp
-    to "now", not measuring latency.
-    """
-    local = moment.astimezone(CLOCK_ZONE) if moment.tzinfo is not None else moment
-    day = HEBREW_DAYS[local.weekday()]
-    return f"{CLOCK_LINE_PREFIX} {local.strftime('%Y-%m-%d %H:%M')} ({day})"
-
-
-#: The prompt line saying when the conversation last spoke before this turn.
-SINCE_LINE_PREFIX = "ההודעה הקודמת בשיחה הזו:"
-
-
-def _ago(seconds: float) -> str:
-    """A Hebrew "N minutes/hours/days ago", coarse on purpose."""
-    minutes = int(seconds // 60)
-    if minutes < 1:
-        return "לפני פחות מדקה"
-    if minutes < 60:
-        return f"לפני {minutes} דקות" if minutes > 1 else "לפני דקה"
-    hours = minutes // 60
-    if hours < 48:
-        return f"לפני {hours} שעות" if hours > 1 else "לפני שעה"
-    return f"לפני {hours // 24} ימים"
-
-
-def since_line(previous: Any, moment: datetime) -> str:
-    """When the previous message was, and how long ago; ``""`` without one."""
-    if isinstance(previous, bool) or not isinstance(previous, (int, float)):
-        return ""
-    then = datetime.fromtimestamp(float(previous), tz=CLOCK_ZONE)
-    now = (
-        moment.astimezone(CLOCK_ZONE)
-        if moment.tzinfo is not None
-        else moment.replace(tzinfo=CLOCK_ZONE)
-    )
-    elapsed = max(0.0, (now - then).total_seconds())
-    return f"{SINCE_LINE_PREFIX} {then.strftime('%Y-%m-%d %H:%M')} ({_ago(elapsed)})"
-
-
-def _now_local() -> datetime:
-    return datetime.now(CLOCK_ZONE)
-
-
-#: The longest fact the tool will store. A **judgement call**: a spoken fact
-#: is a sentence or two, and a model handing over a kilobyte has misunderstood
-#: what it was asked to keep rather than found something worth keeping.
-REMEMBER_FACT_MAX_CHARS = 2000
-
-#: How many turns' timings :meth:`DaemonApp.status` keeps, so a reader can
-#: compute a median and a p90 from status alone without a log pipeline. A
-#: **judgement call**: twenty is a few minutes of conversation, enough for a
-#: p90 to mean something and small enough that the snapshot stays a snapshot.
-RECENT_TURNS = 20
-
-#: What replaces a secret found inside a model reply. The same spelling
-#: :data:`embodiment.realtime.client.REDACTED` uses, so the two surfaces read
-#: alike in a log — pinned by a test rather than trusted to stay in step. It
-#: is a marker a person can act on, not an empty string that would leave a
-#: reply reading as though nothing had happened.
-REPLY_REDACTED = "[redacted]"
-
-#: The whole ear teardown's bound, in seconds — stopping capture, re-pointing
-#: the voice, detaching and closing one endpoint. **Derived from what it
-#: bounds**: those are device calls measured in tens of milliseconds, and the
-#: host endpoint's own close report on this rig runs 0.09–0.16 s, so 1.0 s is
-#: roughly six times the measured worst case. It is not a performance target;
-#: it is the point past which a handover stops waiting for a device that is
-#: not answering, because the operator asked for a different ear and holding
-#: the ear lock for a dead one serves nobody.
-TEARDOWN_DEADLINE_S = 1.0
-
-#: How long :meth:`DaemonApp._barge_in` waits for the speaker to actually
-#: stop, in seconds. **Derived from the bound the voice itself states**
-#: (:data:`embodiment.voice.BARGE_IN_BOUND_S`) plus a small margin for the
-#: hand-off to the helper thread — a waiter must not expire before the thing
-#: it waits on was allowed to finish, which is the mistake the ears-close
-#: clock already made once. The measured reality is far under it: t7 round 5
-#: puts the endpoint's own stop at 1 ms.
-BARGE_IN_STOP_MARGIN_S = 0.05
-BARGE_IN_STOP_BOUND_S = BARGE_IN_BOUND_S + BARGE_IN_STOP_MARGIN_S
-
-#: How long a silence the warm-up plays at attach, in seconds. A **judgement
-#: call**: long enough that the endpoint really starts its player (and so
-#: really runs its link check), short enough to be inaudible and to cost
-#: nothing on the attach path. Played at the protocol's playback rate, which
-#: is fixed at :data:`~embodiment.audio.endpoint.SAMPLE_RATE_HZ` — unlike the
-#: CAPTURE rate, which is the ear's to declare and is never assumed here.
-WARMUP_SILENCE_S = 0.1
-
-#: How many late frames from a displaced ear are expected rather than wrong.
-#: The handover guarantees at least one — the endpoint's capture thread can
-#: already be inside a callback when its ear is retired — and a real capture
-#: buffer is tens of milliseconds, so 16 frames (~0.3 s at 20 ms) is a
-#: **judgement call** sized to "the thread noticed", not to any measurement.
-#: Below it: counted and published. Above it: an ear that will not stop, which
-#: is a fault and goes in the ledger.
-_STALE_FRAME_TOLERANCE = 16
-
-#: How much longer than the client's own bound this module waits for it. A
-#: **judgement call**: enough that a client answering inside its bound always
-#: wins, small enough that a client ignoring it is not waited out.
-_EARS_CLOSE_GRACE_S = 0.25
-
-#: How many traced played-audio feature frames one :meth:`DaemonApp.pump` may
-#: publish. A **judgement call**: the voice's own buffer holds at most 2048
-#: frames, and 256 per tick (≈10 ticks to drain a full buffer at the default
-#: 0.5 s poll) bounds how long one pump can spend publishing.
-MAX_FEATURE_DRAIN = 256
-
-# ── the degradation vocabulary this module owns (C3) ─────────────────────────
-
-#: ``main()`` could not build one of its own parts; the daemon runs degraded.
-APP_BOOTSTRAP_DEGRADED = "app-bootstrap-degraded"
-#: The ears client answered ``connect() is False`` — a dead or refusing gateway.
-APP_EARS_UNAVAILABLE = "app-ears-unavailable"
-#: The event stream ended while the daemon was still meant to be listening.
-APP_EARS_STREAM_ENDED = "app-ears-stream-ended"
-#: The ears thread itself failed; the daemon keeps running, deaf.
-APP_EARS_THREAD_FAILED = "app-ears-thread-failed"
-#: A handover changed the ear's rate, so the session was re-dialled to declare it.
-APP_EARS_REDIALLED = "app-ears-redialled"
-#: An endpoint could not say what rate it delivers; the wire default was declared.
-APP_EAR_RATE_UNKNOWN = "app-ear-rate-unknown"
-#: The CLIENT reported its own close as not graceful — its answer, not our clock.
-APP_EARS_CLOSE_INCOMPLETE = "app-ears-close-incomplete"
-#: The gateway sent an ``error`` event — an STT fault, said out loud by lobes.
-APP_STT_ERROR = "app-stt-error"
-#: A frame arrived that did not decode to a known event.
-APP_STT_FRAME_MALFORMED = "app-stt-frame-malformed"
-#: No audio endpoint could be built; a :class:`NullEndpoint` stands in.
-APP_NO_ENDPOINT = "app-no-audio-endpoint"
-#: A second ear displaced the first (``preempt_ear`` policy).
-APP_EAR_PREEMPTED = "app-ear-preempted"
-#: A second ear was turned away (``preempt_ear`` off).
-APP_EAR_REFUSED = "app-ear-refused"
-#: Attaching an ear failed; nothing is attached.
-APP_EAR_ATTACH_FAILED = "app-ear-attach-failed"
-#: Detaching an ear raised; it is dropped anyway.
-APP_EAR_DETACH_FAILED = "app-ear-detach-failed"
-#: A captured frame could not be forwarded to the ears.
-APP_CAPTURE_FAILED = "app-capture-failed"
-#: A captured frame arrived with no realtime session to send it to.
-APP_FRAMES_NO_SESSION = "app-frames-no-session"
-#: The realtime client REFUSED a frame — ``send_audio`` returned False: the
-#: session is gone, or its send queue is full. Counted apart from a forwarded
-#: frame (review finding 12): a callback that counted every non-raising call
-#: as forwarded made a deaf session look like a busy one.
-APP_FRAMES_REFUSED = "app-frames-refused"
-#: The model called ``remember`` with something that could not be stored.
-APP_REMEMBER_REFUSED = "app-remember-refused"
-#: The model called ``forget`` with an id that could not be archived: not an
-#: id, unknown, already archived, or the store failed. Counted with a fixed
-#: reason token; the id the model supplied is never in the record.
-APP_FORGET_REFUSED = "app-forget-refused"
-#: The reply that followed a tool round had nothing this voice can say, and
-#: the daemon spoke the fixed sentence the tool result licenses instead. The
-#: record names the tool and a character count — never the reply.
-APP_TOOL_REPLY_UNSPOKEN = "app-tool-reply-unspoken"
-#: The wall clock the prompt line reads from raised; the turn ran without
-#: the line. A prompt with no time in it is a recorded absence, not a crash.
-APP_CLOCK_FAILED = "app-clock-failed"
-#: A model reply or summary came back with a secret inside it and was
-#: scrubbed before it reached anything that keeps or speaks text.
-APP_REPLY_SECRET_SCRUBBED = "app-reply-secret-scrubbed"  # nosec B105 - a code, not a secret
-#: An ear's teardown did not finish inside :data:`TEARDOWN_DEADLINE_S`. The
-#: handover went ahead anyway; the endpoint is kept for a later close to retry.
-APP_EAR_TEARDOWN_TIMEOUT = "app-ear-teardown-timeout"
-#: The speaker did not stop inside :data:`BARGE_IN_STOP_BOUND_S`. The turn is
-#: already marked superseded, so the reply will not be spoken either way.
-APP_BARGE_IN_STOP_TIMEOUT = "app-barge-in-stop-timeout"
-
-#: A recall, or the render of one, failed outright.
-APP_RECALL_FAILED = "app-recall-failed"
-#: A typed turn named an earlier conversation the history does not list (d5).
-APP_CONVERSATION_NOT_FOUND = "conversation-not-found"
-#: The conversation's persona is not in the store (deleted, or never there): the turn
-#: answers nothing of its own and says so (:data:`PERSONA_MISSING_TEXT`); a typed turn
-#: is refused before it writes anything. Never silently the built-in persona (t11).
-APP_PERSONA_MISSING = "app-persona-missing"
-#: A spoken reply was longer than the voice speaks: :func:`split_sentences` caps one
-#: reply at :data:`embodiment.voice.MAX_REPLY_CHARS` characters and ``MAX_SENTENCES``
-#: sentences, and the rest was never said. Recorded with counts only (t11: no persona's
-#: length setting lifts the cap, and the cut is not silent).
-APP_REPLY_TRUNCATED = "app-reply-truncated"
-#: The persona store degraded (an unreadable file, a dropped record): the store's
-#: own fixed reason token, never a persona's text.
-APP_PERSONAS_DEGRADED = "app-personas-degraded"
-#: The operator's personas, beside the other private state files (0600, personas.py).
-PERSONAS_FILENAME = "personas.json"
-#: What a turn says when its conversation's persona is gone: fixed text, no model call.
-PERSONA_MISSING_TEXT = "הפרסונה של השיחה הזאת נמחקה, ולכן אני לא עונה. בחרו פרסונה אחרת לשיחה."
-#: At most this many conversations keep a chosen persona in memory; the oldest is
-#: dropped first and read back from its transcript when it is continued.
-CONVERSATION_PERSONAS_KEPT = 256
-
-# ── the conversation's model (t12) ────────────────────────────────────────────
-
-#: The conversation's chosen chat role refused the turn: a 404 ``role_infeasible``, a
-#: 503 ``role_unverified`` or a 429 from the gateway. Never retried and never sent to
-#: another role. DISTINCT from the gateway-down path, which keeps
-#: :data:`embodiment.turn.DEGRADED_SEAM_ABORTED` and the never-silent fallback line.
-APP_TEXT_MODEL_UNAVAILABLE = "app-text-model-unavailable"
-#: Typed results kept for ``GET /api/chat/{request_id}`` (operator, 2026-10-31: an answer
-#: outlives its HTTP request and is recoverable after the page was left). Count-bounded,
-#: oldest dropped first; in memory, so a restart forgets them (the log keeps the turn).
-MAX_CHAT_RESULTS = 128
-#: Conversations whose translations are kept (each cache is itself bounded).
-TRANSLATION_CACHES_KEPT = 16
-#: A named typed turn raised before it answered; its stored result says so (not pending).
-APP_CHAT_TURN_FAILED = "app-chat-turn-failed"
-#: The page's request id: a token, never a path or free text.
-CHAT_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}\Z")
-
-
-def _valid_request_id(value: Any) -> bool:
-    return isinstance(value, str) and CHAT_REQUEST_ID_RE.match(value) is not None
-
-
-#: The fields of a typed result the store keeps and serves (http_status stays internal).
-CHAT_RESULT_FIELDS = ("ok", "reply", "sources", "turn_serial", "turn_ref", "code", "fallback")
-
-
-def _fixed_reply(turn: Any) -> bool:
-    """The turn's reply is a fixed text, not the model's words: the turn failed (no first
-    completion, or the chosen role refused it) or a fixed text stood in for the answer. The
-    run-claim check reads only what the model wrote."""
-    return turn.result is None or bool(turn.unavailable) or bool(turn.fallback)
-
-
-def _new_turn_ref() -> str:
-    """An operator turn's reference (:data:`TURN_REF_FIELD`): unique across restarts, unlike
-    a serial, so a run-claim correction can name the reply it corrects."""
-    return uuid.uuid4().hex
-
-
-def _late_result(result: dict[str, Any]) -> dict[str, Any]:
-    """The stored late-answer result: the fields above, and ``silent`` only for a chosen
-    silence (exactly ``True``), so the key is absent on every other answer."""
-    kept = {k: result.get(k) for k in CHAT_RESULT_FIELDS}
-    if result.get("silent") is True:
-        kept["silent"] = True
-    return kept
-
-
-#: A spoken turn on a role whose voice latency is not measured (or still probing):
-#: no completion was asked of it, and the fixed notice was spoken instead.
-APP_VOICE_ROLE_GATED = "app-voice-role-gated"
-#: A background voice-latency probe ended without enough samples (or could not start).
-APP_VOICE_PROBE_UNMEASURED = "app-voice-probe-unmeasured"
-#: The assistant record's trace (t12): the role, model and host the capabilities
-#: snapshot reported for the turn's role (``None`` when the snapshot did not list it).
-#: Not ``role``/``model``: ``role`` is the record's own speaker, ``model`` a clip's stt.
-CHAT_ROLE_FIELD = "chat_role"
-CHAT_MODEL_FIELD = "chat_model"
-CHAT_HOST_FIELD = "chat_host"
-#: On a gated spoken turn's record: the voice-latency state that gated it.
-VOICE_GATE_FIELD = "voice_gate"
-#: On a translated turn's record (t13): the role that translated, and the seconds the
-#: chosen role and the translator each spent over the turn's completions.
-TRANSLATE_VIA_FIELD = "translate_via"
-CHAT_LATENCY_FIELD = "chat_latency"
-TRANSLATE_LATENCY_FIELD = "translate_latency"
-#: The tool arguments a translated turn replaces with the operator's own words (t13,
-#: c37): what is searched is what the operator said, never the chosen model's English.
-#: Ids (``read_passage``, ``set_todo_done``) pass through. ``remember`` is NOT here any
-#: more (operator, 2026-10-31, review of #117 finding 5): the whole sentence as the record
-#: made two facts one and left ``forget`` nothing to find. A translated ``remember`` now
-#: stores the chosen model's English fact and keeps the operator's sentence beside it,
-#: verbatim, as ``metadata[ORIGINAL_FIELD]``; ``forget`` by text matches either.
-ORIGINAL_ARGUMENTS: dict[str, tuple[str, ...]] = {
-    library_tools.SEARCH_TOOL: ("query",),
-    conversations_module.SEARCH_TOOL: ("query",),
-}
-#: Where a translated record keeps the operator's own sentence (see above).
-ORIGINAL_FIELD = "original"
-#: A persona's ``language`` as the translator's target; ``none`` keeps v1's Hebrew.
-TRANSLATION_LANGUAGES = {"he": "Hebrew", "en": "English"}
-#: At most this many conversations keep a chosen role in memory (as for personas).
-CONVERSATION_ROLES_KEPT = CONVERSATION_PERSONAS_KEPT
-#: The longest gateway error body read to classify a refusal; the codes are short.
-MAX_ERROR_BODY_BYTES = 65_536
-
-_TEXT_MODEL_UNAVAILABLE_TEXT = (
-    "המודל {role} לא זמין כרגע, ולכן לא עניתי. אפשר לבחור מודל אחר לשיחה."
-)
-_VOICE_GATE_TEXTS = {
-    voice_latency_module.PROBING: (
-        "המודל {role} עדיין נמדד לדיבור, ולכן הוא לא עונה בקול. בינתיים אפשר לכתוב לו."
-    ),
-    voice_latency_module.UNMEASURED: (
-        "המודל {role} לא נמדד לדיבור, ולכן הוא לא עונה בקול. אפשר לכתוב לו או לבחור מודל אחר."
-    ),
-}
-
-
-def text_model_unavailable_text(role: str) -> str:
-    """What a turn says when its chosen role refused it: fixed text naming the role."""
-    return _TEXT_MODEL_UNAVAILABLE_TEXT.format(role=_safe_name(role))
-
-
-def voice_gate_text(role: str, state: str) -> str:
-    """What a gated spoken turn says: probing, or unavailable (any other state)."""
-    template = _VOICE_GATE_TEXTS.get(state, _VOICE_GATE_TEXTS[voice_latency_module.UNMEASURED])
-    return template.format(role=_safe_name(role))
-
-
-#: At most this many earlier conversations are kept open for continuing (d5); the
-#: least recently continued is dropped first and reopened from its log if needed.
-RESUMED_CONVERSATIONS = 8
-#: The lexical index cannot tokenise the utterance's script, so a keyword
-#: search over it can only ever return nothing. See
-#: :meth:`DaemonApp._recall_blind_fallback`.
-APP_RECALL_LEXICAL_BLIND = "app-recall-lexical-blind"
-#: The active store the last semantic recall scored grew past a measured
-#: ceiling (:data:`RECALL_COMFORTABLE_RECORDS`, then
-#: :data:`RECALL_P90_CEILING_RECORDS`). Recorded once per upward crossing, never
-#: per recall; the reason carries the ceiling and the count, nothing else.
-APP_RECALL_STORE_LARGE = "app-recall-store-large"
-
-# ── the recall bound (t23): derived from the quantity it bounds ───────────────
-#
-# 0.25 s used to bound EVERY recall. Since t16 the spoken turn no longer waits
-# on recall — it waits the head start (``recall_events.DEFAULT_HEAD_START_S``,
-# still 0.25 s) and the recall runs in the background — so the 0.25 s bound on
-# the recall itself had become a clock sized against the wrong quantity
-# (lesson 1): at 600 active records it abandoned 6.5% of semantic recalls, at
-# 800 every one. The recall now gets its own bound, derived from what a
-# semantic recall measurably costs: one query embed plus a scoring pass that is
-# linear in the active store. Every number below is from this file:
-
-#: The published measurement every constant in this block cites.
-RECALL_RESULTS_DOC = "docs/live-test-results/2026-10-23-recall-gemma2.md"
-
-#: Seconds. The query embed alone, p90: 161.1 ms (median 156.4, max 163.7,
-#: n = 30). A network quantity (the proxied ``gemma2-embed`` lane), independent
-#: of the store.
-RECALL_EMBED_P90_S = 0.1611
-
-#: Seconds per active record. Scoring is linear in the store: median latency at
-#: 1000 records (286.4 ms) minus the median embed (156.4 ms), over 1000 records
-#: = 0.13 ms (enumeration about a fifth of it, the pure-Python cosine the rest).
-#: An uncached record costs only its enumeration; it is counted at full cost.
-RECALL_SCORE_S_PER_RECORD = (0.2864 - 0.1564) / 1000
-
-#: Seconds above the model for the lane's tail. Covers every measured call's max
-#: over embed-p90-plus-scoring: the largest excess is 129 ms (1000 records, max
-#: 420.0 ms) — except ONE 950.8 ms call at 800 records that the doc attributes to
-#: lane jitter (1 of 1104 calls). A **judgement call** on that margin.
-RECALL_SLACK_S = 0.15
-
-#: Seconds. The most any one recall may take, whatever the store. A recall that
-#: lands after the first completion can no longer go into the reply — only the
-#: late path (a follow-up, OFF by default, or dropped) — so a longer bound buys
-#: the reply nothing: the cap sits under the measured ``senses`` completion
-#: (median 3.983 s, n = 30). The chat route's bound (``server.DEFAULT_CHAT_TIMEOUT_S``)
-#: runs the recall alongside a completion, never after it, so the cap adds nothing
-#: serial to a typed turn. The formula only reaches it beyond ~20 000 active
-#: records, twenty times the largest store measured. An operator-suggested value.
-RECALL_DEADLINE_CAP_S = 3.0
-
-#: Active records. The largest store measured with no call over 0.25 s (400:
-#: max 246.8 ms, 0 of 184) — "comfortable" in the doc's own word.
-RECALL_COMFORTABLE_RECORDS = 400
-#: Active records. Past this the measured p90 crosses 0.25 s (600: p90 239.7 ms
-#: with 12 of 184 calls over; 800: p90 287.6 ms, every call over).
-RECALL_P90_CEILING_RECORDS = 600
-
-#: The status warning per level (1 = past comfortable, 2 = past the p90
-#: ceiling). Counts and ceilings only; one rig, one lane — never a forecast.
-RECALL_STORE_WARNINGS = {
-    1: (
-        "active store past ~400 records, the largest size measured with no recall "
-        "over 0.25 s (one rig); recall latency rises with the store and the derived "
-        "deadline grows with it"
-    ),
-    2: (
-        "active store past ~600 records, where recall p90 measured over 0.25 s "
-        "(one rig); recalls take longer and a slow embed lane lowers this ceiling"
-    ),
-}
-
-
-def derive_recall_deadline(active_records: Optional[int], *, semantic: bool = True) -> float:
-    """The bound on ONE background recall, in seconds, from the store it scores.
-
-    ``semantic``: :data:`RECALL_EMBED_P90_S` + *active_records* ×
-    :data:`RECALL_SCORE_S_PER_RECORD` + :data:`RECALL_SLACK_S`, clamped to
-    [:data:`~embodiment.memory.DEFAULT_DEADLINE`, :data:`RECALL_DEADLINE_CAP_S`].
-    An UNKNOWN size (``None``, negative, not a number) gives the cap: no size has
-    been observed, and a guessed one would censor the recall that could tell us.
-
-    Keyword (``semantic=False``): :data:`~embodiment.memory.DEFAULT_DEADLINE`,
-    today's bound — no embed, and the keyword arm measured 3.3 ms at worst
-    (n = 144), two orders under it. Pure; never raises.
-    """
-    floor = float(memory_module.DEFAULT_DEADLINE)
-    if not semantic:
-        return floor
-    if isinstance(active_records, bool) or not isinstance(active_records, (int, float)):
-        return RECALL_DEADLINE_CAP_S
-    if not math.isfinite(active_records) or active_records < 0:
-        return RECALL_DEADLINE_CAP_S
-    raw = RECALL_EMBED_P90_S + float(active_records) * RECALL_SCORE_S_PER_RECORD + RECALL_SLACK_S
-    return min(RECALL_DEADLINE_CAP_S, max(floor, raw))
-
-
-def _store_level(active_records: Optional[int]) -> int:
-    """0 below the comfortable ceiling, 1 past it, 2 past the p90 ceiling."""
-    if active_records is None:
-        return 0
-    if active_records > RECALL_P90_CEILING_RECORDS:
-        return 2
-    if active_records > RECALL_COMFORTABLE_RECORDS:
-        return 1
-    return 0
-
-
-#: :mod:`embodiment.memory`'s own code for a recall that ran out of time, and
-#: its exact-match mode. Imported rather than written out — unlike the host
-#: endpoint's codes, memory is importable from here — and named as constants
-#: only to keep the call sites readable.
-MEMORY_DEADLINE_EXCEEDED = memory_module.CODE_DEADLINE_EXCEEDED
-MEMORY_MODE_EXACT = "exact"
-
-#: How many words of an utterance the blind fallback tries, longest first. A
-#: **judgement call**: the longest word carries the most meaning in Hebrew
-#: (prefixes attach, so «המפתח» is a whole noun phrase), and two calls fit
-#: inside a 250 ms recall deadline where five would not.
-_FALLBACK_TERMS = 2
-
-#: The host endpoint's own code for a sink that is turned down or system-muted
-#: (t7 round 8). Written out rather than imported: the import-graph rule
-#: (t7 criterion 3) allows this module to import ``embodiment.audio.host``
-#: inside :func:`main` only, so a module-level import of the constant is not
-#: available here. ``tests/test_daemon_app.py`` pins the two against each
-#: other, which is where the drift would otherwise hide.
-ENDPOINT_PLAYBACK_QUIET = "audio-host-playback-quiet"
-#: A displaced ear is STILL delivering frames well after the handover — an ear
-#: that will not stop. The first few late frames are guaranteed by the handover
-#: design and are only counted; this code is for the count that keeps growing.
-APP_FRAME_FROM_STALE_EAR = "app-frame-from-stale-ear"
-#: The feature extractor failed on captured or played audio.
-APP_FEATURES_FAILED = "app-features-failed"
-#: The transcript the ear delivered was not text. Still a degradation: the
-#: wire says a transcript is a string, so anything else is a fault, not a
-#: quiet room.
-APP_TRANSCRIPT_NOT_TEXT = "app-transcript-not-text"
-#: The turn queue was full; this utterance was dropped rather than queued.
-APP_TURN_QUEUE_FULL = "app-turn-queue-full"
-#: The turn path itself failed. The daemon keeps running.
-APP_TURN_FAILED = "app-turn-failed"
-#: A bus publish raised. The event is lost; the turn is not.
-APP_PUBLISH_FAILED = "app-publish-failed"
-#: The dashboard server could not start; the daemon runs without it.
-APP_HTTP_UNAVAILABLE = "app-http-unavailable"
-#: Something was still unfinished when the shutdown deadline expired.
-APP_SHUTDOWN_INCOMPLETE = "app-shutdown-incomplete"
-#: Something was asked of the app after it closed.
-APP_CLOSED = "app-closed"
-#: ``EMBODIMENT_RECALL_MODE`` named a mode this daemon does not run; the
-#: default (semantic) is kept and the value itself is never recorded.
-APP_RECALL_MODE_UNKNOWN = "app-recall-mode-unknown"
-#: The drain worker's own fault (not a batch's): a pass raised past the
-#: drain's own never-raise, or the worker thread could not start.
-APP_DRAIN_FAILED = "app-drain-failed"
-#: The vector cache said it could not read or persist itself (t4 keeps these
-#: as a plain list; this is where they reach the ledger).
-APP_VECTOR_CACHE_DEGRADED = "app-vector-cache-degraded"
-#: A typed turn could not get the conversation within its bound — a voice
-#: turn held it — and answered nothing rather than racing the session.
-APP_TEXT_TURN_BUSY = "app-text-turn-busy"
-#: A typed turn's late memory follow-up had no turn left to attach to.
-APP_TEXT_FOLLOW_UP_UNROUTED = "app-text-follow-up-unrouted"
 
 # ── the library lane (plan task t13) ──────────────────────────────────────────
 
@@ -1458,14 +698,6 @@ _TEXT_TURN_MEMORY = 16
 _LIBRARY_REPLY_MEMORY = 128
 #: The longest record text one chat source carries to the page.
 SOURCE_TEXT_MAX_CHARS = memory_module.DEFAULT_MAX_CHARS
-
-#: What one delivered transcript turned out to be. :func:`classify_transcript`
-#: is the ONE place the test is written; both entry points read its answer.
-TRANSCRIPT_SPEECH = "speech"
-TRANSCRIPT_EMPTY = "empty"
-TRANSCRIPT_NOT_TEXT = "not-text"
-
-_SAFE_NAME_FALLBACK = "ear"
 
 # ── the mesh residency (t15) ─────────────────────────────────────────────
 
@@ -1892,43 +1124,6 @@ class AppCloseReport:
             ("bus", self.bus_closed),
         )
         return tuple(name for name, done in pairs if not done)
-
-
-def classify_transcript(text: object) -> str:
-    """What the ear delivered: :data:`TRANSCRIPT_SPEECH`, ``EMPTY`` or ``NOT_TEXT``.
-
-    The ONE place the test lives, read by both
-    :meth:`DaemonApp.submit_transcript` and :meth:`DaemonApp.run_turn`, so the
-    queued path and a direct call can never disagree about what counts as
-    something to answer. Pure: it counts nothing, publishes nothing and
-    records nothing.
-
-    "Empty" is whitespace-only by ``str.strip``, which also covers the
-    separators ``str.splitlines`` honours (U+0085, U+2028, U+2029) — a commit
-    made of nothing but those is a quiet room, not an utterance.
-    """
-    if not isinstance(text, str):
-        return TRANSCRIPT_NOT_TEXT
-    return TRANSCRIPT_SPEECH if text.strip() else TRANSCRIPT_EMPTY
-
-
-def _safe_name(value: object) -> str:
-    """One sanitiser for every ear name: the ``[A-Za-z0-9._-]`` charset, capped."""
-    return safe_reason.safe_label(value, fallback=_SAFE_NAME_FALLBACK)
-
-
-def _as_text(value: object) -> str:
-    """*value* as text: a string as it is, ``None`` as empty, anything else via ``str``."""
-    if isinstance(value, str):
-        return value
-    if value is None:
-        return ""
-    return str(value)
-
-
-def _safe_reason_text(value: object) -> str:
-    """One sanitiser for every reason this module records."""
-    return safe_reason.scrub(_as_text(value))[:MAX_REASON_CHARS]
 
 
 def http_complete(
@@ -10149,14 +9344,6 @@ class DaemonApp:
         }
 
 
-# ── module-level helpers ─────────────────────────────────────────────────────
-
-
-def _describe(exc: BaseException) -> str:
-    """The ONE exception renderer: a class name, never a message."""
-    return safe_reason.describe_exception(exc)
-
-
 def _as_seam(complete: Callable[..., Any]) -> Callable[..., Any]:
     """Accept both seam shapes: ``seam(messages, tools=...)`` and ``f(messages)``."""
 
@@ -10372,14 +9559,6 @@ def _target_trace(
     return trace
 
 
-def _is_timeout(exc: BaseException) -> bool:
-    """A socket or urllib timeout, however it is wrapped."""
-    if isinstance(exc, TimeoutError):
-        return True
-    reason = getattr(exc, "reason", None)
-    return isinstance(reason, TimeoutError)
-
-
 def _stop_after_refusal(
     complete: Callable[..., Any],
 ) -> tuple[Callable[..., Any], list[TextModelUnavailable]]:
@@ -10403,13 +9582,6 @@ def _stop_after_refusal(
     if registry is not None:
         setattr(guarded, BOUND_REGISTRY_ATTR, registry)
     return guarded, refused
-
-
-def _spawn_daemon_thread(job: Callable[[], None]) -> object:
-    """The default ``probe_spawn``: one daemon thread per probe."""
-    thread = threading.Thread(target=job, name="embodiment-voice-probe", daemon=True)
-    thread.start()
-    return thread
 
 
 def _no_playback() -> None:
@@ -10481,13 +9653,6 @@ def _reply_text(result: TurnResult) -> str:
 def _fell_back(result: TurnResult) -> bool:
     """True when the turn path produced nothing of its own (never-silent fallback)."""
     return result.spoken == FALLBACK_TEXT and result.degraded
-
-
-def _finite_or_none(value: object) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
 
 
 @dataclass(frozen=True)
@@ -11023,20 +10188,6 @@ def _rendered_ids(records: list[Any]) -> tuple[str, ...]:
         if identifier:
             out.append(identifier)
     return tuple(out)
-
-
-def _elapsed_ms(start: Optional[float], end: Optional[float]) -> Optional[float]:
-    """Milliseconds between two monotonic readings, or ``None`` if either is absent.
-
-    Negative is impossible from a monotonic clock and is reported as ``None``
-    rather than as a small number: it would mean the two readings did not come
-    from the same clock, and publishing a plausible-looking figure from that
-    is worse than publishing nothing.
-    """
-    if start is None or end is None:
-        return None
-    delta = (end - start) * 1000.0
-    return round(delta, 3) if delta >= 0 else None
 
 
 def _safe_record_id(value: object) -> str:

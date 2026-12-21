@@ -1386,7 +1386,11 @@ class TestDeclaredSampleRate:
         ``max_tokens=16000``, which has nothing to do with audio. This checks
         the lines that actually talk about a rate.
         """
-        source = Path(app_module.__file__).read_text(encoding="utf-8")
+        # The facade and the app_* modules split out of it.
+        source = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in sorted(Path(app_module.__file__).parent.glob("app*.py"))
+        )
         offenders = [
             line.strip()
             for line in source.splitlines()
