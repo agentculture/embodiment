@@ -225,20 +225,20 @@ _MESH_CLIENT = "beb90fa487edb649fb411d34ab34ce24539400d6ea6e82be16731d575bf5239a
 #: when this pin was added: the same source then and now, so this is that source's hash.
 _HELPERS = (
     (
-        "embodiment/daemon/app.py",
-        "DaemonApp",
+        "embodiment/daemon/app_dx_barge.py",
+        "_BargeMixin",
         "_supersede_turn_in_flight",
         "86b9eafe5a29e5c167ca46c95e440e8fc09e409248244bd8449dc814d7bf171d",
     ),
     (
-        "embodiment/daemon/app.py",
-        "DaemonApp",
+        "embodiment/daemon/app_dx_turn.py",
+        "_TurnMixin",
         "submit_transcript",
         "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
     ),
     (
-        "embodiment/daemon/app.py",
-        "DaemonApp",
+        "embodiment/daemon/app_dx_lifecycle.py",
+        "_LifecycleMixin",
         "_bounded",
         "18121ca1b1ee58c91032ef0f6d2f8f03ace0e1d42721049dd667353a2326dd37",
     ),
@@ -297,11 +297,15 @@ class TestTheRealtimePathIsLeftAlone:
     """
 
     @pytest.mark.parametrize(
-        ("name", "digest"),
-        [("_ears_main", _EARS_THREAD), ("_on_event", _ON_EVENT), ("_barge_in", _BARGE_IN)],
+        ("path", "name", "digest"),
+        [
+            ("embodiment/daemon/app_dx_threads.py", "_ears_main", _EARS_THREAD),
+            ("embodiment/daemon/app_dx_threads.py", "_on_event", _ON_EVENT),
+            ("embodiment/daemon/app_dx_barge.py", "_barge_in", _BARGE_IN),
+        ],
     )
-    def test_the_ears_thread_and_barge_in_source(self, name: str, digest: str) -> None:
-        source = _function_source("embodiment/daemon/app.py", name)
+    def test_the_ears_thread_and_barge_in_source(self, path: str, name: str, digest: str) -> None:
+        source = _function_source(path, name)
         assert _digest(source) == digest, _PIN_HELP
 
     @pytest.mark.parametrize(("path", "cls", "name", "digest"), _HELPERS)
