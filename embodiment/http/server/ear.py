@@ -23,6 +23,8 @@ the lease is released, which detaches the ear if it is still this one.
 from __future__ import annotations
 
 import json
+import socket
+import struct
 import threading
 from typing import Any
 
@@ -38,6 +40,15 @@ EAR_DIAL_TIMEOUT_S = 5.0
 EAR_MAX_MESSAGE_BYTES = 1 << 20
 #: How long the browser's closing handshake may take before the socket is dropped.
 EAR_CLOSE_TIMEOUT_S = 2.0
+#: Keepalive on the browser's side, as the endpoint's own (20 s / 20 s): a phone that leaves
+#: the network with no FIN while Gwen is silent ends the relay (and frees the ear) within
+#: about 40 s instead of holding it for ever.
+EAR_PING_INTERVAL_S = 20.0
+EAR_PING_TIMEOUT_S = 20.0
+#: The longest one send to the browser may block (the kernel's ``SO_SNDTIMEO``; reads are not
+#: bounded by it): a browser that stops reading fails the send instead of holding the
+#: connection's lock, so closing the relay and the server's shutdown stay bounded.
+EAR_SEND_TIMEOUT_S = 10.0
 _AUTH_TYPE = "auth"
 #: The route (the daemon's :mod:`embodiment.daemon.device_voice` names it from here).
 EAR_ROUTE = "/api/ear"
@@ -94,6 +105,13 @@ class EarRelay:
                 side.close()
             except Exception as exc:  # noqa: BLE001  # a socket already gone is closed
                 del exc
+
+
+def _bound_sends(sock: Any, seconds: float) -> None:
+    """Make a blocking send on *sock* give up after *seconds* (reads stay unbounded)."""
+    whole = int(seconds)
+    micro = int((seconds - whole) * 1_000_000)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("ll", whole, micro))
 
 
 def _open_upstream(lease: Any) -> Any:
@@ -219,8 +237,16 @@ class _HandlerEar:
         try:
             protocol.send_response(response)
             sock.settimeout(None)
+            _bound_sends(sock, EAR_SEND_TIMEOUT_S)
             sock.sendall(b"".join(protocol.data_to_send()))
-            browser = Connection(sock, protocol, close_timeout=EAR_CLOSE_TIMEOUT_S)
+            browser = Connection(
+                sock,
+                protocol,
+                ping_interval=EAR_PING_INTERVAL_S,
+                ping_timeout=EAR_PING_TIMEOUT_S,
+                close_timeout=EAR_CLOSE_TIMEOUT_S,
+            )
+            browser.start_keepalive()
         except Exception as exc:  # noqa: BLE001  # the browser left during the handshake
             del exc
             upstream.close()
@@ -228,6 +254,11 @@ class _HandlerEar:
         relay = EarRelay(browser, upstream, lease)
         app = self._app
         app._track(relay)
+        if app.stopping:
+            # Tracked after shutdown took its list: nothing else would close it.
+            relay.close()
+            app._untrack(relay)
+            return
         try:
             browser.send(first)
             relay.run()

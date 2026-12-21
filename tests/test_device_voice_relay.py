@@ -8,6 +8,7 @@ from typing import Any
 from embodiment.daemon import device_voice as dv
 from embodiment.http import server as s
 from embodiment.http.server import ear as ear_module
+from tests._daemon_app_support import harness  # noqa: F401  # the fixture
 from tests._device_voice_support import dashboard, raw_upgrade
 from tests._http_server_support import MARKER_SECRET, free_port
 
@@ -144,3 +145,45 @@ class TestTheLease:
         assert status["switch_valid"] is False
         assert status["refused_by_code"] == {"other": 1}
         assert status["default"] == "off"
+
+
+class TestOneLeaseUnderARace:
+    def test_two_concurrent_opens_give_one_lease(
+        self, harness: Any, monkeypatch: Any  # noqa: F811
+    ) -> None:
+        import threading
+        import time
+
+        from embodiment.daemon.app import AppConfig
+        from embodiment.daemon.app.dx import device_ear
+        from tests._daemon_app_support_fakes import FakeEndpoint
+
+        class SlowEndpoint(FakeEndpoint):
+            bound_port = 1
+
+            def attach(self) -> None:
+                time.sleep(0.3)  # both opens are inside the window
+                super().attach()
+
+            def status(self) -> dict[str, Any]:
+                return {"attached": self.attached}
+
+        monkeypatch.setattr(device_ear, "make_device_endpoint", lambda secret: SlowEndpoint())
+        h = harness(
+            config=AppConfig(poll_interval_s=0.01, device_voice=True), listen_on_start=False
+        )
+        h.app.start()
+        control = h.app.controls().device_ear
+        results: list[dict[str, Any]] = []
+        threads = [threading.Thread(target=lambda: results.append(control())) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+        ok = [r for r in results if r["ok"]]
+        busy = [r for r in results if not r["ok"]]
+        assert len(ok) == 1
+        assert [r["code"] for r in busy] == [dv.DEVICE_EAR_BUSY]
+        assert h.app._device_ear.reserved is False
+        ok[0]["lease"].close()
+        assert control()["ok"] is True  # the slot is free again

@@ -173,3 +173,40 @@ class TestAReplyThroughTheVoice:
             assert V.VOICE_PACE_STALLED not in codes
         finally:
             voice.close(deadline=1.0)
+
+
+class TestTheStopGeneration:
+    """Review of PR 140: the generation is the one the chunk was taken in, a send that ends
+    after a stop does not move the playout clock, and a clear is counted only when queued."""
+
+    def test_a_stop_after_the_take_drops_the_chunk(self) -> None:
+        import asyncio
+
+        endpoint = RemoteEndpoint(secret=SECRET, port=0)
+        endpoint.play(_pcm(0.1))
+        chunk, generation = endpoint._take_playback_chunk()
+        endpoint.stop_playback()
+        assert asyncio.run(endpoint._pace(chunk, generation)) is False
+
+    def test_a_send_that_ends_after_a_stop_leaves_the_clock(self) -> None:
+        import asyncio
+
+        endpoint = RemoteEndpoint(secret=SECRET, port=0)
+        endpoint.play(_pcm(0.1))
+        chunk, generation = endpoint._take_playback_chunk()
+
+        class StopsDuringSend:
+            async def send(self, message: str) -> None:
+                del message  # the frame itself does not matter here
+                endpoint.stop_playback()
+
+        asyncio.run(endpoint._send_playback_chunk(StopsDuringSend(), chunk, generation))
+        assert endpoint._playout_end == pytest.approx(0.0)
+        assert endpoint.playing is False
+
+    def test_a_clear_that_could_not_be_queued_is_not_counted(self) -> None:
+        endpoint = RemoteEndpoint(secret=SECRET, port=0)
+        endpoint._connection = object()  # a peer, but no loop to send on
+        endpoint.play(_pcm(0.1))
+        endpoint.stop_playback()
+        assert endpoint.status()["playback_clears_sent"] == 0

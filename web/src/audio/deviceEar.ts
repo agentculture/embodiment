@@ -154,7 +154,15 @@ export class DeviceEarSession {
     } catch {
       started = false;
     }
-    if (attempt !== this.attempt) return; // ended while the prompt was up
+    if (attempt !== this.attempt) {
+      // Ended while the prompt was up: a microphone granted late is released here.
+      try {
+        ear.close();
+      } catch {
+        // never throw on teardown
+      }
+      return;
+    }
     if (!started) {
       this.end(ear.status().micState === "denied" ? "denied" : "failed");
       return;

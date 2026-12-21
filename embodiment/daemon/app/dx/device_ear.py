@@ -42,29 +42,45 @@ class _DeviceEarMixin:
         the session anyway), so a slow attach costs that connection, not the control pool.
         """
         state = self._device_ear
+        # Reserved under the lock, so two upgrades at once cannot both pass the check while
+        # the first is still attaching (the lock is not held across attach_ear).
         with state.lock:
-            busy = state.lease is not None
+            busy = state.lease is not None or state.reserved
+            if not busy:
+                state.reserved = True
         if busy:
             return state.refuse(device_voice_module.DEVICE_EAR_BUSY)
+        try:
+            outcome = self._open_device_ear()
+        finally:
+            with state.lock:
+                state.reserved = False
+        if isinstance(outcome, str):
+            return state.refuse(outcome)
+        return {"ok": True, "lease": outcome}
+
+    def _open_device_ear(self) -> Any:
+        """The lease, recorded; or the refusal code. Called only while the slot is reserved."""
+        state = self._device_ear
         secret = secrets.token_urlsafe(DEVICE_EAR_SECRET_BYTES)
         try:
             endpoint = make_device_endpoint(secret)
         except Exception as exc:  # noqa: BLE001  # an endpoint that cannot be built is a refusal
             del exc
-            return state.refuse(device_voice_module.DEVICE_EAR_UNAVAILABLE)
+            return device_voice_module.DEVICE_EAR_UNAVAILABLE
         handover = self.attach_ear(device_voice_module.DEVICE_EAR_NAME, endpoint)
         if not handover.attached:
-            return state.refuse(device_voice_module.DEVICE_EAR_REFUSED)
+            return device_voice_module.DEVICE_EAR_REFUSED
         if not _listening(endpoint):
             # Attached but not serving (a bind failure degrades, it does not raise): give
             # the ear back rather than hold the session on an endpoint nobody can reach.
             self._release_endpoint(endpoint)
-            return state.refuse(device_voice_module.DEVICE_EAR_UNAVAILABLE)
+            return device_voice_module.DEVICE_EAR_UNAVAILABLE
         lease = device_voice_module.DeviceEarLease(endpoint, secret, self._device_ear_release)
         with state.lock:
             state.lease = lease
             state.opened += 1
-        return {"ok": True, "lease": lease}
+        return lease
 
     def _device_ear_release(self, lease: device_voice_module.DeviceEarLease) -> None:
         """The relay ended: fold its counts in and detach the ear if it is still this one."""

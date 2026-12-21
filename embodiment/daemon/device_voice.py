@@ -120,6 +120,8 @@ class DeviceEarCounters:
         self.switch_valid = bool(switch_valid)
         self.lock = threading.Lock()
         self.lease: Optional[DeviceEarLease] = None
+        #: Held from the busy check until the lease is recorded or refused.
+        self.reserved = False
         self.opened = 0
         self.released = 0
         self.refused: dict[str, int] = {}

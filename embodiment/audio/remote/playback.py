@@ -26,7 +26,7 @@ from embodiment.audio.remote.common import (
 class _RemotePlayback:
     """Control sends, playback and the sender loop (mixin of :class:`RemoteEndpoint`)."""
 
-    def _enqueue_control(self, frame_json: str) -> None:
+    def _enqueue_control(self, frame_json: str) -> bool:
         """Fire-and-forget: send one small control-plane reply, best effort.
 
         Bounded (round 4 finding 3): at most :data:`_MAX_INFLIGHT_CONTROL_SENDS`
@@ -38,17 +38,19 @@ class _RemotePlayback:
         loop = self._loop
         connection = self._connection
         if loop is None or connection is None:
-            return
+            return False
         with self._lock:
             if self._control_sends_inflight >= _MAX_INFLIGHT_CONTROL_SENDS:
                 self._control_sends_dropped += 1
-                return
+                return False
             self._control_sends_inflight += 1
         try:
             loop.call_soon_threadsafe(self._schedule_send, connection, frame_json)
         except RuntimeError:
             with self._lock:
                 self._control_sends_inflight -= 1
+            return False
+        return True
 
     def _schedule_send(self, connection: Any, frame_json: str) -> None:
 
@@ -114,9 +116,9 @@ class _RemotePlayback:
             self._playback_stop_discarded_total += discarded_samples
             self._playing = False
         if sounding and self._connection is not None:
-            with self._lock:
-                self._playback_clears_sent += 1
-            self._enqueue_control(self._interrupted_json())
+            if self._enqueue_control(self._interrupted_json()):
+                with self._lock:
+                    self._playback_clears_sent += 1
         return discarded_samples
 
     @property
@@ -135,24 +137,24 @@ class _RemotePlayback:
     async def _sender_loop(self) -> None:
 
         while True:
-            chunk = self._take_playback_chunk()
-            if chunk is None:
+            taken = self._take_playback_chunk()
+            if taken is None:
                 await self._wait_for_playback()
                 continue
+            chunk, generation = taken
 
             connection = self._connection
             if connection is None:
                 await self._requeue_for_peer(chunk)
                 continue
 
-            if await self._pace(chunk):
-                await self._send_playback_chunk(connection, chunk)
+            if await self._pace(chunk, generation):
+                await self._send_playback_chunk(connection, chunk, generation)
 
-    async def _pace(self, chunk: bytes) -> bool:
+    async def _pace(self, chunk: bytes, generation: int) -> bool:
         """Wait until sending *chunk* keeps at most :data:`_PLAYBACK_LEAD_S` ahead of the
-        peer's playout; ``False`` when a stop came meanwhile (the chunk is then dropped)."""
+        peer's playout; ``False`` when a stop came since it was taken (it is then dropped)."""
         with self._lock:
-            generation = self._playback_generation
             ahead = self._playout_end - self._pace_clock() - _PLAYBACK_LEAD_S
         if ahead > 0:
             await asyncio.sleep(ahead)
@@ -163,15 +165,16 @@ class _RemotePlayback:
                 self._playback_active_bytes = 0
         return False
 
-    def _take_playback_chunk(self) -> Optional[bytes]:
-        """Pop the next queued chunk and mark it active; ``None`` when idle."""
+    def _take_playback_chunk(self) -> Optional[tuple[bytes, int]]:
+        """Pop the next queued chunk and mark it active, with the stop generation it was
+        taken in; ``None`` when idle."""
         with self._lock:
             if not self._playback_chunks:
                 return None
             chunk = self._playback_chunks.popleft()
             self._playback_queued_bytes -= len(chunk)
             self._playback_active_bytes = len(chunk)
-        return chunk
+            return chunk, self._playback_generation
 
     async def _wait_for_playback(self) -> None:
         """Sleep until ``play()`` wakes the loop, or one poll interval passes."""
@@ -191,7 +194,7 @@ class _RemotePlayback:
             self._playback_active_bytes = 0
         await asyncio.sleep(_NO_PEER_RETRY_S)
 
-    async def _send_playback_chunk(self, connection: Any, chunk: bytes) -> None:
+    async def _send_playback_chunk(self, connection: Any, chunk: bytes, generation: int) -> None:
         """Send one active chunk; a failed send is counted and the chunk dropped."""
         try:
             await connection.send(self._audio_delta_json(chunk))
@@ -205,6 +208,8 @@ class _RemotePlayback:
 
         with self._lock:
             self._playback_sent_bytes += len(chunk)
+            if generation != self._playback_generation:
+                return  # a stop came during the send: the peer was told to drop it
             self._playback_active_bytes = 0
             # The peer sounds it after what it already holds: the playout clock moves on.
             now = self._pace_clock()
