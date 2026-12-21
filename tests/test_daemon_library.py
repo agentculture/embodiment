@@ -419,7 +419,15 @@ class TestNoIndexNoSync:
     def test_the_daemon_imports_no_sync_and_builds_one_index_for_conversations_only(
         self,
     ) -> None:
-        tree = ast.parse(Path(app_module.__file__).read_text(encoding="utf-8"))
+        # The daemon app is the facade and the app_* modules split out of it.
+        tree = ast.Module(
+            body=[
+                node
+                for path in sorted(Path(app_module.__file__).parent.glob("app*.py"))
+                for node in ast.parse(path.read_text(encoding="utf-8")).body
+            ],
+            type_ignores=[],
+        )
         imported = {
             (node.module, alias.name)
             for node in ast.walk(tree)
