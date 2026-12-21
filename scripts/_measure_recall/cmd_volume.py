@@ -6,9 +6,9 @@ import argparse
 import json
 import shutil
 import time
-from embodiment.memory import PRIVATE
 from pathlib import Path
 from typing import Any
+
 from _measure_recall.arms import semantic_arm
 from _measure_recall.common import (
     FILLER_PROMPT,
@@ -23,6 +23,8 @@ from _measure_recall.common import (
     synthetic_record,
     write_store,
 )
+
+from embodiment.memory import PRIVATE
 
 
 def filler_texts(out: Path, role: str, want: int) -> list[str]:

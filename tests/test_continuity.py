@@ -39,8 +39,11 @@ from pathlib import Path
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import common as continuity_common
+from tests._package_sources import PackageSources
 
-MODULE_PATH = Path(continuity.__file__).resolve()
+#: The ``embodiment/continuity/`` package, every module of it, read as one source text.
+MODULE_PATH = PackageSources("continuity")
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +231,10 @@ class TestProbe:
     def test_probe_records_no_continuity_when_both_imports_failed(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "No module named 'eidetic'")
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "No module named 'coherence'")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "No module named 'eidetic'")
+        monkeypatch.setattr(
+            continuity_common, "_COHERENCE_IMPORT_ERROR", "No module named 'coherence'"
+        )
 
         status = continuity.probe()
 
@@ -242,7 +247,7 @@ class TestProbe:
     def test_probe_is_partial_when_only_coherence_is_missing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "boom")
 
         status = continuity.probe()
 
@@ -253,7 +258,7 @@ class TestProbe:
     def test_probe_is_partial_when_only_eidetic_is_missing(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "boom")
 
         status = continuity.probe()
 
@@ -264,7 +269,9 @@ class TestProbe:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """C3: the degradation must say *why*, not merely that something failed."""
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "No module named 'data_refinery'")
+        monkeypatch.setattr(
+            continuity_common, "_EIDETIC_IMPORT_ERROR", "No module named 'data_refinery'"
+        )
 
         status = continuity.probe()
 
@@ -273,8 +280,8 @@ class TestProbe:
     def test_continuity_status_to_dict_round_trips_mode(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "boom")
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "boom")
 
         data = continuity.probe().to_dict()
 

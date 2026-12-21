@@ -31,8 +31,8 @@ from embodiment.turn import (
     turn,
 )
 from tests._loop_sources import LoopSources
+from tests._package_sources import PackageSources
 from tests._turn_support import (
-    REPO_ROOT,
     Scripted,
     _archived_loop,
     _bound_seam,
@@ -92,7 +92,7 @@ class TestCriterion1EmptyRegistryAndAdditiveTools:
 
     def test_turn_py_names_no_tool_of_its_own(self) -> None:
         """Growth is additive because the turn module knows no tool by name."""
-        source = (REPO_ROOT / "embodiment" / "turn.py").read_text(encoding="utf-8")
+        source = PackageSources("turn").read_text(encoding="utf-8")
         tree = ast.parse(source)
         constructed = [
             node.func.id
@@ -128,10 +128,10 @@ class TestCriterion2LoopIsZeroDiff:
     def test_loop_py_is_byte_identical_to_the_archived_core(self) -> None:
         """Every definition the archived ``loop.py`` held is unchanged, wherever it lives now.
 
-        ``loop.py`` was split into ``loop_*.py`` modules to keep each file short, so the
+        ``loop.py`` became the ``embodiment/loop/`` package to keep each file short, so the
         whole file can no longer be compared byte for byte. Each top-level class, function
         and constant of the archived file is compared as an AST dump with the one of the
-        same name in the loop's modules: code moved, never changed.
+        same name in the package's modules: code moved, never changed.
         """
         archived = _definitions(ast.parse(_archived_loop().decode("utf-8")))
         current = _definitions(ast.parse(LoopSources().read_text(encoding="utf-8")))

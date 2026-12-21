@@ -5,7 +5,7 @@ Organised around what the issue names as requirements:
 1. **Absent by default, byte-identical.** Importing/using ``embodiment.events``
    must not change what ``embodiment.loop.run`` does when no observer — or a
    plain, non-events observer — is wired in.
-2. **Lazy, direct import.** ``embodiment/events.py`` imports nothing third-party
+2. **Lazy, direct import.** ``embodiment/events/__init__.py`` imports nothing third-party
    at module scope (structurally proven by AST, alongside the pre-existing
    dynamic ``tests/test_zero_deps.py`` guard this file does not touch).
 3. **Never raise, degrade once.** Every failure mode named in the issue —

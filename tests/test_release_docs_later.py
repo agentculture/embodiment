@@ -92,10 +92,9 @@ def test_surface_describes_personas_models_and_the_mesh(
 def test_the_personas_section_says_released_not_a_branch() -> None:
     """Review of #119: after #117 merged, the docs still called 0.24.0 unreleased."""
     readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    explain = _REPO_ROOT / "embodiment" / "explain"
-    root = "".join(  # the root entry is held in these four files
-        (explain / name).read_text(encoding="utf-8")
-        for name in ("catalog.py", "catalog_root_a.py", "catalog_root_b.py", "catalog_commands.py")
+    catalog = _REPO_ROOT / "embodiment" / "explain" / "catalog"
+    root = "".join(  # the root entry is held in the catalog package
+        path.read_text(encoding="utf-8") for path in sorted(catalog.rglob("*.py"))
     )
     for text in (readme, root):
         assert "Released in 0.24.0 (#117" in text

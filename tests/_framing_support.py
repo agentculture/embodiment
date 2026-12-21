@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import re
-from pathlib import Path
 from typing import Any, Optional
 
 from embodiment.contract import ContextPacket, ModelResponse, Task, ToolCall
@@ -18,8 +17,9 @@ from embodiment.loop import (
     run,
 )
 from embodiment.presence_engine import PresenceEngine, PresenceIO
+from tests._package_sources import PackageSources
 
-_FRAMING_SRC = Path(__file__).resolve().parents[1] / "embodiment" / "framing.py"
+_FRAMING_SRC = PackageSources("framing")
 
 
 #: The reference identity. It lives HERE, in a test, and never in the module —

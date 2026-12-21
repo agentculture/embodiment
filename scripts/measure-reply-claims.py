@@ -6,7 +6,7 @@ asks the decider about each exactly as the daemon does (``embodiment.runs.claims
 same request builder, the same question, the same threshold, the real ``DeciderClient``),
 and prints per reply the probability, the decision, whether it matches the expectation and
 the latency, then the totals. Tune the check by editing the named constants in
-``embodiment/runs/claims.py`` (``QUESTION_CLAIMS``, ``STATE_NOTE``, ``CLAIM_THRESHOLD``) and
+``embodiment/runs/claims/__init__.py`` (``QUESTION_CLAIMS``, ``STATE_NOTE``, ``CLAIM_THRESHOLD``) and
 running this again; publish the result under ``docs/live-test-results/``.
 
 The replies are test data; nothing here reads a store or a log. Run it under ``grant run``

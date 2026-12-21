@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import sys
-from pathlib import Path
 from typing import Any, Callable
 
 import pytest
@@ -27,6 +26,7 @@ from embodiment.daemon.recall_events import (
     Recalled,
     RecallEventsConfig,
 )
+from tests._package_sources import PackageSources
 from tests._recall_events_support import (
     FOLLOW_UP,
     MEMORY,
@@ -246,7 +246,7 @@ class TestHeadStart:
 
 
 def test_the_module_imports_only_the_stdlib_and_embodiment() -> None:
-    source = Path(re_mod.__file__).read_text(encoding="utf-8")
+    source = PackageSources("daemon/recall_events").read_text(encoding="utf-8")
     roots: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):

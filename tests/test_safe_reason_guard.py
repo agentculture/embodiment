@@ -25,10 +25,19 @@ class TestNoExceptionMessageBecomesText:
     """The guard. Without it this fix survives exactly until the next edit."""
 
     def test_the_three_modules_are_all_covered(self) -> None:
-        covered = {path.name for path in _modules_bound_by_the_guard()}
-        assert {"turn.py", "tools.py", "memory.py"} <= covered
+        covered = set(_modules_bound_by_the_guard())
+        for module in ("turn", "tools", "memory"):
+            package = EMBODIMENT_ROOT / module
+            files = (
+                sorted(package.rglob("*.py")) if package.is_dir() else [package.with_suffix(".py")]
+            )
+            assert files and set(files) <= covered, module
 
-    @pytest.mark.parametrize("path", _modules_bound_by_the_guard(), ids=lambda p: p.name)
+    @pytest.mark.parametrize(
+        "path",
+        _modules_bound_by_the_guard(),
+        ids=lambda p: p.relative_to(EMBODIMENT_ROOT).as_posix(),
+    )
     def test_no_handler_renders_its_exception(self, path: Path) -> None:
         violations = _handler_violations(path.read_text(encoding="utf-8"), path.name)
         assert not violations, (

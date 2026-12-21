@@ -29,27 +29,16 @@ _ROLLOUT = _ROOT / "docs" / "rollout-d5.md"
 _D5_MODULES = (
     "embodiment/runs/book.py",
     "embodiment/runs/config.py",
-    "embodiment/runs/control.py",
-    "embodiment/runs/control_answer.py",
-    "embodiment/runs/control_common.py",
-    "embodiment/runs/control_read.py",
+    "embodiment/runs/control",
     "embodiment/runs/follow.py",
     "embodiment/runs/gate.py",
-    "embodiment/runs/lane.py",
-    "embodiment/runs/lane_common.py",
-    "embodiment/runs/lane_loop.py",
-    "embodiment/runs/lane_stop.py",
-    "embodiment/runs/lane_submit.py",
+    "embodiment/runs/lane",
     "embodiment/runs/tool.py",
     "embodiment/push/service.py",
     "embodiment/push/subscriptions.py",
-    "embodiment/arrivals/inlet.py",
-    "embodiment/arrivals/inlet_common.py",
-    "embodiment/arrivals/inlet_default.py",
-    "embodiment/daemon/arrival_turns.py",
-    "embodiment/daemon/arrival_turns_types.py",
-    "embodiment/daemon/arrival_voice.py",
-    "embodiment/daemon/arrival_voice_types.py",
+    "embodiment/arrivals/inlet",
+    "embodiment/daemon/arrival_turns",
+    "embodiment/daemon/arrival_voice",
     "embodiment/daemon/context_strip.py",
     "embodiment/daemon/push_relay.py",
     "embodiment/decider.py",
@@ -65,17 +54,24 @@ _CODE = re.compile(r"^[a-z]+(-[a-z0-9]+)+$")
 _NOT_D5_CODES = {"http-bad-request", "http-unknown-route", "http-method-not-allowed"}
 
 
+def _files(path: str) -> list[Path]:
+    """A module's source files: the file itself, or every ``.py`` file of a package."""
+    target = _ROOT / path
+    return sorted(target.rglob("*.py")) if target.is_dir() else [target]
+
+
 def _constants(path: str) -> Iterator[tuple[str, str]]:
-    tree = ast.parse((_ROOT / path).read_text(encoding="utf-8"))
-    for node in tree.body:
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-            and _CODE.match(node.value.value)
-            and isinstance(node.targets[0], ast.Name)
-        ):
-            yield node.targets[0].id, node.value.value
+    for file in _files(path):
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+                and _CODE.match(node.value.value)
+                and isinstance(node.targets[0], ast.Name)
+            ):
+                yield node.targets[0].id, node.value.value
 
 
 def _d5_codes() -> set[str]:
@@ -84,8 +80,8 @@ def _d5_codes() -> set[str]:
 
 #: Codes the task reports named, each of which must be a constant in its module.
 _NAMED = {
-    "app-arrival-tone-failed": "embodiment/daemon/arrival_voice_types.py",
-    "app-arrival-audio-fault": "embodiment/daemon/arrival_voice_types.py",
+    "app-arrival-tone-failed": "embodiment/daemon/arrival_voice",
+    "app-arrival-audio-fault": "embodiment/daemon/arrival_voice",
     "context-strip-embed-failed": "embodiment/daemon/context_strip.py",
     "context-strip-no-embedder": "embodiment/daemon/context_strip.py",
     "context-strip-refresh-failed": "embodiment/daemon/context_strip.py",
@@ -98,8 +94,8 @@ _NAMED = {
     "push-refused-bad-keys": "embodiment/push/subscriptions.py",
     "push-refused-too-many": "embodiment/push/subscriptions.py",
     "push-refused-save-failed": "embodiment/push/subscriptions.py",
-    "inlet-reserved-source": "embodiment/arrivals/inlet_common.py",
-    "run-refused-read-timeout": "embodiment/runs/control_common.py",
+    "inlet-reserved-source": "embodiment/arrivals/inlet",
+    "run-refused-read-timeout": "embodiment/runs/control",
 }
 
 
@@ -123,38 +119,41 @@ _BARGE_IN = "5ec66312f04629ef8eec906c6d43505514d9137dc8a53c523ca1be414e58cda6"
 _LOOP_CALL = "bb20fb4d8837f981046ef105d1c2d172003ec7cdf3e130ede1e947e8fae62a6f"
 
 
-_MESH_CLIENT = "beb90fa487edb649fb411d34ab34ce24539400d6ea6e82be16731d575bf5239a"
+#: Every file of the ``embodiment/mesh_client/`` package, in sorted path order. Recomputed when
+#: the split modules became that package: only module names, docstring first lines and import
+#: lines changed, no code.
+_MESH_CLIENT = "4ad2ac9618952347589e00939b47e6802725e69db3d7ccb28f0655ea9a2f0a55"
 
 
 #: The helpers those paths call, each checked unchanged against 0.26.0 (commit 2148b80)
 #: when this pin was added: the same source then and now, so this is that source's hash.
 _HELPERS = (
     (
-        "embodiment/daemon/app_dx_barge.py",
+        "embodiment/daemon/app",
         "_BargeMixin",
         "_supersede_turn_in_flight",
         "86b9eafe5a29e5c167ca46c95e440e8fc09e409248244bd8449dc814d7bf171d",
     ),
     (
-        "embodiment/daemon/app_dx_turn.py",
+        "embodiment/daemon/app",
         "_TurnMixin",
         "submit_transcript",
         "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
     ),
     (
-        "embodiment/daemon/app_dx_lifecycle.py",
+        "embodiment/daemon/app",
         "_LifecycleMixin",
         "_bounded",
         "18121ca1b1ee58c91032ef0f6d2f8f03ace0e1d42721049dd667353a2326dd37",
     ),
     (
-        "embodiment/voice.py",
+        "embodiment/voice",
         "Voice",
         "on_speech_started",
         "f281deeb99054fb4aa472fa8c574c9f5af4a1f630d19e0e6c17c510c371304db",
     ),
     (
-        "embodiment/audio/host.py",
+        "embodiment/audio/host",
         "HostEndpoint",
         "stop_playback",
         "4ecc1705a217e55e7591316895c5d67a3852bd036d7d8a78c59f525e5da30673",
@@ -173,21 +172,27 @@ def _digest(text: str) -> str:
 
 
 def _method_source(path: str, cls: str, name: str) -> str:
-    code = (_ROOT / path).read_text(encoding="utf-8")
-    for node in ast.walk(ast.parse(code)):
-        if isinstance(node, ast.ClassDef) and node.name == cls:
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef) and item.name == name:
-                    return ast.get_source_segment(code, item) or ""
-    raise AssertionError(f"{path} has no {cls}.{name}")
+    found: list[str] = []
+    for file in _files(path):
+        code = file.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(code)):
+            if isinstance(node, ast.ClassDef) and node.name == cls:
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef) and item.name == name:
+                        found.append(ast.get_source_segment(code, item) or "")
+    assert len(found) == 1, f"{path} has {len(found)} {cls}.{name}, not one"
+    return found[0]
 
 
 def _function_source(path: str, name: str) -> str:
-    code = (_ROOT / path).read_text(encoding="utf-8")
-    for node in ast.walk(ast.parse(code)):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return ast.get_source_segment(code, node) or ""
-    raise AssertionError(f"{path} has no function {name}")
+    found: list[str] = []
+    for file in _files(path):
+        code = file.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(code)):
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                found.append(ast.get_source_segment(code, node) or "")
+    assert len(found) == 1, f"{path} has {len(found)} functions named {name}, not one"
+    return found[0]
 
 
 def _subscription() -> dict[str, Any]:
@@ -257,10 +262,7 @@ _SWITCH_DOCUMENTS = (
     "docs/rollout-d5.md",
     "README.md",
     "CLAUDE.md",
-    "embodiment/explain/catalog.py",
-    "embodiment/explain/catalog_root_a.py",
-    "embodiment/explain/catalog_root_b.py",
-    "embodiment/explain/catalog_commands.py",
+    "embodiment/explain/catalog",
 )
 
 

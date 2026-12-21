@@ -12,6 +12,7 @@ from pathlib import Path
 
 from embodiment.daemon import history as h
 from embodiment.daemon.history import ConversationHistory
+from embodiment.daemon.history import store as history_store
 
 
 def _log(dir_: Path, name: str, rows: list[dict], mtime: float) -> Path:
@@ -69,8 +70,8 @@ def test_an_id_that_could_name_a_path_is_refused(tmp_path):
 
 
 def test_bounds_hold(tmp_path, monkeypatch):
-    monkeypatch.setattr(h, "MAX_CONVERSATIONS", 2)
-    monkeypatch.setattr(h, "MAX_TURNS", 3)
+    monkeypatch.setattr(history_store, "MAX_CONVERSATIONS", 2)
+    monkeypatch.setattr(history_store, "MAX_TURNS", 3)
     for i in range(4):
         _log(tmp_path, f"s{i}", [_turn("user", f"q{j}", float(j)) for j in range(5)], 100 + i)
     history = ConversationHistory(tmp_path)

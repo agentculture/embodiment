@@ -30,6 +30,7 @@ from tests._d5_release_support import (
     _ROOT,
     _constants,
     _d5_codes,
+    _files,
     _records,
     _subscription,
 )
@@ -127,12 +128,13 @@ class TestCodesAreDeclared:
         """A failure path records a declared constant, never a string typed at the call."""
         literal: list[str] = []
         for path in _D5_MODULES + ("embodiment/daemon/inlet_host.py", "embodiment/silence.py"):
-            tree = ast.parse((_ROOT / path).read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and node.args and _records(node.func):
-                    first = node.args[0]
-                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                        literal.append(f"{path}:{node.lineno}")
+            for file in _files(path):
+                tree = ast.parse(file.read_text(encoding="utf-8"))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Call) and node.args and _records(node.func):
+                        first = node.args[0]
+                        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                            literal.append(f"{file.relative_to(_ROOT)}:{node.lineno}")
         assert literal == []
 
 

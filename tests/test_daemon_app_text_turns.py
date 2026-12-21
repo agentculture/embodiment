@@ -13,6 +13,7 @@ import pytest
 
 from embodiment.daemon import app as app_module
 from embodiment.daemon.app import AppConfig
+from embodiment.daemon.app.dx import dashboard as app_dashboard
 from embodiment.http import server as server_module
 from embodiment.realtime import wire
 from tests import _daemon_app_support as _support
@@ -204,7 +205,7 @@ class TestTextTurns(_TextTurnsHelpers):
         h, _ = self._build(harness)
         h.app.controls().chat("מה עם הלוטרות?")
         first = h.app._session.session_id
-        monkeypatch.setattr(app_module, "NEW_CONVERSATION_WAIT_S", 0.05)
+        monkeypatch.setattr(app_dashboard, "NEW_CONVERSATION_WAIT_S", 0.05)
         results: list = []
         h.app._conversation.acquire()
         try:

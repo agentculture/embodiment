@@ -10,6 +10,7 @@ import pytest
 
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app.dx import library as app_library
 from embodiment.library import tools as library_tools
 from tests import _daemon_library_support as _support
 from tests._daemon_library_support import (
@@ -112,7 +113,7 @@ class TestCitationsJoinTheSources:
         # slow /text fetch could hold the answer for the client's whole deadline.
         import time as _time
 
-        monkeypatch.setattr(app_module, "LIBRARY_ANCHOR_BUDGET_S", 0.3)
+        monkeypatch.setattr(app_library, "LIBRARY_ANCHOR_BUDGET_S", 0.3)
         library = _library()
         script = ToolScript(_call("search_library", query="alpha"), ModelResponse(content=REPLY))
         h = _build(harness, tmp_path, complete=script, library=library)

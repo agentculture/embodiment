@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import assessment as continuity_assessment
+from embodiment.continuity import common as continuity_common
 from tests import _continuity_support
 from tests._continuity_support import (
     _artifact,
@@ -102,7 +104,7 @@ class TestTrapTwoPartialAvailability:
             "domains": {"quality": {}},
             "unavailable": {"signal": {"code": "whatever", "reason": "nope"}},
         }
-        monkeypatch.setattr(continuity, "_coherence_assess", lambda *a, **k: payload)
+        monkeypatch.setattr(continuity_assessment, "_coherence_assess", lambda *a, **k: payload)
 
         outcome = continuity.assess(_artifact(tmp_path))
 
@@ -140,7 +142,7 @@ class TestAssess:
     def test_import_failure_degrades_rather_than_raising(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "No module named 'numpy'")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "No module named 'numpy'")
 
         outcome = continuity.assess(_artifact(tmp_path))
 
@@ -157,7 +159,7 @@ class TestAssess:
         def _boom(*args: Any, **kwargs: Any) -> Any:
             raise ValueError("anchor set is corrupt")
 
-        monkeypatch.setattr(continuity, "_coherence_assess", _boom)
+        monkeypatch.setattr(continuity_assessment, "_coherence_assess", _boom)
 
         outcome = continuity.assess(_artifact(tmp_path))
 
@@ -168,7 +170,9 @@ class TestAssess:
     def test_a_non_dict_report_degrades_as_malformed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_coherence_assess", lambda *a, **k: ["not", "a", "dict"])
+        monkeypatch.setattr(
+            continuity_assessment, "_coherence_assess", lambda *a, **k: ["not", "a", "dict"]
+        )
 
         outcome = continuity.assess(_artifact(tmp_path))
 
@@ -186,7 +190,7 @@ class TestAssess:
             seen.update(kwargs)
             return {"domains": {}, "unavailable": {}}
 
-        monkeypatch.setattr(continuity, "_coherence_assess", _capture)
+        monkeypatch.setattr(continuity_assessment, "_coherence_assess", _capture)
 
         continuity.assess(_artifact(tmp_path))
 
@@ -201,7 +205,7 @@ class TestAssess:
             seen.update(kwargs)
             return {"domains": {}, "unavailable": {}}
 
-        monkeypatch.setattr(continuity, "_coherence_assess", _capture)
+        monkeypatch.setattr(continuity_assessment, "_coherence_assess", _capture)
 
         continuity.assess(_artifact(tmp_path), reference_date=date(2020, 1, 1))
 
@@ -227,8 +231,8 @@ class TestNeverRaises:
     def test_no_entry_point_raises_when_both_subsystems_are_gone(
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "gone")
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "gone")
 
         assert continuity.probe().mode == continuity.NO_CONTINUITY
         assert continuity.remember(_record(), data_dir=tmp_path).ok is False
@@ -239,8 +243,8 @@ class TestNeverRaises:
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """C3: nothing degrades silently — a False ``ok`` always has a reason."""
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "gone")
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "gone")
 
         for outcome in (
             continuity.remember(_record(), data_dir=tmp_path),
@@ -261,7 +265,9 @@ class TestNeverRaises:
             def upsert(self, record: Any) -> None:
                 raise KeyboardInterrupt
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Interrupting())
+        monkeypatch.setattr(
+            continuity_common, "_eidetic_get_backend", lambda *a, **k: _Interrupting()
+        )
 
         record = _record()
         with pytest.raises(KeyboardInterrupt):

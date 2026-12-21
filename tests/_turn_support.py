@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_TAG = "archive/pre-realtime-0.14.0"
 
 
-LOOP_PATH = "embodiment/loop.py"
+LOOP_PATH = "embodiment/loop.py"  # its path at the archive tag, before the loop became a package
 
 
 # ── fake seams ────────────────────────────────────────────────────────────────

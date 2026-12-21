@@ -15,6 +15,7 @@ import pytest
 from embodiment import turn as turn_module
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app.dx import seams as app_seams
 from embodiment.memory import RoomMemory, SemanticRecall
 from embodiment.realtime import wire
 from tests import _daemon_app_support as _support
@@ -215,7 +216,7 @@ class TestTurnInstrumentation:
         def exploding(*args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("the turn itself fell over")
 
-        monkeypatch.setattr(app_module, "run_one_turn", exploding)
+        monkeypatch.setattr(app_seams, "run_one_turn", exploding)
 
         # t16: the reply runs inside BackgroundRecall, whose reply keeps the
         # never-silent rule — the fault is recorded and the fallback is spoken.

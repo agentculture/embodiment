@@ -10,6 +10,7 @@ import pytest
 
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.runs import replies as replies_module
+from tests._package_sources import PackageSources
 from tests._runs_claims_support import (
     FIXTURE,
     VOICE_TURN,
@@ -206,7 +207,7 @@ class TestDeclaredCodes:
     def test_every_record_passes_a_declared_constant(self) -> None:
         import ast
 
-        tree = ast.parse(Path(C.__file__).read_text(encoding="utf-8"))
+        tree = ast.parse(PackageSources("runs/claims").read_text(encoding="utf-8"))
         literal = [
             node.lineno
             for node in ast.walk(tree)

@@ -6,6 +6,7 @@ import os
 import stat
 
 import embodiment.daemon.state as state_mod
+import embodiment.daemon.state.paths as state_paths
 from embodiment.daemon.state import (
     PERSISTENCE_STATUS_UNAVAILABLE,
     STALE_TEMP_FILES_SWEPT_CODE,
@@ -209,7 +210,7 @@ class TestSecureFallbackDirReChecksAfterCreate:
                 path.symlink_to(target)
             return result
 
-        monkeypatch.setattr(state_mod, "_ensure_private_dir", racy_ensure)
+        monkeypatch.setattr(state_paths, "_ensure_private_dir", racy_ensure)
 
         candidate = tmp_path / "fallback"
         usable, detail = state_mod._secure_fallback_dir(candidate)

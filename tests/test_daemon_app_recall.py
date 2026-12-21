@@ -12,6 +12,7 @@ import pytest
 
 from embodiment.daemon import app as app_module
 from embodiment.daemon.app import AppConfig
+from embodiment.daemon.app import entry as app_entry
 from embodiment.memory import RoomMemory, SemanticRecall
 from tests import _daemon_app_support as _support
 from tests._daemon_app_support import _RecordingServer, make_complete
@@ -286,7 +287,7 @@ class TestDegradeHooksAreWired:
                 built.append(self)
 
         monkeypatch.setenv("EMBODIMENT_STATE_DIR", str(tmp_path / "state"))
-        monkeypatch.setattr(app_module, "RealtimeEars", RecordingEars)
+        monkeypatch.setattr(app_entry, "RealtimeEars", RecordingEars)
         monkeypatch.setattr(app_module.server_module, "DashboardServer", _RecordingServer)
 
         application = app_module.main()

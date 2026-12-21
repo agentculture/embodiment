@@ -7,10 +7,9 @@ import json
 import random
 import shutil
 import time
-from embodiment import memory as memory_module
-from embodiment.memory import RoomMemory
 from pathlib import Path
 from typing import Any
+
 from _measure_recall.arms import hit_table, keyword_arm, pick_threshold, semantic_arm, sweep
 from _measure_recall.common import (
     SCOPE,
@@ -21,6 +20,9 @@ from _measure_recall.common import (
     read_store,
     write_store,
 )
+
+from embodiment import memory as memory_module
+from embodiment.memory import RoomMemory
 
 
 def cmd_measure(args: argparse.Namespace) -> int:

@@ -63,7 +63,7 @@ _BROAD = {"Exception", "BaseException"}
 #: ``(module, qualified function) -> why this one records nothing at all.``
 SILENT_SWALLOWS: dict[tuple[str, str], str] = {
     (
-        "presence_engine.py",
+        "presence_engine/__init__.py",
         "PresenceEngine._narrate",
     ): (
         "The ONE sanctioned swallow. A voice hook must never disturb the text "
@@ -72,7 +72,7 @@ SILENT_SWALLOWS: dict[tuple[str, str], str] = {
         "line byte-identical. Documented on PresenceIO.narrate."
     ),
     (
-        "events.py",
+        "events/__init__.py",
         "EventEmitter._degrade",
     ): (
         "The degradation is ALREADY on self.degradations when this runs — the "
@@ -81,7 +81,7 @@ SILENT_SWALLOWS: dict[tuple[str, str], str] = {
         "about a broken notifier through the broken notifier is not available."
     ),
     (
-        "events.py",
+        "events/__init__.py",
         "EventEmitter.close",
     ): (
         "Teardown of an already-detached transport client (self._client is set "
@@ -89,7 +89,7 @@ SILENT_SWALLOWS: dict[tuple[str, str], str] = {
         "a finally' contract; there is no run left to degrade."
     ),
     (
-        "bus.py",
+        "bus/__init__.py",
         "Bus.close",
     ): (
         "Teardown of an already-detached broker client (self._broker_client is "
@@ -105,17 +105,17 @@ SILENT_SWALLOWS: dict[tuple[str, str], str] = {
 # allow-listed here too. Round 2 replaced the bare `pass` with `self.hook_errors
 # += 1` (Bus.hook_errors) — a broken notifier's own failure is COUNTED, not
 # swallowed, so that handler no longer classifies as an inert silent swallow at
-# all and needs no allow-list entry. See embodiment/bus.py's module docstring,
+# all and needs no allow-list entry. See embodiment/bus/__init__.py's module docstring,
 # "Round 2, defect 4".
 
 #: ``(module, qualified function) -> why None is the honest answer here.``
 ABSENT_BY_DESIGN: dict[tuple[str, str], str] = {
     (
-        "perception.py",
+        "perception/__init__.py",
         "_now",
     ): "Same rule for intake: a clock failure is not one of the four fault classes.",
     (
-        "continuity_traverse.py",
+        "continuity/traversal.py",
         "traverse._fetch_one",
     ): (
         "A graph hop that cannot be resolved is ABSENT, which is what eidetic's "
@@ -261,14 +261,12 @@ class TestNoSilentSwallow:
 
     def test_the_narrate_swallow_is_the_only_one_on_the_presence_pump(self) -> None:
         """The pump is the presence path; exactly one callback may go quiet."""
-        on_the_pump = [h for h in SILENT if h.module == "presence_engine.py"]
+        on_the_pump = [h for h in SILENT if h.module.startswith("presence_engine/")]
         assert [h.function for h in on_the_pump] == ["PresenceEngine._narrate"]
 
     def test_the_loop_swallows_nothing_in_silence(self) -> None:
         """The core seam carries no sanctioned swallow at all, of either tier."""
-        assert not [
-            h for h in SILENT + ABSENT if h.module == "loop.py" or h.module.startswith("loop_")
-        ]
+        assert not [h for h in SILENT + ABSENT if h.module.startswith("loop/")]
 
 
 # ── 2. the allow-lists cannot rot ─────────────────────────────────────────────

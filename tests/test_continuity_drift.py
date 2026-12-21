@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import common as continuity_common
 from tests import _continuity_support
 from tests._continuity_support import (
     _artifact,
@@ -63,7 +64,7 @@ class TestOutcomeShapes:
     def test_remember_outcome_includes_degradation_when_present(
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "gone")
         data = continuity.remember(_record(), data_dir=tmp_path).to_dict()
         assert data["degradation"]["code"] == continuity.CODE_IMPORT_FAILED
         json.dumps(data)
@@ -79,7 +80,7 @@ class TestOutcomeShapes:
     def test_recall_outcome_includes_degradation_when_present(
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "gone")
         data = continuity.recall("hi", data_dir=tmp_path).to_dict()
         assert data["degradation"]["code"] == continuity.CODE_IMPORT_FAILED
         json.dumps(data)
@@ -93,7 +94,7 @@ class TestOutcomeShapes:
     def test_assess_outcome_includes_degradation_when_present(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_COHERENCE_IMPORT_ERROR", "gone")
+        monkeypatch.setattr(continuity_common, "_COHERENCE_IMPORT_ERROR", "gone")
         data = continuity.assess(_artifact(tmp_path)).to_dict()
         assert data["degradation"]["code"] == continuity.CODE_IMPORT_FAILED
         json.dumps(data)

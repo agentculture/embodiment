@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
+from typing import Any
+
+from _measure_recall.common import KINDS, TOP_K, codes_of, ids_of
+
 from embodiment import memory as memory_module
 from embodiment.daemon.app import MEMORY_MODE_EXACT, _fallback_terms, _lexical_can_index
 from embodiment.memory import PRIVATE, RoomMemory
-from typing import Any
-from _measure_recall.common import KINDS, TOP_K, codes_of, ids_of
 
 
 def keyword_arm(room: RoomMemory, query: str, budget: float) -> dict[str, Any]:

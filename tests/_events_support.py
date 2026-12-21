@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 
 from embodiment.loop import LoopEvent
+from tests._package_sources import PackageSources
 
-_EVENTS_SRC = Path(__file__).resolve().parents[1] / "embodiment" / "events.py"
+_EVENTS_SRC = PackageSources("events")
 
 
 # ── real, I/O-free events-cli surfaces (never the transport) ──────────────────

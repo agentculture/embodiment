@@ -22,6 +22,7 @@ from tests._audio_host_support import (
     _wait_until,
 )
 from tests._audio_host_support_clients import ClientPidState, _client_obj, _stream_node_obj
+from tests._package_sources import package_files
 
 # ---------------------------------------------------------------------------
 # seams pinned before the S3776 refactor (PR #87): branches the helpers
@@ -169,9 +170,9 @@ _ALLOWED_HOST_IMPORTERS = {"embodiment.audio.host"}
 #: `AudioEndpoint` protocol only. Named explicitly rather than "app.py may
 #: import host.py anywhere in the file", which would also have passed if
 #: `DaemonApp` imported it at module scope.
-#: `main()` moved to `embodiment.daemon.app_main` in the 400-line split (the facade
+#: `main()` moved to `embodiment.daemon.app.entry` in the 400-line split (the facade
 #: `embodiment.daemon.app` re-exports it); the exception follows the function.
-_DAEMON_APP_MODULE = "embodiment.daemon.app_main"
+_DAEMON_APP_MODULE = "embodiment.daemon.app.entry"
 
 
 _DAEMON_APP_ALLOWED_FUNCTION = "main"
@@ -292,13 +293,11 @@ def test_criterion3_daemon_app_host_import_allowed_only_inside_main():
 
 
 def test_criterion3_turn_and_daemon_modules_specifically_stay_clean():
-    targets = [
-        REPO_ROOT / "embodiment" / "turn.py",
-        REPO_ROOT / "embodiment" / "memory.py",
-    ]
+    targets = [*package_files("turn"), *package_files("memory")]
     daemon_dir = REPO_ROOT / "embodiment" / "daemon"
+    composition_root = daemon_dir / "app" / "entry.py"  # main(), checked by the scan above
     if daemon_dir.is_dir():
-        targets.extend(p for p in daemon_dir.rglob("*.py") if p.name != "app_main.py")
+        targets.extend(p for p in daemon_dir.rglob("*.py") if p != composition_root)
 
     for target in targets:
         if not target.is_file():

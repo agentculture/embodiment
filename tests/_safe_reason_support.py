@@ -246,19 +246,39 @@ def _uses(node: ast.AST, name: str, module: str, lineno: int) -> list[str]:
     return []
 
 
+#: The three named modules (and the two that share a name with one), by path under
+#: ``embodiment/`` without ``.py``: a module that became a package is every file under it.
+_NAMED_MODULES = ("turn", "tools", "memory", "library/tools", "cli/_commands/memory")
+
+
+def _is_named(path: Path) -> bool:
+    relative = path.relative_to(EMBODIMENT_ROOT).with_suffix("").as_posix()
+    return any(relative == name or relative.startswith(name + "/") for name in _NAMED_MODULES)
+
+
+def _mentions_safe_reason(paths: Iterable[Path]) -> bool:
+    return any(
+        "safe_reason" in path.read_text(encoding="utf-8")
+        for path in paths
+        if path.name != "safe_reason.py"
+    )
+
+
 def _modules_bound_by_the_guard() -> list[Path]:
     """Every package module that imports ``safe_reason`` — plus the three named.
 
     Dynamic on purpose: a module that adopts the sanitiser is a module that has
     accepted the rule, so the guard follows adoption rather than a list that
-    goes stale the moment a fourth module lands.
+    goes stale the moment a fourth module lands. A module that was split into a
+    package adopted it as a whole, so every module of a package directory in
+    which one module names ``safe_reason`` is bound too.
     """
-    named = {"turn.py", "tools.py", "memory.py"}
     bound: list[Path] = []
     for path in sorted(EMBODIMENT_ROOT.rglob("*.py")):
         if path.name == "safe_reason.py":
             continue
-        text = path.read_text(encoding="utf-8")
-        if path.name in named or "safe_reason" in text:
+        directory = path.parent
+        beside = directory != EMBODIMENT_ROOT and _mentions_safe_reason(directory.glob("*.py"))
+        if _is_named(path) or _mentions_safe_reason([path]) or beside:
             bound.append(path)
     return bound

@@ -2,7 +2,6 @@
 
 import ast
 import json
-from pathlib import Path
 
 import pytest
 
@@ -15,6 +14,7 @@ from tests._library_index_support import (
     _meta,
     _vec,
 )
+from tests._package_sources import PackageSources
 
 # -- criterion 4: kinds --------------------------------------------------------
 
@@ -82,7 +82,7 @@ def test_newspapers_are_never_expired_by_the_index(tmp_path):
 
 
 def test_the_index_has_no_clock_so_nothing_can_expire_by_age():
-    tree = ast.parse(Path(index_mod.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(PackageSources("library/index").read_text(encoding="utf-8"))
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     imports = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     froms = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}

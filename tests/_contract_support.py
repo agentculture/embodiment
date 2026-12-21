@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from embodiment import contract
+from tests._package_sources import EMBODIMENT_ROOT, package_files
 
-PACKAGE_ROOT = Path(contract.__file__).resolve().parent
+PACKAGE_ROOT = EMBODIMENT_ROOT
 
 
 # --- purity ---------------------------------------------------------------
@@ -41,12 +41,12 @@ def _all_imports(path: Path) -> list[str]:
 
 
 def _contract_files() -> list[Path]:
-    """``contract.py`` and the ``contract_*.py`` siblings it re-exports from."""
-    return [Path(contract.__file__), *sorted(PACKAGE_ROOT.glob("contract_*.py"))]
+    """Every module of the ``embodiment/contract/`` package."""
+    return package_files("contract")
 
 
 def _allowed(path: Path, *, anywhere: bool) -> None:
-    """Stdlib only, except that the contract's own siblings may import each other."""
+    """Stdlib only, except that the contract package's own modules may import each other."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     nodes = ast.walk(tree) if anywhere else tree.body
     for node in nodes:
@@ -61,7 +61,7 @@ def _allowed(path: Path, *, anywhere: bool) -> None:
             assert (
                 top in sys.stdlib_module_names
                 or top == "__future__"
-                or module.startswith("embodiment.contract_")
+                or module.startswith("embodiment.contract.")
             ), (path.name, module)
 
 

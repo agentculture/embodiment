@@ -14,6 +14,7 @@ from typing import Any
 
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app.dx import chat as app_chat
 from tests import test_daemon_app as base
 from tests.test_daemon_app import REPLY
 
@@ -86,7 +87,7 @@ def test_a_chat_without_a_request_id_is_unchanged(harness: Any) -> None:
 
 
 def test_the_store_is_bounded_oldest_first(harness: Any, monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "MAX_CHAT_RESULTS", 2)
+    monkeypatch.setattr(app_chat, "MAX_CHAT_RESULTS", 2)
     h = harness()
     for n in range(3):
         h.app.controls().chat(TYPED, None, f"req-{n:016d}")

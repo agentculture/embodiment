@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
 from typing import Any, Optional
 
 from embodiment.contract import ContextPacket
 from embodiment.presence import UpdateCadence
 from embodiment.presence_engine import BoundaryContext, MuseComment, PresenceEngine, PresenceIO
+from tests._package_sources import PackageSources
 
-_ENGINE_SRC = Path(__file__).resolve().parents[1] / "embodiment" / "presence_engine.py"
+_ENGINE_SRC = PackageSources("presence_engine")
 
 
 # ── fakes ─────────────────────────────────────────────────────────────────────

@@ -220,9 +220,9 @@ class TestTheDepthBoundIsStructural:
         found: list[str] = []
         for path in sorted(_PACKAGE.rglob("*.py")):
             for node in _calls_named(_tree(path), "SubagentCall"):
-                found.append(f"{path.name}:{node.lineno}")
+                found.append(f"{path.relative_to(_PACKAGE).as_posix()}:{node.lineno}")
         assert len(found) == 1, found
-        assert found[0].startswith("subagent.py")
+        assert found[0].startswith("subagent/")
 
     def test_that_construction_takes_its_allowance_from_the_decrement(self) -> None:
         """``allowance=_narrow(request.allowance, attenuate(parent_allowance))``."""
@@ -253,7 +253,7 @@ class TestTheDepthBoundIsStructural:
             "dataclasses",
             "typing",
             "embodiment.contract",
-            "embodiment.subagent_record",
+            "embodiment.subagent.record",
         }, modules
         for module in modules:
             top = module.split(".")[0]

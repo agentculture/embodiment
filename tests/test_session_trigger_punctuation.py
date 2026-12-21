@@ -183,7 +183,7 @@ class TestThreadExit:
         This test would hang (and fail via ``TimeoutExpired``) against that
         implementation; it passes against the current daemon-thread one.
         """
-        repo_root = Path(sess.__file__).resolve().parent.parent
+        repo_root = Path(sess.__file__).resolve().parents[2]
         state_dir = tmp_path / "state"
         script = f"""
 import sys

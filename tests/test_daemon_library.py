@@ -144,16 +144,16 @@ def _main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **env: str) -> Any:
 class TestNoIndexNoSync:
     def test_the_sync_module_is_gone(self) -> None:
         assert importlib.util.find_spec("embodiment.library.sync") is None
-        assert not (Path(app_module.__file__).parent.parent / "library" / "sync.py").exists()
+        assert not (Path(app_module.__file__).parents[2] / "library" / "sync.py").exists()
 
     def test_the_daemon_imports_no_sync_and_builds_one_index_for_conversations_only(
         self,
     ) -> None:
-        # The daemon app is the facade and the app_* modules split out of it.
+        # The daemon app is the package's facade and every module of the package.
         tree = ast.Module(
             body=[
                 node
-                for path in sorted(Path(app_module.__file__).parent.glob("app*.py"))
+                for path in sorted(Path(app_module.__file__).parent.rglob("*.py"))
                 for node in ast.parse(path.read_text(encoding="utf-8")).body
             ],
             type_ignores=[],

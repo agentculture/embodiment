@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
 
-import embodiment.perception as perception
 from embodiment.contract import ModelResponse
 from embodiment.perception import PerceptionDegradation
+from tests._package_sources import PackageSources
 
 # ── fakes ─────────────────────────────────────────────────────────────────────
 
@@ -92,7 +91,7 @@ LIVE_FENCED_PAYLOAD = _fenced(
 
 # ── 2b. structural enforcement, read off the module's own AST ────────────────
 
-_SOURCE = Path(perception.__file__).read_text(encoding="utf-8")
+_SOURCE = PackageSources("perception").read_text(encoding="utf-8")
 
 
 _TREE = ast.parse(_SOURCE)

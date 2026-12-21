@@ -298,7 +298,7 @@ class TestNoShellCoupling:
                 assert "shell" not in stripped.lower(), f"shell dependency declared: {stripped}"
 
     def test_loop_py_imports_no_subprocess_family(self):
-        """Guard ``embodiment/loop.py`` specifically: no subprocess/shlex/os.system.
+        """Guard the ``embodiment/loop/`` package specifically: no subprocess/shlex/os.system.
 
         The loop is the core seam, so it's the hardest constraint. Using AST to
         avoid false positives on prose in docstrings that *explain* why these

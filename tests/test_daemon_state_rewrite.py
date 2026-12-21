@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import embodiment.daemon.state as state_mod
+import embodiment.daemon.state.jsonl as state_jsonl
 from embodiment.daemon.state import OVERSIZE_RECORD_CODE, DaemonState, OperationalLog, TranscriptLog
 from tests import _daemon_state_support as _support
 
@@ -24,7 +25,7 @@ class TestRewriteHelperCallCountRegressionGuard:
             calls["n"] += 1
             return real_rewrite(*args, **kwargs)
 
-        monkeypatch.setattr(state_mod, "_bounded_rewrite_append", counting_rewrite)
+        monkeypatch.setattr(state_jsonl, "_bounded_rewrite_append", counting_rewrite)
         return calls
 
     def test_zero_rewrites_for_writes_that_stay_under_the_bound(
@@ -118,7 +119,7 @@ class TestEvictionRewriteCountersAreExactAndVisible:
             spy_calls["n"] += 1
             return real_rewrite(*args, **kwargs)
 
-        monkeypatch.setattr(state_mod, "_bounded_rewrite_append", counting)
+        monkeypatch.setattr(state_jsonl, "_bounded_rewrite_append", counting)
 
         log = OperationalLog(tmp_path / "embodiment.log", max_bytes=2_000)
         for i in range(400):

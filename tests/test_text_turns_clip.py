@@ -9,6 +9,7 @@ import pytest
 
 import embodiment.daemon.text_turns as T
 from embodiment.daemon.text_turns import TextTurnsConfig
+from embodiment.daemon.text_turns import service as text_turns_service
 from tests._text_turns_support import (
     PCM,
     FakeSession,
@@ -55,7 +56,7 @@ class TestHttpTranscribe:
             T.http_transcribe(b"a", "c.wav", "audio/wav", cfg, opener=opener)
 
     def test_default_stt_used_when_not_injected(self, monkeypatch):
-        monkeypatch.setattr(T, "http_transcribe", lambda *a, **k: "via-default")
+        monkeypatch.setattr(text_turns_service, "http_transcribe", lambda *a, **k: "via-default")
         tt, _ = make()
         assert tt.handle_clip(make_wav(0.5)).transcript == "via-default"
 

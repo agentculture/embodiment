@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import common as continuity_common
 from tests import _continuity_support
 from tests._continuity_support import (
     _record,
@@ -38,7 +39,7 @@ class TestTrapOneStorageAnchor:
         def _explode(*args: Any, **kwargs: Any) -> Any:
             raise AssertionError("eidetic must not be reached without a storage anchor")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", _explode)
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", _explode)
 
         outcome = continuity.remember(_record())
 
@@ -55,7 +56,7 @@ class TestTrapOneStorageAnchor:
         def _explode(*args: Any, **kwargs: Any) -> Any:
             raise AssertionError("eidetic must not be reached without a storage anchor")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", _explode)
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", _explode)
 
         outcome = continuity.recall("hello")
 
@@ -74,7 +75,7 @@ class TestTrapOneStorageAnchor:
     ) -> None:
         """Anchor-first is deliberate: it is the safety-critical refusal, and it
         must fire identically whether or not eidetic happens to be installed."""
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "boom")
 
         outcome = continuity.remember(_record())
 
@@ -146,7 +147,7 @@ class TestTrapOneStorageAnchor:
                 seen["resolved_public"] = _resolve_write_dir("public")
                 seen["resolved_private"] = _resolve_write_dir("private")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Recording())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Recording())
 
         continuity.remember(_record(), data_dir=tmp_path)
 
@@ -172,7 +173,7 @@ class TestTrapOneStorageAnchor:
             def upsert(self, record: Any) -> None:
                 seen["env"] = os.environ.get("EIDETIC_DATA_DIR")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Recording())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Recording())
 
         relative = os.path.relpath(tmp_path / "store", os.getcwd())
         expected = str(Path(relative).expanduser().resolve())
@@ -193,7 +194,7 @@ class TestTrapOneStorageAnchor:
                 seen["env"] = os.environ.get("EIDETIC_DATA_DIR")
                 return []
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Empty())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Empty())
 
         relative = os.path.relpath(tmp_path / "store", os.getcwd())
         expected = str(Path(relative).expanduser().resolve())
@@ -217,7 +218,7 @@ class TestTrapOneStorageAnchor:
             def upsert(self, record: Any) -> None:
                 seen["env"] = os.environ.get("EIDETIC_DATA_DIR")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Recording())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Recording())
 
         tilde_path = "~/embodiment-test-anchor-does-not-exist"
         expected = str(Path(tilde_path).expanduser().resolve())
@@ -237,7 +238,7 @@ class TestTrapOneStorageAnchor:
                 seen["env"] = os.environ.get("EIDETIC_DATA_DIR")
                 return []
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Empty())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Empty())
 
         tilde_path = "~/embodiment-test-anchor-does-not-exist"
         expected = str(Path(tilde_path).expanduser().resolve())
@@ -279,7 +280,7 @@ class TestTrapOneStorageAnchor:
             def upsert(self, record: Any) -> None:
                 raise RuntimeError("store on fire")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Exploding())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Exploding())
 
         outcome = continuity.remember(_record(), data_dir=tmp_path)
 

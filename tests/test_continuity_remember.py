@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import common as continuity_common
 from tests import _continuity_support
 from tests._continuity_support import (
     _record,
@@ -128,7 +129,7 @@ class TestRemember:
     def test_import_failure_degrades_rather_than_raising(
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "No module named 'eidetic'")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "No module named 'eidetic'")
 
         outcome = continuity.remember(_record(), data_dir=tmp_path)
 
@@ -144,7 +145,7 @@ class TestRemember:
             def upsert(self, record: Any) -> None:
                 raise RuntimeError("mongo is down")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Exploding())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Exploding())
 
         outcome = continuity.remember(_record(), data_dir=tmp_path)
 
@@ -167,7 +168,7 @@ class TestRemember:
             def upsert(self, record: Any) -> None:
                 raise RuntimeError("x" * 5000)
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Exploding())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Exploding())
 
         outcome = continuity.remember(_record(), data_dir=tmp_path)
 

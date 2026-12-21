@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import embodiment.daemon.lifecycle as lifecycle_mod
+import embodiment.daemon.lifecycle.stop_cmd as stop_cmd_mod
 from embodiment.daemon.lifecycle import (
     IDENTITY_UNVERIFIABLE_CODE,
     PIDFILE_NAME,
@@ -167,7 +168,7 @@ class TestStopSignalsOnlyTheDaemonItFound:
         holder = self._hold_lock_for_a_stranger(state_dir, stranger)
         try:
             monkeypatch.setattr(
-                lifecycle_mod,
+                stop_cmd_mod,
                 "_verify_target",
                 lambda *_a: lifecycle_mod._TargetCheck(False, None, "lock-released"),
             )
@@ -191,7 +192,7 @@ class TestStopSignalsOnlyTheDaemonItFound:
         target, env = make_target("idle_noproc", IDLE_TARGET)
         started = start(target, state_dir=state_dir, env=env)
         reaper.append(started.pid or 0)
-        monkeypatch.setattr(lifecycle_mod, "_process_start_time", lambda pid: None)
+        monkeypatch.setattr(stop_cmd_mod, "_process_start_time", lambda pid: None)
         # The record still carries a start time, which cannot be checked now.
         result = stop(state_dir=state_dir)
         assert result.stopped is True

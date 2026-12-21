@@ -13,11 +13,14 @@ import pytest
 
 from embodiment import memory as mem
 from embodiment.vectors import EmbedResult
+from tests._package_sources import PackageSources
 
-MODULE_PATH = Path(mem.__file__)
+#: The ``embodiment/memory/`` package, every module of it, read as one source text.
+MODULE_PATH = PackageSources("memory")
 
 
-RENDER_PATH = MODULE_PATH.with_name("memory_render.py")  # the render code moved there
+#: The render code reads the whole package too: a second formatter in any module must fail.
+RENDER_PATH = MODULE_PATH
 
 
 # A short, generous bound: every "did the turn come back promptly" assertion is

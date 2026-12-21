@@ -8,8 +8,6 @@ HostEndpoint's behaviour, not the protocol shape.
 
 from __future__ import annotations
 
-import inspect
-
 from embodiment.audio.endpoint import (
     CHANNELS,
     DEGRADED_NO_ENDPOINT,
@@ -21,6 +19,7 @@ from embodiment.audio.endpoint import (
     NullEndpoint,
 )
 from embodiment.audio.features import SAMPLE_RATE_HZ as FEATURES_SAMPLE_RATE_HZ
+from tests._package_sources import PackageSources
 
 
 def test_frame_format_matches_features_contract():
@@ -108,7 +107,7 @@ def test_endpoint_degradation_to_dict_carries_only_code_and_reason():
 
 
 def test_protocol_module_imports_nothing_host_audio_specific():
-    """endpoint.py must stay free of anything host-audio-specific (module docstring rule).
+    """The endpoint package must stay free of anything host-audio-specific (module docstring rule).
 
     Checked at the import-statement level, not by scanning prose: the module
     docstring itself legitimately *names* sounddevice/PortAudio when
@@ -116,9 +115,7 @@ def test_protocol_module_imports_nothing_host_audio_specific():
     """
     import ast
 
-    import embodiment.audio.endpoint as endpoint_module
-
-    source = inspect.getsource(endpoint_module)
+    source = PackageSources("audio/endpoint").read_text(encoding="utf-8")
     tree = ast.parse(source)
     imported_names = set()
     for node in ast.walk(tree):

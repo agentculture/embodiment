@@ -263,7 +263,7 @@ def _render(plan: TunnelPlan) -> str:
         f"Cloudflare Access protects only the public hostname ({plan.hostname}); it "
         "never gates loopback names. On that Host a valid Cf-Access-Jwt-Assertion "
         "REPLACES the install secret; every other Host still needs the secret "
-        "(embodiment/http/guard.py). See README.md's 'Remote access' section for "
+        "(embodiment/http/guard/). See README.md's 'Remote access' section for "
         "the verifier, the allow-list, and why a service token is refused.",
     ]
     return "\n".join(lines)

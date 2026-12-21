@@ -8,6 +8,7 @@ import pytest
 
 from embodiment.http import access as a
 from embodiment.http import guard as g
+from embodiment.http.guard import secret_write
 from tests._http_guard_support import MARKER_SECRET, PUBLIC, make_guard, public
 
 
@@ -144,7 +145,7 @@ class TestTheRepairLock:
     def test_a_stale_lock_is_stolen_and_the_secret_is_still_written(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(g, "REPAIR_WAIT_S", 0.05)
+        monkeypatch.setattr(secret_write, "REPAIR_WAIT_S", 0.05)
         state = tmp_path / "state"
         state.mkdir(mode=0o700)
         (state / g.INSTALL_SECRET_FILENAME).write_text("frag", encoding="utf-8")
@@ -171,7 +172,7 @@ class TestTheRepairLock:
     ) -> None:
         import time as _time
 
-        monkeypatch.setattr(g, "REPAIR_WAIT_S", 0.05)
+        monkeypatch.setattr(secret_write, "REPAIR_WAIT_S", 0.05)
         state = tmp_path / "state"
         state.mkdir(mode=0o700)
         (state / g.INSTALL_SECRET_FILENAME).write_text("frag", encoding="utf-8")

@@ -24,14 +24,16 @@ from embodiment.subagent import (
     as_count,
     attenuate,
 )
+from tests._loop_sources import LoopSources
+from tests._package_sources import PackageSources
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-_SEAM_SRC = _REPO_ROOT / "embodiment" / "subagent.py"
+_SEAM_SRC = PackageSources("subagent")
 
 
-_LOOP_SRC = _REPO_ROOT / "embodiment" / "loop.py"
+_LOOP_SRC = LoopSources()
 
 
 _GOLDEN_PATH = _REPO_ROOT / "tests" / "goldens" / "spawn_free_drive.json"
@@ -178,7 +180,7 @@ def _simulate(allowance: int) -> tuple[int, int]:
 # ── 3. the structural proof (AST) ─────────────────────────────────────────────
 
 
-def _tree(path: Path) -> ast.Module:
+def _tree(path: Path | PackageSources) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"))
 
 

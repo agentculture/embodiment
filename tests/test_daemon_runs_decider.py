@@ -11,6 +11,7 @@ import pytest
 from embodiment import decider as decider_module
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app import entry as app_entry
 from embodiment.runs import gate as gate_module
 from embodiment.runs import lane as lane_module
 from tests import _daemon_runs_support as support
@@ -203,7 +204,7 @@ def test_main_with_no_gateway_url_builds_no_decider(
     monkeypatch.setenv("EMBODIMENT_RUNS_HARNESS", HARNESS)
     monkeypatch.setenv("EMBODIMENT_RUNS_REPOS", REPO)
     monkeypatch.setattr(
-        app_module, "_config_from_env", _with_gateway(app_module._config_from_env, "")
+        app_entry, "_config_from_env", _with_gateway(app_entry._config_from_env, "")
     )
     application = app_module.main()
     try:

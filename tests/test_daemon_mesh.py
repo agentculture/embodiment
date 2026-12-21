@@ -29,6 +29,7 @@ import pytest
 from embodiment import mesh_asks, mesh_tools
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app import roles as app_roles
 from tests import _daemon_mesh_support as _support
 from tests import test_daemon_app as base
 from tests._daemon_mesh_support import (
@@ -119,7 +120,7 @@ def test_the_session_summary_holds_thinking_too(monkeypatch: pytest.MonkeyPatch)
         seen.append(gauge.inflight)
         return ModelResponse(content="summary")
 
-    monkeypatch.setattr(app_module, "http_complete", fake_complete)
+    monkeypatch.setattr(app_roles, "http_complete", fake_complete)
     summarise = app_module.gateway_summariser(
         app_module.AppConfig(gateway_url="http://g.invalid"), presence=gauge
     )
@@ -138,7 +139,7 @@ def test_the_gateway_seam_holds_thinking_for_the_completion(
         seen.append(gauge.inflight)
         return ModelResponse(content="ok")
 
-    monkeypatch.setattr(app_module, "http_complete", fake_complete)
+    monkeypatch.setattr(app_roles, "http_complete", fake_complete)
     seam = app_module.gateway_seam(
         app_module.AppConfig(gateway_url="http://g.invalid"),
         app_module.RoleHolder(),

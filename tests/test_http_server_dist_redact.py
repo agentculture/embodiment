@@ -12,6 +12,7 @@ import pytest
 from embodiment.bus import Bus
 from embodiment.http import guard as g
 from embodiment.http import server as s
+from embodiment.http.server import app as server_app
 from tests import _http_server_support as _support
 from tests._http_server_support import MARKER_SECRET, Harness, build, free_port, read_until
 
@@ -125,7 +126,7 @@ class TestTheDefaultDistDirInBothLayouts:
     @staticmethod
     def _layout(root: Path, *, package_relative: bool, build: bool) -> Path:
         """A fake tree, and the ``__file__`` this module would have in it."""
-        module = root / "embodiment" / "http" / "server.py"
+        module = root / "embodiment" / "http" / "server" / "app.py"
         module.parent.mkdir(parents=True, exist_ok=True)
         module.write_text("# a stand-in for this module\n", encoding="utf-8")
         dist = (root / "embodiment" if package_relative else root) / "web" / "dist"
@@ -138,7 +139,7 @@ class TestTheDefaultDistDirInBothLayouts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         module = self._layout(tmp_path / "site-packages", package_relative=True, build=True)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         found = s.default_dist_dir()
         assert (found / "index.html").is_file()
         assert found == tmp_path / "site-packages" / "embodiment" / "web" / "dist"
@@ -147,7 +148,7 @@ class TestTheDefaultDistDirInBothLayouts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         module = self._layout(tmp_path / "repo", package_relative=False, build=True)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         found = s.default_dist_dir()
         assert (found / "index.html").is_file()
         assert found == tmp_path / "repo" / "web" / "dist"
@@ -156,7 +157,7 @@ class TestTheDefaultDistDirInBothLayouts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         module = self._layout(tmp_path / "repo", package_relative=False, build=False)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         assert s.default_dist_dir() == tmp_path / "repo" / "web" / "dist"
 
     def test_a_directory_without_an_index_is_not_a_build(
@@ -165,7 +166,7 @@ class TestTheDefaultDistDirInBothLayouts:
         """An empty ``web/dist`` left by a failed build is not a dashboard."""
         module = self._layout(tmp_path / "site-packages", package_relative=True, build=False)
         (tmp_path / "site-packages" / "embodiment" / "web" / "dist").mkdir(parents=True)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         assert s.default_dist_dir() == tmp_path / "site-packages" / "web" / "dist"
 
     def test_the_installed_layout_wins_when_both_are_built(
@@ -173,7 +174,7 @@ class TestTheDefaultDistDirInBothLayouts:
     ) -> None:
         module = self._layout(tmp_path / "root", package_relative=True, build=True)
         self._layout(tmp_path / "root", package_relative=False, build=True)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         assert s.default_dist_dir() == tmp_path / "root" / "embodiment" / "web" / "dist"
 
     def test_the_real_module_resolves_without_monkeypatching(self) -> None:
@@ -187,7 +188,7 @@ class TestTheDefaultDistDirInBothLayouts:
     ) -> None:
         """The resolution is what an unconfigured DashboardServer actually serves."""
         module = self._layout(tmp_path / "site-packages", package_relative=True, build=True)
-        monkeypatch.setattr(s, "__file__", str(module))
+        monkeypatch.setattr(server_app, "__file__", str(module))
         port = free_port()
         server = s.DashboardServer(
             config=s.ServerConfig(bind="127.0.0.1", port=port, dist_dir=None),

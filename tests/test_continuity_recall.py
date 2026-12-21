@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from embodiment import continuity
+from embodiment.continuity import common as continuity_common
 from tests import _continuity_support
 from tests._continuity_support import (
     _record,
@@ -177,7 +178,7 @@ class TestRecall:
             def upsert(self, record: Any) -> None:
                 raise OSError("read-only file system")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _ReadOnly())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _ReadOnly())
 
         outcome = continuity.recall("iceland", data_dir=tmp_path, mode="exact")
 
@@ -189,7 +190,7 @@ class TestRecall:
     def test_import_failure_degrades_rather_than_raising(
         self, clean_store_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(continuity, "_EIDETIC_IMPORT_ERROR", "boom")
+        monkeypatch.setattr(continuity_common, "_EIDETIC_IMPORT_ERROR", "boom")
 
         outcome = continuity.recall("hi", data_dir=tmp_path)
 
@@ -203,7 +204,7 @@ class TestRecall:
             def search(self, *args: Any, **kwargs: Any) -> list[Any]:
                 raise RuntimeError("index corrupt")
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Exploding())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Exploding())
 
         outcome = continuity.recall("hi", data_dir=tmp_path)
 
@@ -222,7 +223,7 @@ class TestRecall:
             def search(self, *args: Any, **kwargs: Any) -> Any:
                 return ["not a record"]
 
-        monkeypatch.setattr(continuity, "_eidetic_get_backend", lambda *a, **k: _Wrong())
+        monkeypatch.setattr(continuity_common, "_eidetic_get_backend", lambda *a, **k: _Wrong())
 
         outcome = continuity.recall("hi", data_dir=tmp_path)
 

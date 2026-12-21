@@ -123,13 +123,11 @@ def test_start_is_idempotent(ircd):
 
 
 def test_stdlib_only_and_no_subprocess():
-    # The client now lives in the facade and its sibling modules (the 400-line split).
+    # The client is the package's facade plus its modules (the 400-line split): read them all.
     package = Path(mesh_client.__file__).parent
-    names = ("mesh_client", "mesh_values", "mesh_wire", "mesh_presence", "mesh_client_state")
-    names += ("mesh_client_api", "mesh_session", "mesh_sasl", "mesh_receive")
     imported: set[str] = set()
-    for name in names:
-        tree = ast.parse((package / f"{name}.py").read_text(encoding="utf-8"))
+    for path in sorted(package.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)

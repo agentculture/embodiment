@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import embodiment.daemon.state as state_mod
+import embodiment.daemon.state.jsonl as state_jsonl
 from embodiment.daemon.state import (
     LEDGER_FSYNC_PER_APPEND,
     OPERATIONAL_LOG_FSYNC_PER_APPEND,
@@ -62,7 +63,7 @@ class TestAppendBelowBoundRewriteOnlyWhenCrossing:
             sizes_after_rewrite.append(Path(path).stat().st_size)
             return result
 
-        monkeypatch.setattr(state_mod, "_bounded_rewrite_append", spy)
+        monkeypatch.setattr(state_jsonl, "_bounded_rewrite_append", spy)
 
         log = OperationalLog(tmp_path / "embodiment.log", max_bytes=2_000)
         for i in range(200):

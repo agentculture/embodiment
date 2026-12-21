@@ -18,6 +18,7 @@ from tests._d5_release_support import (
     _PIN_HELP,
     _ROOT,
     _digest,
+    _files,
     _function_source,
     _method_source,
 )
@@ -39,9 +40,9 @@ class TestTheRealtimePathIsLeftAlone:
     @pytest.mark.parametrize(
         ("path", "name", "digest"),
         [
-            ("embodiment/daemon/app_dx_threads.py", "_ears_main", _EARS_THREAD),
-            ("embodiment/daemon/app_dx_threads.py", "_on_event", _ON_EVENT),
-            ("embodiment/daemon/app_dx_barge.py", "_barge_in", _BARGE_IN),
+            ("embodiment/daemon/app", "_ears_main", _EARS_THREAD),
+            ("embodiment/daemon/app", "_on_event", _ON_EVENT),
+            ("embodiment/daemon/app", "_barge_in", _BARGE_IN),
         ],
     )
     def test_the_ears_thread_and_barge_in_source(self, path: str, name: str, digest: str) -> None:
@@ -55,22 +56,22 @@ class TestTheRealtimePathIsLeftAlone:
         assert _digest(_method_source(path, cls, name)) == digest, _PIN_HELP
 
     def test_the_loop_call_in_turn_py(self) -> None:
-        code = (_ROOT / "embodiment/turn.py").read_text(encoding="utf-8")
-        calls = [
-            ast.get_source_segment(code, n)
-            for n in ast.walk(ast.parse(code))
-            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "loop_run"
-        ]
+        calls = []
+        for file in _files("embodiment/turn"):
+            code = file.read_text(encoding="utf-8")
+            calls += [
+                ast.get_source_segment(code, n)
+                for n in ast.walk(ast.parse(code))
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "loop_run"
+            ]
         assert len(calls) == 1
         assert _digest(calls[0] or "") == _LOOP_CALL, _PIN_HELP
 
     def test_the_mesh_client_file(self) -> None:
-        # The client is the facade plus its sibling modules (the 400-line split); the pin
-        # covers all of them, in this order.
-        names = ("mesh_client", "mesh_values", "mesh_wire", "mesh_presence", "mesh_client_state")
-        names += ("mesh_client_api", "mesh_session", "mesh_sasl", "mesh_receive")
+        # The client is the package's facade plus its modules (the 400-line split); the pin
+        # covers every one of them, in sorted path order.
         raw = b"".join(
-            (_ROOT / f"embodiment/{name}.py").read_bytes().replace(b"\r\n", b"\n") for name in names
+            path.read_bytes().replace(b"\r\n", b"\n") for path in _files("embodiment/mesh_client")
         )
         assert hashlib.sha256(raw).hexdigest() == _MESH_CLIENT, _PIN_HELP
 

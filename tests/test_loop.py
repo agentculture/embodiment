@@ -18,7 +18,6 @@ Organised around the four things the extraction has to prove:
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
 
@@ -45,6 +44,7 @@ from tests._loop_support import (
     _turn,
     _work_loop_node,
 )
+from tests._package_sources import PackageSources
 
 
 class TestImportPosture:
@@ -114,8 +114,7 @@ class TestImportPosture:
 
         modules = _imported_modules()
         assert "embodiment.subagent" in modules
-        seam = Path(_LOOP_SRC).parent / "subagent.py"
-        seam_tree = ast.parse(seam.read_text(encoding="utf-8"))
+        seam_tree = ast.parse(PackageSources("subagent").read_text(encoding="utf-8"))
         for node in ast.walk(seam_tree):
             names: list[str] = []
             if isinstance(node, ast.Import):

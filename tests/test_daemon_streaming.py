@@ -18,6 +18,8 @@ import pytest
 from embodiment import bus as bus_mod
 from embodiment.contract import ModelResponse
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app import http as app_http
+from embodiment.daemon.app import roles as app_roles
 from tests import test_daemon_app as base
 from tests.test_daemon_app import REPLY
 
@@ -133,7 +135,7 @@ def test_reasoning_content_is_read_too_and_junk_lines_are_skipped(served: Any) -
 
 
 def test_a_stream_past_the_size_bound_raises(served: Any, monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "MAX_STREAM_CHARS", 10)
+    monkeypatch.setattr(app_http, "MAX_STREAM_CHARS", 10)
     served(_sse(_delta(content="x" * 6), _delta(content="y" * 6)))
     with pytest.raises(ValueError):
         app_module.http_complete([], gateway_url="http://g.invalid", stream=True)
@@ -160,7 +162,7 @@ def test_a_gateway_that_ignores_stream_is_read_as_json(monkeypatch: Any) -> None
 
 
 def test_a_failing_live_view_is_recorded_and_goes_quiet(monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "STREAM_PUBLISH_INTERVAL_S", 0.0)
+    monkeypatch.setattr(app_roles, "STREAM_PUBLISH_INTERVAL_S", 0.0)
     recorded: list[str] = []
 
     def publish(kind: str, data: dict[str, Any]) -> None:
@@ -220,7 +222,7 @@ def _streaming_complete(pieces: list[tuple[str, str]], final: str = REPLY) -> An
 def test_a_named_typed_turn_publishes_cumulative_reasoning_and_answer(
     harness: Any, monkeypatch: Any
 ) -> None:
-    monkeypatch.setattr(app_module, "STREAM_PUBLISH_INTERVAL_S", 0.0)
+    monkeypatch.setattr(app_roles, "STREAM_PUBLISH_INTERVAL_S", 0.0)
     complete = _streaming_complete(
         [("reasoning", "Look "), ("reasoning", "it up."), ("content", REPLY[:3])]
     )
@@ -238,7 +240,7 @@ def test_a_named_typed_turn_publishes_cumulative_reasoning_and_answer(
 
 
 def test_live_text_is_scrubbed_like_a_reply(harness: Any, monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "STREAM_PUBLISH_INTERVAL_S", 0.0)
+    monkeypatch.setattr(app_roles, "STREAM_PUBLISH_INTERVAL_S", 0.0)
     secret = "SYNTHETIC-GATEWAY-KEY-7731"
     complete = _streaming_complete([("reasoning", f"the key is {secret}")])
     h = harness(
@@ -253,7 +255,7 @@ def test_live_text_is_scrubbed_like_a_reply(harness: Any, monkeypatch: Any) -> N
 
 
 def test_each_model_step_restarts_the_live_text(monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "STREAM_PUBLISH_INTERVAL_S", 0.0)
+    monkeypatch.setattr(app_roles, "STREAM_PUBLISH_INTERVAL_S", 0.0)
     sent: list[dict[str, Any]] = []
     live = app_module._LiveText(lambda kind, data: sent.append(data), lambda t: t, RID)
     for channel, piece in [
@@ -268,7 +270,7 @@ def test_each_model_step_restarts_the_live_text(monkeypatch: Any) -> None:
 
 
 def test_throttled_text_is_still_flushed_at_the_end(monkeypatch: Any) -> None:
-    monkeypatch.setattr(app_module, "STREAM_PUBLISH_INTERVAL_S", 3600.0)
+    monkeypatch.setattr(app_roles, "STREAM_PUBLISH_INTERVAL_S", 3600.0)
     sent: list[dict[str, Any]] = []
     live = app_module._LiveText(lambda kind, data: sent.append(data), lambda t: t, RID)
     for piece in ("a", "b", "c"):

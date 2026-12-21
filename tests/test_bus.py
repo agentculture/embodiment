@@ -1,7 +1,7 @@
 """Tests for embodiment.bus (plan task t13, spec target h16).
 
 Structured by acceptance criterion, then by the round-2 defect an independent
-probe found (see embodiment/bus.py's module docstring, "Round 2" section),
+probe found (see embodiment/bus/__init__.py's module docstring, "Round 2" section),
 plus an attack section and a measured-cost section the task brief asked to be
 reported (not a pass/fail assertion, though a loose sanity bound is asserted
 so a real regression still fails the suite)."""

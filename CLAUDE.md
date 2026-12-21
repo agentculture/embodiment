@@ -550,13 +550,16 @@ Publishing.
 
 ## Code map (what exists today)
 
-Large modules are split into sibling modules by prefix, and the original file
-stays as the facade that re-exports the moved names, so every import path
-still works: `daemon/app.py` (`DaemonApp` is 30 mixins in `app_dx_*.py`, `main`
-is in `app_main.py`, the re-exports in `app_reexports*.py`), `memory.py`
-(`memory_*.py`), `http/server.py` (`server_*.py`), and so on. Tests are split
-the same way (`tests/test_<module>_<theme>.py`, helpers in `tests/_*_support*.py`).
-Names that tests patch are read through the facade at call time.
+A module that grew past the 400-line cap is a package: the folder carries the
+module's name, its `__init__.py` re-exports the public names so every import
+path still works, and the parts are files inside it. Examples: `daemon/app/`
+(`DaemonApp` is assembled in `wiring.py` from the 30 mixins in `dx/`, `main` is
+in `entry.py`), `memory/`, `loop/`, `mesh_client/`, `http/server/`,
+`http/guard/`. Rules for this layout: a private name (leading underscore) is
+imported only inside its own package; no part imports its own package back; a
+test patches a name in the module that uses it. Tests are split by theme
+(`tests/test_<module>_<theme>.py`, helpers in `tests/_*_support*.py`); a test
+that reads source reads the whole package (`tests/_package_sources.py`).
 
 ```text
 embodiment/

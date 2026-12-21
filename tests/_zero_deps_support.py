@@ -24,7 +24,7 @@ _APPROVED_DEPENDENCIES: dict[str, str] = {
     "eidetic-cli>=0.12": "pulls data-refinery-cli[store] -> neo4j + pymongo",
     # -> numpy + httpx (and httpx's own anyio/certifi/httpcore/idna).
     "coherence-cli>=0.6": "pulls numpy + httpx",
-    # -> paho-mqtt. `embodiment/events.py` ships and is the consumer, but it
+    # -> paho-mqtt. `embodiment/events/__init__.py` ships and is the consumer, but it
     #    imports `events_cli` LAZILY (inside the emit path), so paho-mqtt stays
     #    out of the measured top-level import set below.
     "events-cli>=0.10": "pulls paho-mqtt",
@@ -71,7 +71,7 @@ _PUSH_CLOSURE: frozenset[str] = frozenset(
 #: degrades to a recorded state when the extra is missing.
 #:
 #: Empty: deviation d4 (round 4 of plan task t7) withdrew the `audio` extra
-#: (`sounddevice>=0.5`) — embodiment/audio/host.py drives the microphone and
+#: (`sounddevice>=0.5`) — embodiment/audio/host/__init__.py drives the microphone and
 #: speaker as subprocesses (`pw-record`/`pw-play`/`arecord`/`aplay`, found via
 #: `shutil.which` at runtime) instead of an in-process PortAudio binding, so
 #: there is no Python package left to pin here.

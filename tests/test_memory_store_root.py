@@ -11,6 +11,7 @@ from embodiment import memory as mem
 from tests._memory_support import (
     _PROMPT_SECONDS,
 )
+from tests._package_sources import PackageSources
 from tests.test_safe_reason import MARKER, assert_no_speech
 
 
@@ -231,11 +232,11 @@ class TestContinuityReasonsAreNotTrustedByCode:
         """The pin: an AST check over continuity.py, not a belief about it.
 
         For each code this module trusts, every ``Degradation(...)`` built in
-        ``continuity.py`` with that code must have a *constant* ``reason``. An
+        the ``continuity`` package with that code must have a *constant* ``reason``. An
         f-string, a name or a call there fails this test — which is exactly how
         ``import-failed`` and ``domain-unavailable`` should have been caught.
         """
-        source = Path(mem.continuity.__file__).read_text(encoding="utf-8")
+        source = PackageSources("continuity").read_text(encoding="utf-8")
         trusted = {
             name
             for name in dir(mem.continuity)

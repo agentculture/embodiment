@@ -31,7 +31,7 @@ it. colleague — the first intended consumer — asserts in its own
 ``["agentfront>=…"]`` and that importing colleague adds no third-party
 top-level import. Both of those assertions now fail if colleague adds
 embodiment. That is a known, accepted consequence of d2 (see
-``embodiment/continuity.py``'s module docstring), and it makes C1b — whether
+``embodiment/continuity/__init__.py``'s module docstring), and it makes C1b — whether
 colleague relaxes its one-base-dependency rule — a hard prerequisite for the
 seam proposal rather than an open question.
 

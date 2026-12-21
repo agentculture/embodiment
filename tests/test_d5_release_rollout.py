@@ -26,6 +26,7 @@ from tests._d5_release_support import (
     _bold_switch,
     _default,
     _effect,
+    _files,
     _has,
     _keys_within,
     _listed_counters,
@@ -237,8 +238,9 @@ class TestTheRolloutDocument:
 def test_no_document_says_an_off_word_reads_switch_valid_false() -> None:
     """Review S11 of PR 133: the code reads `0`, `off`, `false` and `no` as valid and off."""
     for path in _SWITCH_DOCUMENTS:
-        flat = " ".join((_ROOT / path).read_text(encoding="utf-8").split())
-        assert _WRONG_OFF.search(flat) is None, path
+        for file in _files(path):
+            flat = " ".join(file.read_text(encoding="utf-8").split())
+            assert _WRONG_OFF.search(flat) is None, file
 
 
 def test_the_changelog_entry_says_the_off_words() -> None:

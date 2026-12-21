@@ -6,12 +6,12 @@ import ast
 import builtins
 import io
 import wave
-from pathlib import Path
 
 import pytest
 
 import embodiment.daemon.text_turns as T
 from embodiment.daemon.text_turns import TextTurns, TextTurnsConfig
+from tests._package_sources import PackageSources
 from tests._text_turns_support import (  # noqa: F401  (re-exported for other tests)
     PCM,
     FakeEndpoint,
@@ -26,6 +26,9 @@ from tests._text_turns_support import (  # noqa: F401  (re-exported for other te
     make_wav,
 )
 
+#: The ``embodiment/daemon/text_turns/`` package, every module of it, as one source text.
+_TEXT_TURNS = PackageSources("daemon/text_turns")
+
 
 class TestTypedTurn:
     def test_reply_is_text_and_endpoint_never_played(self):
@@ -38,7 +41,7 @@ class TestTypedTurn:
         assert not hasattr(tt, "play")
 
     def test_module_never_imports_voice_playback(self):
-        tree = ast.parse(Path(T.__file__).read_text())
+        tree = ast.parse(_TEXT_TURNS.read_text())
         calls = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)]
         assert "play" not in calls
         assert "stop_playback" not in calls
@@ -306,7 +309,7 @@ class TestClip:
         assert list(tmp_path.rglob("*")) == []
 
     def test_module_has_no_file_or_tempfile_use(self):
-        tree = ast.parse(Path(T.__file__).read_text())
+        tree = ast.parse(_TEXT_TURNS.read_text())
         imported = {
             a.name.split(".")[0]
             for n in ast.walk(tree)

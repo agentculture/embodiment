@@ -9,10 +9,12 @@ import struct
 import time
 import urllib.request
 import uuid
+from pathlib import Path
+
+from _measure_recall.common import PCM_RATE, gateway_key, latency_summary, load_labels, percentile
+
 from embodiment.daemon.app import http_complete
 from embodiment.voice import VoiceConfig, http_synthesize
-from pathlib import Path
-from _measure_recall.common import PCM_RATE, gateway_key, latency_summary, load_labels, percentile
 
 
 def wav_bytes(pcm: bytes, rate: int = PCM_RATE) -> bytes:

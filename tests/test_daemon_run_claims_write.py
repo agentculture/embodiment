@@ -11,8 +11,8 @@ import pytest
 
 from embodiment import turn as turn_module
 from embodiment.contract import ModelResponse
-from embodiment.daemon import app as app_module
 from embodiment.daemon import history as history_module
+from embodiment.daemon.app.dx import seams as app_seams
 from embodiment.http import server as http_server
 from tests import _daemon_run_claims_support as support
 from tests._daemon_run_claims_support import (
@@ -197,7 +197,7 @@ class TestNotChecked:
             raise RuntimeError("the turn itself fell over")
 
         h = _built(harness, tmp_path)
-        monkeypatch.setattr(app_module, "run_one_turn", exploding)
+        monkeypatch.setattr(app_seams, "run_one_turn", exploding)
         if typed:
             h.app.controls().chat(TYPED)
         else:

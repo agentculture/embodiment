@@ -9,11 +9,12 @@ import os
 import re
 import statistics
 import time
+from pathlib import Path
+from typing import Any
+
 from embodiment.daemon.app import http_complete
 from embodiment.memory import RoomMemory, SemanticRecall, vector_cache_for
 from embodiment.vectors import EmbedderClient
-from pathlib import Path
-from typing import Any
 
 TOP_K = 5
 SCOPE = "gwen"

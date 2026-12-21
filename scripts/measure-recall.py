@@ -44,11 +44,12 @@ from typing import Callable
 # on ``sys.path``; this keeps the helper package importable when the file is loaded another way.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from embodiment import memory as memory_module  # noqa: E402
 from _measure_recall.cmd_gen import cmd_gen  # noqa: E402
 from _measure_recall.cmd_measure import cmd_measure  # noqa: E402
 from _measure_recall.cmd_stt import cmd_senses, cmd_stt  # noqa: E402
 from _measure_recall.cmd_volume import cmd_volume  # noqa: E402
+
+from embodiment import memory as memory_module  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:

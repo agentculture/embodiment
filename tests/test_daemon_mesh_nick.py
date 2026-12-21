@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from embodiment.daemon import app as app_module
+from embodiment.daemon.app import entry as app_entry
 from embodiment.mesh_client import MeshConfig
 from tests import _daemon_mesh_support as _support
 from tests._daemon_mesh_support import _lane, _StubClient, _wired, wait_for
@@ -125,7 +126,7 @@ class TestMain:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        monkeypatch.setattr(app_module, "MeshClient", Recording)
+        monkeypatch.setattr(app_entry, "MeshClient", Recording)
         application = app_module.main()
         return application, built
 
