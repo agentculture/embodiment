@@ -84,6 +84,23 @@ class _BargeHoldMixin:
 
     # -- the wire events ---------------------------------------------------------------
 
+    def _heard_onset(self, event: Any) -> None:
+        """``speech_started``: switch off, today's barge-in; on, pause and decide."""
+        if self._config.barge_decider:
+            self._barge_onset(event)
+        else:
+            self._barge_in()
+
+    def _heard_stop(self, event: Any) -> None:
+        """``speech_stopped``: switch on, the held segment's transcript bound starts."""
+        if self._config.barge_decider:
+            self._barge_stopped(event)
+
+    def _heard_transcript(self, event: Any, kept: Optional[dict]) -> None:
+        """A transcript: a turn, unless the switch is on and it is a held segment's."""
+        if not (self._config.barge_decider and self._barge_transcript(event, kept)):
+            self.submit_transcript(event.text, kept=kept)
+
     def _barge_onset(self, event: Any) -> None:
         """``speech_started`` with the switch on: pause and hold, or today's barge-in."""
         voice, endpoint = self._voice, self._ear_endpoint
