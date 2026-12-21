@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from embodiment import silence as silence_module
 from embodiment.audio.features import FeatureExtractor
+from embodiment.daemon import device_voice as device_voice_module
 from embodiment.daemon.app.codes import RECENT_TURNS
 from embodiment.daemon.app.config import AppCloseReport, AppConfig, _EarsSession, _Heard
 from embodiment.daemon.app.lanes import AppFactories, AppLanes
@@ -132,6 +133,10 @@ class _InitMixin:
         self._voice: Any = None
         self._generation = 0
         self._handovers = 0
+        #: The device ear's lease and counters (d8); unused while the lane is off.
+        self._device_ear = device_voice_module.DeviceEarCounters(
+            self._config.device_voice, self._config.device_voice_valid
+        )
         self._refusals = 0
         self._frames_dropped_no_session = 0
         self._pending_eos: Optional[tuple[float, float, Optional[int]]] = None

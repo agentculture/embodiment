@@ -79,3 +79,15 @@ export function readRealtimeSettings(
     source: "setting",
   };
 }
+
+/**
+ * Device voice (d8): the relay's same-origin route, or `null`. Only a path on this origin
+ * counts (`/api/ear`), never an absolute or protocol-relative URL, and only while the daemon
+ * says the realtime ear is enabled -- the lane off, the page keeps the room ear.
+ */
+export function deviceEarPathOf(status: Record<string, unknown> | null | undefined): string | null {
+  const resolved = readRealtimeSettings(status);
+  const path = resolved.wsUrl;
+  if (resolved.source !== "status" || !resolved.enabled) return null;
+  return path.startsWith("/") && !path.startsWith("//") ? path : null;
+}

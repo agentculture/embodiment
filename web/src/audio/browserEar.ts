@@ -24,11 +24,11 @@
 // source is actually in effect -- the same "observable, not merely correct"
 // requirement `remote.py` states of itself on the server side.
 //
-// No UI wires this module to a control in v1: the operator's decision is
-// that the phone is control + text, not voice, so `BrowserEar` stays a
-// standalone module with no on-screen toggle to start/stop it (t18 round 2,
-// accepted as-is by the coordinator; nothing here is unfinished on that
-// account).
+// Device voice (owner decision d8, 2026-12-21) wires it to the Live button:
+// `audio/deviceEar.ts` drives it against the daemon's same-origin `/api/ear`
+// relay, off by default (`EMBODIMENT_DEVICE_VOICE`). The relay drops the auth
+// message this module sends first and authenticates to the endpoint itself,
+// so the page sends an empty secret and never holds the endpoint's.
 
 import type { AudioContextLike } from "./lobes/audio-graph";
 import { MicCapture, type MicCaptureState, type MicStateDetail } from "./lobes/mic-capture";
@@ -79,6 +79,8 @@ export const DEGRADED_APPEND_SOCKET_CLOSED = "browser_ear.append_socket_closed";
  *  auth frame merely being SENT as acceptance, which claimed a state the
  *  server had not yet confirmed. */
 export const SESSION_CREATED_EVENT_TYPE = "session.created";
+/** `RemoteEndpoint.stop_playback`'s clear (the lobes player's own barge-in name). */
+export const INTERRUPTED_EVENT_TYPE = "response.interrupted";
 
 /** The standard `WebSocket.OPEN` numeric ready-state (1) -- this module
  *  never references the `WebSocket` global itself (`SocketLike.readyState`
@@ -285,8 +287,12 @@ export class BrowserEar {
       this.state = "live";
       return;
     }
-    if (obj.type === AUDIO_DELTA_EVENT_TYPE && typeof obj.audio === "string" && this.player) {
-      this.player.enqueueDelta(obj.audio);
+    // The endpoint's barge-in: drop everything scheduled, at once (d8).
+    if (obj.type === INTERRUPTED_EVENT_TYPE) this.player?.stop("interrupted");
+    // `RemoteEndpoint` names the payload `delta` (the realtime wire); `audio` kept for lobes.
+    const audio = typeof obj.delta === "string" ? obj.delta : obj.audio;
+    if (obj.type === AUDIO_DELTA_EVENT_TYPE && typeof audio === "string" && this.player) {
+      this.player.enqueueDelta(audio);
     }
   }
 

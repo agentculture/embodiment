@@ -37,6 +37,8 @@ route                   guarded   what it is
 ``POST /api/reading/{id}/clear``  **yes**  drop the item's saved position
 ``GET /api/conversations``      **yes**  past conversations: ``{"conversations": [...]}``
 ``GET /api/conversations/{id}`` **yes**  ``{"conversation": {...}, "turns": [...]}``
+``GET /api/ear``           **yes**   a WebSocket upgrade: the device ear's relay (d8); 404
+                                      unless ``EMBODIMENT_DEVICE_VOICE=on``
 ======================  ========  ==================================
 
 The inlet (``POST /api/inlet/event``) is guarded by its own credential, not the install

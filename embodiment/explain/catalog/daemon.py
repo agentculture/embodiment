@@ -203,6 +203,9 @@ runs lane is off), `decider`, `threshold` (0.8), the counters `asked`, `claims`,
 `undecided` (with `undecided_codes` by the decider's code), `dropped_full`,
 `corrections_written`, `closed` and `faults`, `last_latency_s`, `last_code`, `waiting`,
 `worker` (`running` or `stopped`) and `spoken` (a spoken correction's words by outcome).
+`device_voice` is device voice (d8): `enabled` (off by default; `switch` names
+`EMBODIMENT_DEVICE_VOICE`, with `switch_valid` and `turn_on_with`), `route` (`/api/ear` while on),
+`connected`, `opened`, `released`, `refused_by_code`, `frames_in` and `frames_out`.
 All are kept in memory unless said (the arrivals file keeps its drop counts), so they start at
 zero when the daemon starts, and none of them holds text. Every code is listed in `embodiment
 explain`; the rollout reads these keys in order in `docs/rollout-d5.md`.

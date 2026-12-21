@@ -45,6 +45,8 @@ export interface DataState {
   recallStatusMode: string | null;
   recallConfiguredMode: string | null;
   s2sRole: string | null;
+  /** The device ear's same-origin route when device voice is on (d8), else null. */
+  deviceEarPath: string | null;
 }
 
 export const INITIAL_DATA: DataState = {
@@ -66,6 +68,7 @@ export const INITIAL_DATA: DataState = {
   recallStatusMode: null,
   recallConfiguredMode: null,
   s2sRole: null,
+  deviceEarPath: null,
 };
 
 export type Action =
@@ -84,7 +87,7 @@ export type Action =
   | { type: "speech"; envelope: EventEnvelope<"transcript" | "reply">; data: TranscriptData | ReplyData }
   | { type: "degradation"; envelope: EventEnvelope<"degradation">; data: DegradationData }
   | { type: "dropped" }
-  | { type: "recallStatusMode"; mode: string | null; configuredMode: string | null; s2sRole: string | null };
+  | { type: "recallStatusMode"; mode: string | null; configuredMode: string | null; s2sRole: string | null; deviceEarPath?: string | null };
 
 /** How many mesh events the page keeps: a long afternoon of asks and agent contacts. */
 const MESH_EVENTS_KEPT = 200;
@@ -139,7 +142,13 @@ export function reducer(prev: DataState, action: Action): DataState {
     case "dropped":
       return { ...prev, droppedFrames: prev.droppedFrames + 1 };
     case "recallStatusMode":
-      return { ...prev, recallStatusMode: action.mode, recallConfiguredMode: action.configuredMode, s2sRole: action.s2sRole };
+      return {
+        ...prev,
+        recallStatusMode: action.mode,
+        recallConfiguredMode: action.configuredMode,
+        s2sRole: action.s2sRole,
+        deviceEarPath: action.deviceEarPath ?? null,
+      };
     default:
       return prev;
   }

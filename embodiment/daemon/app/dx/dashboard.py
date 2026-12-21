@@ -67,6 +67,8 @@ class _DashboardMixin:
             **push_relay_module.push_controls(self._push.service if self._push else None),
             event_inlet=self._inlet.accept,
             **self._inlet.default_controls(),
+            # Device voice (d8): unbound while the lane is off, so /api/ear stays a 404.
+            device_ear=self._device_ear_control if self._config.device_voice else None,
         )
 
     def _history(self) -> ConversationHistory:

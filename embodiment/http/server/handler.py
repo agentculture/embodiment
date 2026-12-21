@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler
 from embodiment.http import arrival_default_routes as default_routes_module
 from embodiment.http import push_routes as push_routes_module
 from embodiment.http import run_routes as run_routes_module
+from embodiment.http.server.ear import _HandlerEar
 from embodiment.http.server.handler_base import _HandlerBase
 from embodiment.http.server.handler_control import _HandlerControl
 from embodiment.http.server.handler_library import _HandlerLibrary
@@ -23,6 +24,7 @@ class _Handler(
     _HandlerLibrary,
     _HandlerText,
     _HandlerStream,
+    _HandlerEar,
     BaseHTTPRequestHandler,
 ):
     """One request. Every path through here answers or closes; none raises."""

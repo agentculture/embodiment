@@ -276,12 +276,13 @@ class _RemoteServer:
                 "playback_sent_bytes": self._playback_sent_bytes,
                 "playback_stop_discarded_total": self._playback_stop_discarded_total,
                 "playback_queued_bytes": self._playback_queued_bytes,
+                "playback_clears_sent": self._playback_clears_sent,
             }
         return {
             "attached": self._attached,
             "capturing": self._capturing,
             "connected": self._connected,
-            "playing": self._playing,
+            "playing": self.playing,
             "muted": self._muted,
             "closed": self._closed,
             "host": self.config.host,

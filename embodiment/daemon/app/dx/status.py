@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from embodiment.daemon import device_voice as device_voice_module
 from embodiment.daemon.app.codes import (
     _STALE_FRAME_TOLERANCE,
     _describe,
@@ -86,11 +87,14 @@ class _StatusMixin:
         return {
             "running": self._started and not self._closed,
             "closed": self._closed,
-            # The browser-ear contract t18 reads. Fixed at False/None in v1 —
-            # this daemon starts no RemoteEndpoint — but present, so the web
-            # app branches on a value rather than on a missing key.
-            "realtime_ear_enabled": bool(self._config.realtime_ear_enabled),
-            "realtime_ws_url": self._config.realtime_ws_url or None,
+            # The browser-ear contract t18 reads: False/None unless device voice
+            # is on, always present, so the web app branches on a value.
+            # With device voice on (d8) they name the same-origin relay route.
+            "realtime_ear_enabled": bool(
+                self._config.realtime_ear_enabled or self._config.device_voice
+            ),
+            "realtime_ws_url": self._config.realtime_ws_url
+            or (device_voice_module.EAR_ROUTE if self._config.device_voice else None),
             "ear": {
                 # ``active`` is the ear's NAME ("host", "browser", "null") or
                 # None when nothing is attached — a string, never a bool. A
@@ -217,6 +221,7 @@ class _StatusMixin:
             "inlet": self._inlet.status(),
             "arrivals": self._arrivals_status(),
             "context_strip": self._context_strip.status(),
+            "device_voice": self._device_voice_status(),
             "push": self._push.status() if self._push else self._push_off,
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),

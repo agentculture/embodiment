@@ -39,7 +39,7 @@ import json
 from typing import Any
 
 from embodiment.audio.endpoint import CHANNELS
-from embodiment.audio.remote.common import _new_id, _timestamp_ms
+from embodiment.audio.remote.common import INTERRUPTED_EVENT_TYPE, _new_id, _timestamp_ms
 from embodiment.realtime import wire
 
 
@@ -78,6 +78,17 @@ class _RemoteCodec:
                 "event_id": _new_id("event"),
                 "timestamp_ms": _timestamp_ms(),
                 "session": applied,
+            }
+        )
+
+    def _interrupted_json(self) -> str:
+        return json.dumps(
+            {
+                "type": INTERRUPTED_EVENT_TYPE,
+                "session_id": self._session_id,
+                "event_id": _new_id("event"),
+                "timestamp_ms": _timestamp_ms(),
+                "response_id": self._response_id,
             }
         )
 

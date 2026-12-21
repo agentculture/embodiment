@@ -169,6 +169,14 @@ the written rollout and roll back, for the operator, and runs nothing.
   events**) on the page, through the guarded `GET`/`POST /api/arrivals/default`; nothing in an
   event chooses it. `arrivals-default.json` (format 1) keeps it across a restart, and
   `status()["inlet"]["default"]` shows it.
+- **Device voice** (owner decision d8). Off by default; `EMBODIMENT_DEVICE_VOICE=on` (or `1`,
+  `true`, `yes`) turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in
+  neither list reads `switch_valid` false in `status()["device_voice"]`, and is off too. On,
+  Live on a page open anywhere but loopback uses that device's microphone and speaker through
+  `GET /api/ear`, a
+  WebSocket behind the same guard as every route, relayed to an ear on loopback that the daemon
+  attaches as `device`; on loopback, or off, Live opens the room ear as before. One device at a
+  time (`device-ear-busy`). A real phone and Access on the upgrade are NOT VERIFIED.
 - **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
   turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in neither list
   reads `switch_valid` false in `status()["run_claims"]`, and is off too. It
