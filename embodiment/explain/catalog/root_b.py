@@ -103,7 +103,9 @@ Released in 0.24.0 (#117, merged 2026-10-31); measured only where stated.
   `EMBODIMENT_SPEAKER_ROLE` names another; unset or empty it is `senses`. A
   chosen role and a persona's own `default_role` still win. A value that is not
   a role name is not used (the speaker stays `senses`, the start goes on);
-  `status()["models"]["speaker"]` names the setting, the role and `valid`.
+  `status()["models"]["speaker"]` names the setting, the role and `valid`. A
+  conversation that already has a reply keeps the role named in its log, so to
+  move one choose the role on the page or start a new conversation.
 - **The translator.** A persona's `translate_via` role is the Gemma translator
   (`embodiment/translate.py`): the chosen role sees English; `search_*` use
   the operator's own words, not the translation, and `remember` stores the

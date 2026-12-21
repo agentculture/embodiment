@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.3] - 2026-12-21
+
+### Fixed
+
+- An explicit mesh request no longer "routes" a turn to the role it is already on: with `EMBODIMENT_SPEAKER_ROLE=worker` and `cortex` not ready, the turn stays on `worker`, `routed_turns` does not rise, the turn is not marked routed, and `app-mesh-route-unavailable` is not recorded. With `cortex` ready it still routes to `cortex`; with the default speaker `senses` nothing changes.
+- The documents now say that a conversation that already has a reply keeps the role named in its log over `EMBODIMENT_SPEAKER_ROLE` (choose the role on the page or start a new conversation to move it), and that a name the gateway does not serve is accepted at start with `valid: true` and `model` and `host` null (check `GET /api/models`); tests pin both.
+
 ## [0.28.2] - 2026-12-21
 
 ### Changed

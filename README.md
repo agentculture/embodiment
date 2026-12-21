@@ -337,7 +337,9 @@ Released in 0.24.0 (#117, merged 2026-10-31); measured only where stated.
   that is not a role name is not used (the speaker stays `senses`) and the start
   goes on; `status()["models"]["speaker"]` names the setting, the role in effect
   and `valid`. The gateway is not asked at start: a role it does not serve fails
-  each such turn as an unserved `senses` does.
+  each such turn as an unserved `senses` does. A conversation that already has a
+  reply keeps the role named in its log, so to move one choose the role on the
+  page or start a new conversation.
 - **The translator.** A persona's `translate_via` role is the Gemma translator
   (`embodiment/translate.py`): the chosen role sees English; `search_*` use
   the operator's own words, not the translation, and `remember` stores the

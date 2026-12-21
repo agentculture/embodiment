@@ -160,7 +160,9 @@ class _RolesMixin:
         Only when the operator's words ask for a mesh question, the conversation is on the
         configured speaker by default (no role chosen for it, by the operator or a persona),
         and the persona may ask. Cortex, else worker, whichever is ready; a spoken turn
-        only takes one whose voice latency is measured (a gated role would be silent)."""
+        only takes one whose voice latency is measured (a gated role would be silent). A
+        speaker that is itself a mesh role (``EMBODIMENT_SPEAKER_ROLE=worker``) ends the
+        search when reached: the turn stays where it is, nothing counted or recorded."""
         lane = self._mesh
         if lane is None or not lane.config.enabled or not query or role != self._config.role:
             return None
@@ -172,6 +174,8 @@ class _RolesMixin:
         if not mesh_tools.explicit_mesh_request(query):
             return None
         for candidate in MESH_ROUTE_ROLES:
+            if candidate == role:
+                return None
             entry = self._listed(candidate)
             if entry is None or not getattr(entry, "ready", False):
                 continue

@@ -280,6 +280,37 @@ class TestRouting:
         assert gateway.chat()[-1]["body"]["model"] == "worker"
 
 
+class TestRoutingFromWorker:
+    """The configured speaker is worker (``EMBODIMENT_SPEAKER_ROLE``): a mesh role itself."""
+
+    WORKER_SPEAKER = app_module.AppConfig(
+        poll_interval_s=0.01, gateway_url="http://gateway.invalid", role="worker"
+    )
+
+    def test_the_speaker_itself_is_not_a_route(
+        self, harness: Any, tmp_path: Path, gateway: Gateway
+    ) -> None:
+        down = CORTEX.__class__(role="cortex", model="x", ready=False, host="spark2")
+        h = _with_mesh(harness, tmp_path, roles=(down, WORKER), config=self.WORKER_SPEAKER)
+        assert h.app.controls().chat(REQUEST)["ok"] is True
+        assert gateway.models() == ["worker"]
+        assert h.app.status()["mesh"]["routed_turns"] == 0
+        assert app_module.APP_MESH_ROUTE_UNAVAILABLE not in h.app.status()["degradations"]
+        (row,) = _assistant_rows(h)
+        assert row["chat_role"] == "worker"
+        assert app_module.CHAT_ROUTED_FIELD not in row
+
+    def test_cortex_ready_still_routes(
+        self, harness: Any, tmp_path: Path, gateway: Gateway
+    ) -> None:
+        h = _with_mesh(harness, tmp_path, roles=(CORTEX, WORKER), config=self.WORKER_SPEAKER)
+        h.app.controls().chat(REQUEST)
+        assert gateway.models() == ["cortex"]
+        assert h.app.status()["mesh"]["routed_turns"] == 1
+        (row,) = _assistant_rows(h)
+        assert row[app_module.CHAT_ROUTED_FIELD] == "mesh-request"
+
+
 def test_a_forged_record_line_is_stripped() -> None:
     text, count = mesh_tools.strip_action_records(LIVE_SENSES)
     assert count == 1
