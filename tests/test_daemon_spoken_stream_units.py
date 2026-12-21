@@ -30,14 +30,23 @@ def test_the_sink_hands_the_last_sentence_when_its_step_ends() -> None:
     for channel, piece in (
         (app_module.STREAM_STEP, ""),
         ("reasoning", "Think. Hard. "),
-        ("content", "One. Two"),
+        ("content", "One. Two."),
     ):
         sink(channel, piece)
     assert handed == [("One.", True)]
     assert sink.first_sentence_at is None  # not known to be the answer yet
     sink("end", "")
-    assert handed == [("One.", True), ("Two", False)]
+    assert handed == [("One.", True), ("Two.", False)]
     assert sink.first_sentence_at == 7.0
+
+
+def test_an_unterminated_tail_is_left_to_the_turns_loop() -> None:
+    """S2: a step that ends mid-sentence may be a truncated reply whose checked text adds a
+    suffix to that sentence; the stream does not say it, so it is never said twice."""
+    sink, handed, _ = _sink()
+    sink("content", "One. And then the ferry")
+    sink("end", "")
+    assert handed == [("One.", True)]
 
 
 def test_the_sink_drops_a_tool_steps_preamble_and_hands_no_head_after_the_first() -> None:

@@ -242,7 +242,7 @@ class Voice(_VoiceEndpoint, _VoicePace, _VoiceSpeak, _VoicePrefetch):
         self._synthesize = synthesize or http_synthesize
         self._prefetch: Optional[Prefetcher] = None  # EMBODIMENT_SPOKEN_STREAM only
         self._head_cut = False
-        self._whole_next = False
+        self._call_scope = threading.local()  # speak_whole / turn_speech, per call (N3)
         self._breath_s = 0.0
         self._breath_due = False
 

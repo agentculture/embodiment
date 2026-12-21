@@ -115,6 +115,7 @@ class _SetupMixin:
             record=self._record_recall_event,
             spawn=lanes.recall_spawn,
         )
+        self._recall_events.already_said = self._voice_already_said  # spoken stream (M1)
         # The typed turn runs the same orchestration with no speaker at all: its
         # "voice" collects the reply for the page, nobody can hold its floor,
         # and a whole message is one "sentence" — so a memory that lands after

@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
+import urllib.error
 from typing import Any, Callable, Optional
 
 from embodiment import safe_reason
@@ -188,12 +189,18 @@ def _mesh_presence(client: Any) -> Optional[dict[str, Any]]:
 
 
 def gateway_seam(
-    config: "AppConfig", holder: RoleHolder, presence: Optional[PresenceGauge] = None
+    config: "AppConfig",
+    holder: RoleHolder,
+    presence: Optional[PresenceGauge] = None,
+    record: Optional[Callable[[str, str], Any]] = None,
 ) -> Callable[..., ModelResponse]:
     """The daemon's chat seam: :func:`http_complete` on the role *holder* names.
 
     With *presence* every completion runs inside :meth:`PresenceGauge.busy`, so the
-    mesh row reads ``thinking`` exactly while a model call is in flight (#121)."""
+    mesh row reads ``thinking`` exactly while a model call is in flight (#121). A gateway
+    that answers 400 to a body carrying ``chat_template_kwargs`` (spoken thinking off) is
+    recorded to *record* as :data:`APP_SPOKEN_THINKING_REFUSED`, naming the switch, and the
+    completion is asked once more without the field (review of PR 142, N5)."""
 
     def seam(messages: list[dict[str, Any]], tools: Any = None) -> ModelResponse:
         role, deadline = holder.current()
@@ -201,8 +208,9 @@ def gateway_seam(
         stream = holder.streams() or sink is not None
         if stream:
             _feed(sink, STREAM_STEP, "")  # a new model step: the page starts a fresh view
-        with presence.busy() if presence is not None else contextlib.nullcontext():
-            reply = http_complete(
+
+        def ask(template_kwargs: Optional[dict[str, Any]]) -> ModelResponse:
+            return http_complete(
                 messages,
                 tools=tools,
                 gateway_url=config.gateway_url,
@@ -211,13 +219,41 @@ def gateway_seam(
                 deadline=deadline,
                 stream=stream,
                 on_delta=sink,
-                **_kwargs_if_any(holder.template_kwargs()),
+                **_kwargs_if_any(template_kwargs),
             )
+
+        with presence.busy() if presence is not None else contextlib.nullcontext():
+            reply = _without_refused_kwargs(ask, holder.template_kwargs(), record)
         if stream:
             _feed(sink, STREAM_END, "tools" if reply.tool_calls else "")
         return reply
 
     return seam
+
+
+#: The gateway refused a spoken completion's ``chat_template_kwargs`` (HTTP 400): the switch
+#: ``EMBODIMENT_SPOKEN_THINKING=off`` is not served by that role; asked again without it.
+APP_SPOKEN_THINKING_REFUSED = "app-spoken-thinking-refused"
+
+
+def _without_refused_kwargs(
+    ask: Callable[[Optional[dict[str, Any]]], ModelResponse],
+    template_kwargs: Optional[dict[str, Any]],
+    record: Optional[Callable[[str, str], Any]],
+) -> ModelResponse:
+    """``ask(template_kwargs)``, and once more without them when the gateway answered 400."""
+    try:
+        return ask(template_kwargs)
+    except urllib.error.HTTPError as exc:
+        if template_kwargs is None or exc.code != 400:
+            raise
+        if record is not None:
+            record(
+                APP_SPOKEN_THINKING_REFUSED,
+                "the gateway answered 400 to chat_template_kwargs "
+                "(EMBODIMENT_SPOKEN_THINKING=off); asked again without it",
+            )
+        return ask(None)
 
 
 def _kwargs_if_any(template_kwargs: Optional[dict[str, Any]]) -> dict[str, Any]:

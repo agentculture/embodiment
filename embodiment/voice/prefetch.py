@@ -7,7 +7,8 @@ before.
 
 Two parts, both because the gateway's ``POST /v1/audio/speech`` does not stream: its first
 byte arrives when the whole text is synthesized, about 3.5 times faster than real time
-(measured 2026-12-21: 0.9 s for 29 Hebrew characters, 2.2 to 2.6 s for 108). Latency to the
+(measured 2026-12-21 after the gateway's thread change: 0.38 to 0.45 s for 29 Hebrew
+characters, 1.16 to 1.40 s for 108; before it, 0.9 s and 2.2 to 2.6 s). Latency to the
 first sound is therefore proportional to the first piece sent.
 
 * **Prefetch.** While the model's answer still streams, each complete sentence is handed to
@@ -24,12 +25,13 @@ first sound is therefore proportional to the first piece sent.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from embodiment import safe_reason
 from embodiment.voice.synth import _read_deadline
@@ -241,14 +243,34 @@ class _VoicePrefetch:
         self._breath_s = STREAM_BREATH_S if armed else 0.0
         self._breath_due = False
 
+    @contextlib.contextmanager
+    def turn_speech(self) -> Iterator[None]:
+        """Mark this thread's :meth:`speak` calls inside the block as the streamed turn's own:
+        only they take the armed head cut and the breath. Another thread speaking meanwhile
+        (an arrival line, a read-aloud) takes neither (review of PR 142, N3)."""
+        previous = getattr(self._call_scope, "turn", False)
+        self._call_scope.turn = True
+        try:
+            yield
+        finally:
+            self._call_scope.turn = previous
+
     def speak_whole(self, text: object) -> Any:
         """:meth:`speak` *text* as ONE synthesis request (a group of whole sentences, so the
-        speech model breathes and intones across them itself): no split, no pause inside."""
-        self._whole_next = True
+        speech model breathes and intones across them itself): no split, no pause inside.
+        Scoped to this call and thread (N3)."""
+        self._call_scope.whole = True
         try:
             return self.speak(text)
         finally:
-            self._whole_next = False
+            self._call_scope.whole = False
+
+    def _in_turn(self) -> bool:
+        return bool(getattr(self._call_scope, "turn", False))
+
+    def synthesis_bound_s(self) -> float:
+        """The most one synthesis call may take: its read deadline plus one socket timeout."""
+        return _read_deadline(self._config) + self._config.speech_deadline
 
     def queued_audio_s(self) -> float:
         """Seconds of audio queued for playback and not yet sounded (the pacing buffer)."""
@@ -258,7 +280,7 @@ class _VoicePrefetch:
 
     def _whole_or_split(self, text: str) -> list[str]:
         bounded = text[: max(0, int(self._config.max_reply_chars))].strip()
-        if self._whole_next:
+        if getattr(self._call_scope, "whole", False):
             return [bounded] if bounded else []
         return split_sentences(
             text,
@@ -270,7 +292,9 @@ class _VoicePrefetch:
     def _breath(self) -> bytes:
         """The silence before this call's first audio: a breath when the turn is streamed, a
         sentence was already played, and audio is still queued (after a gap, none is added)."""
-        if self._breath_s <= 0 or not self._breath_due or self.queued_audio_s() <= 0:
+        if not self._in_turn() or self._breath_s <= 0 or not self._breath_due:
+            return b""
+        if self.queued_audio_s() <= 0:
             return b""
         return b"\x00" * (round(self._breath_s * SAMPLE_RATE_HZ) * BYTES_PER_SAMPLE)
 
@@ -290,6 +314,8 @@ class _VoicePrefetch:
         return self._prefetch
 
     def _take_head_cut(self) -> bool:
+        if not self._in_turn():
+            return False
         armed, self._head_cut = self._head_cut, False
         return armed
 

@@ -148,6 +148,8 @@ class _RecallTurn:
         if first is None:
             first = FALLBACK_TEXT  # the reply keeps the never-silent rule
         remaining = self._split(first) or [FALLBACK_TEXT]
+        while remaining and self.already_said(remaining[0]):
+            turn.spoken.append(remaining.pop(0))  # voiced by the stream: speech has begun
         regenerated = restarted = interrupted = False
         dropped = 0
         while remaining:

@@ -227,8 +227,9 @@ class _SeamsMixin:
 
     def _voice_say(self, turn: Optional[_VoiceTurn], sentence: str, whole: bool = False) -> bool:
         """Speak *sentence* for *turn* (from its own thread, or the spoken stream's); *whole*:
-        a group of sentences in one synthesis request (:meth:`Voice.speak_whole`). False when
-        it was not handed to the voice because the turn was superseded while waiting."""
+        a group of sentences in one synthesis request (:meth:`Voice.speak_whole`). True when
+        some of it was queued to the voice (or, with no voice, published); False when nothing
+        was: superseded while waiting on the floor, interrupted, or its synthesis failed."""
         if self._barge_floor_wait(turn):
             return False  # superseded while a sustained segment held the floor (barge-in decider)
         voice = self._voice
@@ -244,7 +245,8 @@ class _SeamsMixin:
         said: list[Any] = []
         self._barge_note_spoken(sentence, turn)  # what the barge-in decider is told (off: nothing)
         speak = voice.speak_whole if whole else voice.speak
-        self._safely(lambda: said.append(speak(sentence)), APP_TURN_FAILED, "speak")
+        with self._turn_speech(voice, turn):
+            self._safely(lambda: said.append(speak(sentence)), APP_TURN_FAILED, "speak")
         if turn is not None:
             turn.voiced = True
             at = next((getattr(r, "first_play_at", None) for r in said), None)
@@ -256,7 +258,7 @@ class _SeamsMixin:
                 # was being queued. Stop it through the voice's own barge-in.
                 self._safely(voice.on_speech_started, APP_TURN_FAILED, "barge-in")
         self._fold_voice(voice)
-        return True
+        return any(getattr(result, "sentences_queued", 1) for result in said)
 
     def _voice_stop_playback(self) -> None:
         """The ``stop_playback`` seam: the SAME path barge-in uses (c61)."""

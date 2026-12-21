@@ -89,7 +89,8 @@ def test_an_armed_voice_sends_the_short_head_first_and_plays_in_order() -> None:
     calls, synth = _recording()
     voice, endpoint = _voice(synth)
     voice.arm_head_cut()
-    result = voice.speak(LONG)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        result = voice.speak(LONG)
     head, rest = head_split(LONG)
     assert calls == [head, rest]
     assert len(endpoint.played) == 2
@@ -107,8 +108,9 @@ def test_the_cut_is_used_once_and_only_on_the_first_sentence() -> None:
     calls, synth = _recording()
     voice, endpoint = _voice(synth)
     voice.arm_head_cut()
-    voice.speak(f"{LONG} {LONG}")
-    voice.speak(LONG)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        voice.speak(f"{LONG} {LONG}")
+        voice.speak(LONG)
     assert calls == [*head_split(LONG), LONG, LONG]
     pause = round(PAUSE_AFTER_SENTENCE_S * SAMPLE_RATE_HZ) * 2
     assert len(endpoint.played[1]) == len(PCM) + pause  # the rest keeps the sentence's pause
@@ -136,7 +138,8 @@ def test_a_barge_in_before_the_rest_stops_it() -> None:
     voice, endpoint = _voice(synth)
     holder["v"] = voice
     voice.arm_head_cut()
-    result = voice.speak(LONG)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        result = voice.speak(LONG)
     assert result.interrupted
     assert len(endpoint.played) == 1  # the head only
     voice.close()
@@ -149,10 +152,11 @@ def test_a_prepared_sentence_is_synthesized_once_and_played_from_the_store() -> 
     calls, synth = _recording()
     voice, endpoint = _voice(synth)
     voice.arm_head_cut()
-    assert voice.prepare(LONG, head=True) == 2
-    assert voice.prepare(SECOND) == 1
-    voice.speak(LONG)
-    voice.speak(SECOND)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        assert voice.prepare(LONG, head=True) == 2
+        assert voice.prepare(SECOND) == 1
+        voice.speak(LONG)
+        voice.speak(SECOND)
     assert calls == [*head_split(LONG), SECOND]  # in order, each once
     assert len(endpoint.played) == 3
     assert voice.prefetch_status()["hits"] == 3
@@ -221,8 +225,9 @@ SECOND_PCM = b"\x10\x00" * 24000  # one second: still queued when the next call 
 def test_an_armed_voice_breathes_between_sentences_not_inside_one() -> None:
     voice, endpoint = _voice(lambda text, config: SECOND_PCM)
     voice.arm_head_cut()
-    voice.speak(LONG)  # head and rest: no breath between them
-    voice.speak(SECOND)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        voice.speak(LONG)  # head and rest: no breath between them
+        voice.speak(SECOND)
     breath = round(STREAM_BREATH_S * SAMPLE_RATE_HZ) * 2
     assert len(endpoint.played[0]) == len(SECOND_PCM)  # the head: nothing before it
     assert len(endpoint.played[1]) == len(SECOND_PCM)  # the rest: no breath inside the sentence
@@ -235,9 +240,10 @@ def test_an_armed_voice_breathes_between_sentences_not_inside_one() -> None:
 def test_no_breath_after_a_gap_and_none_with_the_stream_off() -> None:
     voice, endpoint = _voice(lambda text, config: SECOND_PCM)
     voice.arm_head_cut()
-    voice.speak(SECOND)
-    voice._drop_pace_buffer()  # nothing queued any more: the gap already happened
-    voice.speak(SECOND)
+    with voice.turn_speech():  # the turn's own calls (N3)
+        voice.speak(SECOND)
+        voice._drop_pace_buffer()  # nothing queued any more: the gap already happened
+        voice.speak(SECOND)
     voice.arm_head_cut(False)
     voice.speak(SECOND)
     assert [len(p) for p in endpoint.played] == [len(SECOND_PCM)] * 3

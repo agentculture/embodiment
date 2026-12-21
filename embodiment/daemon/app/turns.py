@@ -110,6 +110,7 @@ class _VoiceTurn:
     after_stream: list[str] = field(default_factory=list)
     said: list[str] = field(default_factory=list)
     streamed_dropped: int = 0
+    stream_checked: bool = False
     streamed_groups: int = 0
     voiced: bool = False
     handed: bool = False

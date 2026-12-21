@@ -270,7 +270,14 @@ measured synthesis cost and the queued audio, cut by the library's `split_parts`
 (`STREAM_BREATH_S`, 0.53 s) goes before each later request while audio is queued. The whole-reply
 checks run when the completion ends and the row keeps the checked text plus `said`; what they add
 is spoken after (moved from before speech to after it, recorded as `spoken_differs`, counted as
-`differed`). Pre-tool text is spoken; an answer repeating it is not said twice. The streamed
+`differed`). Pre-tool text is spoken; an answer repeating it is not said twice. Sentences the
+stream voiced count as spoken before the reply's loop looks for a memory
+(`BackgroundRecall.already_said`), so a memory landing mid-stream never makes her repeat the
+reply. The sink cleans the step's whole text first (any `[done:` line removed, open or closed;
+secrets scrubbed before the reply bound) and leaves an unterminated tail to the loop; a group is
+at most 408 characters (`GROUP_MAX_CHARS`); `said` means queued to the voice; a stalled speaker
+gives up (`app-spoken-stream-failed`); a 400 to `chat_template_kwargs` is recorded
+(`app-spoken-thinking-refused`) and asked again without it. The streamed
 deadline bounds silence between chunks. `EMBODIMENT_SPOKEN_THINKING=off` sends
 `chat_template_kwargs: {"enable_thinking": false}` on spoken-turn completions only (the owner's
 choice for the live unit; a trade against answer quality). Streaming playback on a real phone is

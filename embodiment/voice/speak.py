@@ -103,6 +103,7 @@ class _VoiceSpeak:
             first_play_at=first_play_at,
             first_synth_at=progress.first_synth_at,
             first_synth_started_at=progress.first_synth_started_at,
+            queued_text=" ".join(progress.queued_text),
             synth_pieces=progress.pieces,
             first_piece_chars=progress.first_piece_chars,
             first_piece_synth_s=progress.first_piece_synth_s,
@@ -125,7 +126,7 @@ class _VoiceSpeak:
                     return False
                 if pcm:
                     counted = self._play_sentence(
-                        endpoint, shape_sentence(pcm, head_pause(first)), progress
+                        endpoint, shape_sentence(pcm, head_pause(first)), progress, text=first
                     )
                 sentence = rest
         pcm = self._sentence_pcm(sentence, progress)
@@ -134,7 +135,7 @@ class _VoiceSpeak:
         pcm = shape_sentence(pcm, 0.0 if last else pause_after(sentence))  # d7
         if self._interrupted.is_set():
             return False
-        self._play_sentence(endpoint, pcm, progress, count=not counted)
+        self._play_sentence(endpoint, pcm, progress, count=not counted, text=sentence)
         return True
 
     def _sentence_pcm(self, sentence: str, progress: _SpeakProgress) -> bytes:
@@ -189,7 +190,13 @@ class _VoiceSpeak:
         return pcm
 
     def _play_sentence(
-        self, endpoint: Any, pcm: bytes, progress: _SpeakProgress, *, count: bool = True
+        self,
+        endpoint: Any,
+        pcm: bytes,
+        progress: _SpeakProgress,
+        *,
+        count: bool = True,
+        text: str = "",
     ) -> bool:
         """Hand one sentence's pcm to *endpoint* and, on success, trace it.
 
@@ -211,6 +218,8 @@ class _VoiceSpeak:
             progress.first_play_at = time.monotonic()
         if count:
             progress.queued += 1
+        if text:
+            progress.queued_text.append(text)
         self._enqueue_pace(pcm)
         return True
 

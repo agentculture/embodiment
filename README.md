@@ -431,6 +431,10 @@ the written rollout and roll back, for the operator, and runs nothing.
   reply adds is spoken after (a correction), and the turn records `spoken_differs`. Text
   before a tool call ("let me check") is spoken; tool calls and tool results never are; an
   answer that repeats it does not say it twice. A barge-in drops the sentences not yet spoken.
+  A memory that lands while the stream speaks is taken up after speech began (never as a new
+  reply said again). A `[done: ...]` line is removed from the whole text before any of it is
+  spoken, whatever it holds. A group is at most 408 characters, so its synthesis ends inside
+  one request's deadline.
   A turn with `translate_via` does not stream. A streamed completion's deadline bounds the
   silence between chunks. `EMBODIMENT_SPOKEN_THINKING=off` sends `chat_template_kwargs:
   {"enable_thinking": false}` on spoken-turn completions only: faster first words at a possible

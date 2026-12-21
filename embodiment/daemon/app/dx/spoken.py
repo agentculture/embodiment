@@ -12,6 +12,7 @@ import contextlib
 from typing import Any, Iterator, Optional
 
 from embodiment import mesh_tools
+from embodiment.daemon import barge_decider as barge_decider_module
 from embodiment.daemon import spoken_stream as spoken_stream_module
 from embodiment.daemon.app.codes import _elapsed_ms
 from embodiment.daemon.app.turns import _ChatTarget, _VoiceTurn
@@ -70,17 +71,46 @@ class _SpokenMixin:
             lambda: self._is_superseded(serial),
             say_whole=lambda text: self._voice_say(turn, text, whole=True),
             queued_s=voice.queued_audio_s,
+            failed=lambda reason: self._record(
+                spoken_stream_module.APP_SPOKEN_STREAM_FAILED, reason, once=True
+            ),
         )
 
     def _end_stream(self, turn: _VoiceTurn, speech: spoken_stream_module.StreamedSpeech) -> None:
         """The completion returned: wait for what the stream is saying, and keep it so the
         reply's own sentence loop says only what was not said (:meth:`_streamed_already`)."""
         turn.reply_text_at = self._clock()  # the text is complete now, before speech drains
-        said = speech.finish()
-        turn.streamed_said = list(said)
-        turn.streamed_pending = list(said)
+        said = speech.finish(stall_s=self._stream_stall_s())
+        # Added to, never replaced: a first completion that failed and was asked again has
+        # already voiced what its stream said (review of PR 142, N1).
+        turn.streamed_said += said
+        turn.streamed_pending += said
         turn.streamed_dropped += speech.dropped
         turn.streamed_groups += speech.groups
+
+    def _stream_stall_s(self) -> float:
+        """How long the turn waits for the streamed speaker without progress: one synthesis
+        call's own bound plus the decider's floor wait (both derived where they are set)."""
+        bound = getattr(self._voice, "synthesis_bound_s", None)
+        return (bound() if callable(bound) else 0.0) + barge_decider_module.FLOOR_WAIT_S
+
+    def _turn_speech(self, voice: Any, turn: Optional[_VoiceTurn]) -> Any:
+        """The voice's turn scope for a voice turn's own sentences (N3), else nothing."""
+        scope = getattr(voice, "turn_speech", None)
+        if turn is None or not callable(scope):
+            return contextlib.nullcontext()
+        return scope()
+
+    def _voice_already_said(self, sentence: str) -> bool:
+        """BackgroundRecall's ``already_said`` (review of PR 142, M1): whether the spoken
+        stream already voiced *sentence* of this turn's reply, matched once. The reply's loop
+        counts such sentences as spoken before it looks for a memory, so a memory that lands
+        while the stream speaks is taken up after speech began, never before it."""
+        turn = self._voice_turn_here()
+        if turn is None or sentence.strip() not in turn.streamed_pending:
+            return False
+        turn.streamed_pending.remove(sentence.strip())
+        return True
 
     def _streamed_already(self, turn: _VoiceTurn, sentence: str) -> bool:
         """True (and matched once) when the spoken stream already said *sentence*; a sentence
@@ -98,8 +128,9 @@ class _SpokenMixin:
         the reply does not hold (a preamble before a tool round): its correction, if any, is
         appended, so it is spoken after, as the reply's own correction is."""
         turn = self._voice_turn_here()
-        if turn is None or not turn.streamed_said or here is None:
+        if turn is None or not turn.streamed_said or here is None or turn.stream_checked:
             return spoken
+        turn.stream_checked = True  # once per turn: a later completion does not repeat it
         checked = set(split_sentences(spoken))
         extra = " ".join(s for s in turn.streamed_said if s not in checked)
         if not extra:
@@ -161,7 +192,7 @@ class _SpokenMixin:
         was queued, into the turn."""
         for result in said:
             if self._config.spoken_stream and getattr(result, "sentences_queued", 0):
-                turn.said.append(text)
+                turn.said.append(getattr(result, "queued_text", "") or text)
             turn.synth_pieces += int(getattr(result, "synth_pieces", 0) or 0)
             at = getattr(result, "first_synth_at", None)
             if turn.first_synth_at is None and at is not None:
@@ -208,8 +239,10 @@ class _SpokenMixin:
         return differs
 
     def _spoken_trace(self, turn: _VoiceTurn) -> dict[str, Any]:
-        """The transcript row's ``said``: what was actually voiced, when the stream is on and
-        it differs from the row's text (which is the checked, generated reply)."""
+        """The transcript row's ``said`` whenever the stream is on: what was queued to the
+        voice (a cut head alone when a barge-in stopped the rest), beside the row's text, which
+        is the checked, generated reply. A stream that died mid-step keeps the sentences it
+        voiced here, before the fixed apology that follows them."""
         if not self._config.spoken_stream:
             return {}
         return {"said": " ".join(turn.said)}
