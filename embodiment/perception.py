@@ -89,8 +89,6 @@ Stdlib only (constraint C1): ``json``, ``dataclasses`` plus
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from embodiment.contract import ContextPacket, ModelResponse, SensesRecord
@@ -105,73 +103,27 @@ __all__ = [
     "perceive",
 ]
 
-#: The invocation-point label recorded on a clean/degraded SensesRecord.
-INTAKE_POINT = "perception-intake"
-
-#: Mirrors ContextPacket's own ack cap (embodiment/contract.py's _MAX_ACK_LEN).
-#: Reimplemented locally rather than imported: that constant is a private
-#: module attribute of contract.py, and duplicating one small int keeps this
-#: module's coercions self-contained rather than reaching into contract.py's
-#: internals.
-_MAX_ACK_LEN = 500
-
-#: Cap on one degradation's reason text, as every sibling lane caps its own.
-_MAX_REASON_LEN = 500
-
-#: The FIVE ContextPacket fields perception may legitimately fill from a
-#: completion's JSON — deliberately excludes "original". This is read by
-#: _extract_fields below; nothing in this module ever does
-#: ``data.get("original")``.
-_KNOWN_FIELDS = ("interpretation", "confidence", "task_type", "omissions", "ack")
-
-
-# ── degradation vocabulary (C3) ───────────────────────────────────────────────
-
-#: The injected ``interpret`` seam raised. All three of the build brief's
-#: *transport* fault classes land here identically — a dead port, a request
-#: error, and an overflow reported by the completion layer — because the seam
-#: reports them the same way (an exception) and the host's recourse is the same.
-DEGRADED_SEAM_FAULT = "perception-seam-failed"
-#: The seam returned, but with no usable completion text: ``None``, a non-string,
-#: an empty/whitespace-only body, or an object with no readable ``content``. The
-#: call happened; the answer did not.
-DEGRADED_CONTENT_ABSENT = "perception-content-absent"
-#: Text came back and is not a JSON object — lossy/truncated JSON, prose, or a
-#: JSON list — even after :func:`_unfence` normalisation. The model spoke; the
-#: protocol did not hold.
-DEGRADED_PAYLOAD_UNREADABLE = "perception-payload-unreadable"
-#: A JSON object parsed cleanly and carries no interpretation. The exact silent
-#: case embodiment#15 found: fields empty, record claiming health. Named for the
-#: *field* that is missing rather than for the payload, because that is what a
-#: host must not mistake for "the operator said nothing interpretable".
-DEGRADED_INTERPRETATION_EMPTY = "perception-interpretation-empty"
-
-#: The markdown code-fence marker, in both the opening and closing position.
-_FENCE = "```"
-
-#: Longest run of characters accepted as a fence's language tag (``json``,
-#: ``JSON``, ``json5``). Anything longer, or containing whitespace, is treated
-#: as payload that began on the fence's own line rather than as a tag.
-_MAX_LANGUAGE_TAG = 16
-
-
-@dataclass(frozen=True)
-class PerceptionDegradation:
-    """One recorded, host-visible intake degradation (constraint C3).
-
-    Field-for-field a prefix of :class:`embodiment.loop.LoopDegradation` and
-    :class:`embodiment.muse.MuseDegradation` — ``code`` is the stable machine
-    token a host branches on, ``reason`` is short human-readable cause — so the
-    degradation ledger folds one shape rather than yet another. It carries no
-    ``step_index``/``model_turns``: intake happens before any loop step exists,
-    and stamping a ``0`` there would claim a step that never ran.
-    """
-
-    code: str
-    reason: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"code": self.code, "reason": self.reason}
+from embodiment.perception_common import (  # noqa: F401
+    _MAX_ACK_LEN,
+    _MAX_REASON_LEN,
+    DEGRADED_CONTENT_ABSENT,
+    DEGRADED_INTERPRETATION_EMPTY,
+    DEGRADED_PAYLOAD_UNREADABLE,
+    DEGRADED_SEAM_FAULT,
+    INTAKE_POINT,
+    PerceptionDegradation,
+    _IntakeFault,
+)
+from embodiment.perception_parse import (  # noqa: F401
+    _coerce_ack,
+    _coerce_omissions,
+    _extract_content,
+    _extract_fields,
+    _parse_json_object,
+    _require_interpretation,
+    _token_total,
+    _unfence,
+)
 
 
 def perceive(
@@ -240,23 +192,6 @@ def perceive(
         # it again). The host still gets its verbatim words and a degraded
         # record, which is the whole contract.
         return ContextPacket(original=text), SensesRecord(point=point, degraded=True)
-
-
-# ── internals ────────────────────────────────────────────────────────────────
-
-
-class _IntakeFault(Exception):
-    """A fault this module diagnosed itself, carrying its own degradation code.
-
-    Private control flow, not an API: it exists so the parse helpers can name
-    *which* fault class fired without every helper needing the packet, the
-    record and the sink in scope.
-    """
-
-    def __init__(self, code: str, reason: str) -> None:
-        super().__init__(reason)
-        self.code = code
-        self.reason = reason
 
 
 def _intake(
@@ -347,193 +282,3 @@ def _since(clock: Optional[Callable[[], float]], start: Optional[float]) -> Opti
     if now is None:
         return None
     return now - start
-
-
-def _extract_content(response: Any) -> str:
-    """Pull the raw completion text out of *response*.
-
-    Accepts a :class:`~embodiment.contract.ModelResponse`-shaped object (reads
-    ``.content``) or a plain ``str`` (used as-is). Raises
-    :class:`_IntakeFault` (:data:`DEGRADED_CONTENT_ABSENT`) for anything that
-    yields no non-empty string — including ``None``, an empty string, or an
-    object with no usable ``content``.
-    """
-    content = getattr(response, "content", None)
-    if content is None and isinstance(response, str):
-        content = response
-    if not isinstance(content, str) or not content.strip():
-        raise _IntakeFault(
-            DEGRADED_CONTENT_ABSENT,
-            f"intake produced no usable content ({type(response).__name__})",
-        )
-    return content
-
-
-def _loads_object(raw: str) -> Optional[dict]:
-    """*raw* parsed as a JSON object, or ``None`` when it is neither.
-
-    Narrow by design: ``json.loads`` raises ``json.JSONDecodeError`` (a
-    ``ValueError`` subclass) on lossy/malformed JSON, and that is the only
-    failure this reads as "not a JSON object". Anything else is unforeseen and
-    belongs to :func:`perceive`'s guard, not to a quiet ``None``.
-    """
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _unfence(raw: str) -> str:
-    """The payload inside a markdown code fence, or *raw* unchanged.
-
-    Handles the shape embodiment#15 found in the wild — ```` ```json\\n{…}\\n```
-    ```` — plus a bare fence with no language tag, a fence the model never
-    closed, and prose or whitespace around the block. Applied to MODEL OUTPUT
-    ONLY: this function must never see the caller's own text, and
-    ``tests/test_perception.py`` asserts that over the AST.
-
-    The closing marker is searched for from the END, so a fence marker inside a
-    string value does not truncate the payload. (A raw payload that already
-    parses never reaches here at all — see :func:`_parse_json_object`.)
-    """
-    text = raw.strip()
-    start = text.find(_FENCE)
-    if start == -1:
-        return raw
-
-    body = text[start + len(_FENCE) :]
-    head, newline, rest = body.partition("\n")
-    if newline and _is_language_tag(head.strip()):
-        body = rest
-
-    end = body.rfind(_FENCE)
-    if end != -1:
-        body = body[:end]
-    return body.strip() or raw
-
-
-def _is_language_tag(token: str) -> bool:
-    """Is *token* a fence's language tag rather than the start of the payload?
-
-    Empty (a bare ```` ``` ````) or one short bare word (``json``, ``JSON``,
-    ``json5``). Anything else is payload that began on the fence's own line and
-    is kept.
-    """
-    if not token:
-        return True
-    return len(token) <= _MAX_LANGUAGE_TAG and token.isalnum()
-
-
-def _parse_json_object(raw: str) -> dict:
-    """Parse *raw* as a JSON object, reaching for the fence only if it must.
-
-    The raw payload is tried FIRST, so every completion that parses today parses
-    identically — including one whose string values contain a fence marker.
-    Only when that fails is :func:`_unfence` applied. Neither reading is a JSON
-    object ⇒ :class:`_IntakeFault` (:data:`DEGRADED_PAYLOAD_UNREADABLE`).
-    """
-    data = _loads_object(raw)
-    if data is None:
-        data = _loads_object(_unfence(raw))
-    if data is None:
-        raise _IntakeFault(
-            DEGRADED_PAYLOAD_UNREADABLE,
-            "intake response is not a JSON object, fenced or bare",
-        )
-    return data
-
-
-def _extract_fields(data: dict) -> dict:
-    """The allowlisted read of *data* into ContextPacket's non-``original`` fields.
-
-    This is the ENTIRE verbatim-invariant enforcement: only the five keys in
-    :data:`_KNOWN_FIELDS` are ever read from a completion's parsed JSON.
-    ``data.get("original", ...)`` does not appear anywhere in this function —
-    a hostile completion that includes an ``"original"`` key (a spoofed
-    rewrite, a prompt-injection payload, a near-miss paraphrase, anything)
-    is read here and then simply never looked at again.
-    """
-    return {
-        "interpretation": _coerce_text(data.get("interpretation")),
-        "confidence": _coerce_confidence(data.get("confidence")),
-        "task_type": _coerce_text(data.get("task_type")),
-        "omissions": _coerce_omissions(data.get("omissions")),
-        "ack": _coerce_ack(data.get("ack")),
-    }
-
-
-def _coerce_text(value: Any) -> str:
-    """Coerce a raw string field, reading an explicit JSON ``null`` as absent.
-
-    ``str(None)`` is the string ``"None"`` — a five-character interpretation
-    that reads as an answer, passes :func:`_require_interpretation`, and lands
-    in a packet claiming health. A model that answers ``"interpretation": null``
-    is telling the host it has nothing; ``""`` is what that means here, and it
-    degrades like every other unreadable interpretation.
-    """
-    if value is None:
-        return ""
-    return value if isinstance(value, str) else str(value)
-
-
-def _require_interpretation(fields: dict) -> None:
-    """Raise when the parsed payload carries no reading of the request.
-
-    embodiment#15's defect 2. The other four fields are genuinely optional — a
-    model may decline to guess a ``task_type``, or see no omissions — but an
-    intake with no interpretation has perceived nothing, and returning it as a
-    clean packet is the "appears attentive and is not" failure C3 exists to
-    prevent. It degrades to the same shape every other fault does rather than
-    handing back a partial packet, so a host has ONE degraded shape to read.
-    """
-    if not fields["interpretation"].strip():
-        raise _IntakeFault(
-            DEGRADED_INTERPRETATION_EMPTY,
-            "intake payload parsed but carries no interpretation",
-        )
-
-
-def _coerce_confidence(value: Any) -> float:
-    """Best-effort float coercion; a value that cannot be parsed degrades to 0.0."""
-    if value is None:
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _coerce_omissions(value: Any) -> list:
-    """Coerce a raw ``omissions`` payload: list/tuple -> list[str], str -> [str],
-    anything else (``None``, a number, a dict) -> ``[]``."""
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, (list, tuple)):
-        return [str(x) for x in value]
-    return []
-
-
-def _coerce_ack(value: Any) -> Optional[str]:
-    """Coerce a raw ``ack`` payload: a non-string, or empty/whitespace-only
-    string, degrades to ``None``; a usable string is stripped and hard-capped."""
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    if not stripped:
-        return None
-    return stripped[:_MAX_ACK_LEN]
-
-
-def _token_total(response: Any) -> Optional[int]:
-    """Sum ``prompt_tokens``/``completion_tokens`` off *response* when present.
-
-    ``None`` when neither is reported (a plain ``str`` response, or an object
-    with no token attributes) — never estimated, mirroring the token-honesty
-    rule the rest of the contract already holds.
-    """
-    prompt = getattr(response, "prompt_tokens", None)
-    completion = getattr(response, "completion_tokens", None)
-    if prompt is None and completion is None:
-        return None
-    return int(prompt or 0) + int(completion or 0)
