@@ -62,3 +62,25 @@ describe("BrowserEar and the endpoint's clear", () => {
     expect(last.startedAt).not.toBeNull();
   });
 });
+
+// The barge-in decider's pause: the endpoint sends the same clear, holds the unheard audio
+// and, on resume, sends it again from where the device was. The page needs no new event.
+describe("BrowserEar across the endpoint's pause and resume", () => {
+  it("is silent after the pause's clear and plays the re-sent audio in order on resume", () => {
+    const { context, send, stops, ear } = rig();
+    send({ type: AUDIO_DELTA_EVENT_TYPE, delta: DELTA });
+    send({ type: AUDIO_DELTA_EVENT_TYPE, delta: DELTA });
+    const beforePause = context.sources.length;
+    send({ type: INTERRUPTED_EVENT_TYPE }); // pause
+    expect((context.sources as FakeBufferSource[]).every((s) => s.stopped)).toBe(true);
+    expect(ear.status().playbackState).toBe("idle");
+    send({ type: AUDIO_DELTA_EVENT_TYPE, delta: DELTA }); // resume: the held audio again
+    send({ type: AUDIO_DELTA_EVENT_TYPE, delta: DELTA });
+    const resumed = context.sources.slice(beforePause) as FakeBufferSource[];
+    expect(resumed).toHaveLength(2);
+    expect(resumed.every((s) => !s.stopped)).toBe(true);
+    expect(resumed[1].startedAt ?? 0).toBeGreaterThan(resumed[0].startedAt ?? 0);
+    expect(stops).toEqual(["interrupted"]);
+    expect(ear.status().playbackState).toBe("playing");
+  });
+});

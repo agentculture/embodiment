@@ -144,6 +144,12 @@ class AppConfig:
     device_voice: bool = False
     #: Whether the setting above was unset or a word it knows (status shows it).
     device_voice_valid: bool = True
+    #: The barge-in decider (owner, 2026-12-21): OFF unless ``EMBODIMENT_BARGE_DECIDER=on``.
+    #: On, an onset while Gwen speaks through an endpoint that can pause pauses her and the
+    #: gateway's decider rules on its transcript (:mod:`embodiment.daemon.barge_decider`).
+    barge_decider: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    barge_decider_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT

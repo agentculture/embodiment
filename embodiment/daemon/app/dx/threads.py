@@ -216,7 +216,8 @@ class _ThreadsMixin:
                 with self._lock:
                     self._floor_taken = False
                     kept = self._utterance_kept.pop(event.item_id, None)
-                self.submit_transcript(event.text, kept=kept)
+                if not (self._config.barge_decider and self._barge_transcript(event, kept)):
+                    self.submit_transcript(event.text, kept=kept)
             elif isinstance(event, wire.SpeechStarted):
                 # Who holds the floor, for a follow-up nobody asked for. Cleared
                 # by speech_stopped or the transcription; a stuck flag only ever
@@ -224,7 +225,10 @@ class _ThreadsMixin:
                 with self._lock:
                     self._floor_taken = True
                     self._note_utterance_start(event)
-                self._barge_in()
+                if self._config.barge_decider:
+                    self._barge_onset(event)  # pause, then decide (off by default)
+                else:
+                    self._barge_in()
             elif isinstance(event, wire.SpeechStopped):
                 with self._lock:
                     self._floor_taken = False
@@ -237,6 +241,8 @@ class _ThreadsMixin:
                         time.time(),
                         at_ms if isinstance(at_ms, int) else None,
                     )
+                if self._config.barge_decider:
+                    self._barge_stopped(event)
             elif isinstance(event, wire.ServerError):
                 self._record(APP_STT_ERROR, f"code={_safe_name(event.code)}")
             elif isinstance(event, wire.MalformedEvent):

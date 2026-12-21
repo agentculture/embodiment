@@ -40,6 +40,7 @@ default in the second column. **Every lane is off by default.**
 | `EMBODIMENT_PUBLIC_HOSTNAME` (or `--public-hostname`) | unset: no public name | The page's public name. The live unit already sets it for the page, so it does **not** turn push on by itself: push needs it and `EMBODIMENT_WEB_PUSH=on` (a service worker needs a secure origin). With the switch on and no hostname, `status()["push"]["reason"]` reads `no-public-hostname`. |
 | `EMBODIMENT_RUN_CLAIM_CHECK` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on the run-claim check, which needs the runs lane: after a reply of the operator's own turn in which no run tool was called, the gateway's decision model is asked whether the reply claims that Gwen started, stopped, steered or answered a run; at or above 0.8 a fixed correction is added for the reply it corrects, which it names by reference (in the transcript, on the page under that reply even when a message was sent before the decision came, and spoken through the Unprompted seam when the turn was spoken and live voice is on). `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["run_claims"]["switch_valid"]` false, and is off too. Off, `status()["run_claims"]["state"]` says so and names the setting. The correction comes about a second after the reply; it does not prevent it. |
 | `EMBODIMENT_DEVICE_VOICE` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on device voice (owner decision d8, 0.29.0): the dashboard serves `GET /api/ear`, a WebSocket upgrade behind the same guard as every route (Host, Origin, then the install secret, or the Access assertion on the public hostname), relayed to an ear the daemon binds to loopback with a secret made per connection; a page open anywhere but loopback then uses its own microphone and speaker when Live is pressed, and the daemon attaches that ear as `device` through the usual handover. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["device_voice"]["switch_valid"]` false, and is off too. Off, `/api/ear` is the unknown-route 404, `status()["realtime_ear_enabled"]` is false, `status()["device_voice"]["enabled"]` is false and `turn_on_with` names the setting, and Live opens the room ear as before. |
+| `EMBODIMENT_BARGE_DECIDER` | **off** (unset) | `on` (also `1`, `true`, `yes`) turns on the barge-in decider (owner decision, 2026-12-21, 0.29.1): a speech onset while Gwen speaks through an ear that can pause (the device ear) pauses her at once instead of stopping her, and the segment's transcript decides. An empty transcript resumes her; words go to the gateway's decider (`POST /v1/systemone`, the gateway URL and key the daemon already uses) with what she was saying, and at or above 0.5 for "the person is speaking to Gwen now" it is a barge-in (she stops and the words are a turn), below it she resumes and the words are kept as dropped, never a turn. A decider that fails, times out or is not configured, no `speech_stopped` within 2 s of the onset, or no transcript within 1.5 s of the stop, is a barge-in. The room ear cannot pause and keeps today's stop. `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `status()["barge_decider"]["switch_valid"]` false, and is off too. Off, every onset stops her at once as before, no decider request is made, and `status()["barge_decider"]["enabled"]` is false. |
 | `EMBODIMENT_SPEAKER_ROLE` | `senses` (unset or empty) | Not a lane: the configured speaker, by role name (0.28.1). It is the role a conversation with the built-in Gwen asks when no role was chosen for it and none is in its log, for typed and spoken turns alike; the one role a spoken turn asks without a measured voice latency (any other role, `senses` included when it is not the speaker, waits for its probe); and the role of the session summary. A chosen role and a persona's own `default_role` still win. Unset or empty, it is `senses`, as before. Valid values are role names (letters, digits, `.`, `_` and `-`, at most 64 characters); any other value is not used, the speaker stays `senses`, the start goes on, and `status()["models"]["speaker"]["valid"]` reads false. `status()["models"]["speaker"]` names the setting, the role in effect and `valid`. The gateway is not asked at start: a role it does not serve fails each such turn as an unserved `senses` does (`app-text-model-unavailable` when the gateway refuses the role). The owner's choice for the live unit is `worker`. A conversation that already has a reply keeps the role named in its log, so to move one the operator chooses the role on the page or starts a new conversation. A name the gateway does not serve is accepted at start (status shows `valid: true` with `model` and `host` null), so check `GET /api/models`. |
 
 Turn proactive turns and arrival audio on only after the first two steps below have been
@@ -189,6 +190,22 @@ a real phone or through Cloudflare Access, and barge-in timing on a phone was no
 VERIFIED). To
 turn it off, unset the setting (or set it to `off`) and restart: nothing is kept on disk.
 
+The barge-in decider: off by default, an onset while Gwen speaks stops her at once. Turn it on
+with `EMBODIMENT_BARGE_DECIDER=on` and a restart (device voice on too, since only the device ear
+can pause), then check `status["barge_decider"]["enabled"]` true and its `decider` reading
+`configured`. While she speaks a long reply on the phone, a sound with no words should pause her
+for about a second and let her go on: `pauses` and `resumes_after_empty` move, and
+`dropped_recent` gains a row with `why` `empty`. Saying "wait" should stop her: `decided_barge_in`
+moves, `last_probabilities` shows the decider's answer, and the words become a turn. Words not
+meant for her resume her (`decided_not_for_her`, `resumes_after_decision`), and their row in the
+conversation's transcript log has the role `heard` with the probability; the page does not show
+it and the model never reads it. Each dropped segment's audio is the clip the daemon already
+keeps for every segment in the recordings directory, linked by its `recording` sha256.
+`onset_to_decision_ms` gives the pause's length, last and maximum, and `failures_by_code` and
+`bound_expiries` count the stops the safe direction made. Neither a real phone nor a real
+gateway decider on these sounds was run (NOT VERIFIED). To turn it off, unset the setting (or
+set it to `off`) and restart: it writes no file of its own.
+
 ## What each status key counts
 
 All counters are kept in memory and start at zero at each start unless stated. A counter that
@@ -219,6 +236,12 @@ never moves is not evidence that a lane works; a counter that moves is.
 - `device_voice`: `enabled`, `switch_valid`, `route`, `connected`, `opened`, `released`,
   `refused_by_code`, `frames_in` and `frames_out`; the HTTP server also counts each refusal
   of the route by its code.
+- `barge_decider`: `enabled`, `switch_valid`, `decider`, `threshold`, `onset_bound_s`,
+  `transcript_bound_s`, `onsets_while_speaking`, `onsets_not_pausable`, `pauses`,
+  `resumes_after_empty`, `resumes_after_decision`, `decided_barge_in`, `decided_not_for_her`,
+  `last_probabilities`, `failures_by_code`, `bound_expiries`, `onset_to_decision_ms` (`last`,
+  `max`), `dropped`, `dropped_with_audio` and `dropped_recent` (the last 16, each with its
+  time, why, probability and the sha256 of its clip).
 
 Every refusal and failure has a declared code; `embodiment explain` lists the codes D5 adds.
 
@@ -243,6 +266,10 @@ Roll back at the first check that fails, or whenever the operator decides.
 
 Device voice (0.29.0) needs no install to roll back: unset `EMBODIMENT_DEVICE_VOICE` (or set
 it to `off`) and restart, and the page's Live button opens the room ear again. It writes no file.
+
+The barge-in decider (0.29.1) needs no install to roll back: unset `EMBODIMENT_BARGE_DECIDER`
+(or set it to `off`) and restart, and every onset while she speaks stops her at once again. The
+`heard` rows it wrote stay in the transcript logs, where no reader takes them for a turn.
 
 The page of the old release does not know the Push switch: a phone that subscribed still
 holds its subscription until the old service worker is replaced or the browser's site data is

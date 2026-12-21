@@ -231,6 +231,7 @@ class _SeamsMixin:
             self._publish_reply(sentence, superseded=False)
             return
         said: list[Any] = []
+        self._barge_note_spoken(sentence)  # what the barge-in decider is told (off: nothing)
         self._safely(lambda: said.append(voice.speak(sentence)), APP_TURN_FAILED, "speak")
         if turn is not None:
             turn.voiced = True

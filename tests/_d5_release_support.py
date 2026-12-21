@@ -110,7 +110,11 @@ def _records(func: ast.expr) -> bool:
 _EARS_THREAD = "46124a509a12c06a9d3cde5d3633f7a21b1ac45715849d3aabe7e1607b9979d2"
 
 
-_ON_EVENT = "8b3ba26a1b2fa678f455aabe4efbd98f9e079401ba76dd67666f5143242ccb29"
+#: Changed in 0.29.1 for the barge-in decider (owner decision, 2026-12-21): with
+#: ``EMBODIMENT_BARGE_DECIDER`` on, an onset goes to ``_barge_onset``, a stop also to
+#: ``_barge_stopped``, and a held segment's transcript to ``_barge_transcript``. Off (the
+#: default) each branch calls exactly what it called before (``_barge_in``, ``submit_transcript``).
+_ON_EVENT = "b50458357131417f759934d0ff6be9c0d82f94bb62dcca67050fd31662fa4eb8"
 
 
 _BARGE_IN = "5ec66312f04629ef8eec906c6d43505514d9137dc8a53c523ca1be414e58cda6"

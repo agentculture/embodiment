@@ -16,6 +16,7 @@ from embodiment.arrivals import inlet as inlet_module
 from embodiment.audio.features import FeatureExtractor
 from embodiment.bus import Bus
 from embodiment.capabilities import CapabilitiesPoller
+from embodiment.daemon import barge_decider as barge_decider_module
 from embodiment.daemon import drain as drain_module
 from embodiment.daemon.app.codes import (
     APP_BOOTSTRAP_DEGRADED,
@@ -227,6 +228,9 @@ def main() -> DaemonApp:
             runs=runs,
             runs_config=runs_config,
             arrivals=arrivals,
+            barge_decider=barge_decider_module.client_for(
+                config.barge_decider, config.gateway_url, config.api_key
+            ),
         ),
     )
     built.append(app)

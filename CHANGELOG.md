@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.1] - 2026-12-21
+
+### Added
+
+- The barge-in decider (owner decision, 2026-12-21: "For barge in, we should have a decider model"): `EMBODIMENT_BARGE_DECIDER`, off by default (`on`, `1`, `true`, `yes` turn it on; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off too). Unset, an onset while Gwen speaks stops her at once exactly as before and no decider request is made; the one new status key is `barge_decider`.
+- On, a `speech_started` while Gwen speaks through an ear that can pause (the device ear) pauses her at once and holds the turn in flight instead of superseding it. The segment's transcript decides: empty, she resumes; words, the gateway's decider (`POST /v1/systemone`, one question: is the person speaking to Gwen now) reads what she was saying and what was heard, and at or above 0.5 it is today's stop and supersede and the words are a turn; below, she resumes and the words are written to the transcript log as a `heard` row with the probability (never a turn, never in the window or on the page). A decider that fails, times out or is not configured is a barge-in, recorded under the decider's code. No `speech_stopped` within 2 s of the onset, or no transcript within 1.5 s of the stop (the maximum of 30 measured live turns was 1.14 s), is a barge-in. After a resume, a further onset in the same reply does not pause her again; it is still decided and stops her only on a barge-in decision.
+- The device ear's endpoint (`RemoteEndpoint`) can pause and resume: a pause sends the page the existing `response.interrupted` and puts back in front of its queue the audio the page was told to drop (the sent chunks whose estimated playout had not ended, and the one taken but not sent), and a resume sends on from there, so nothing is skipped; at most one 20 ms slice is heard twice. `play()` still queues while paused and `playing` reads true while audio is held; a stop ends a pause. Its `status()` adds `paused`, `pauses`, `resumes` and `pause_requeued_samples`. The page needs no new event (a vitest pins the sequence). The room ear (`HostEndpoint`) cannot pause and keeps today's stop.
+- The segments that did not become a turn are kept for the owner to hear: their audio is the clip the daemon already cuts for every segment at `speech_stopped` (the recordings store, 0600 files, its 2 GiB cap), linked by sha256 from a record of the time, why (`empty` or `not-for-her`) and the probability; the last 16 are in `status()["barge_decider"]["dropped_recent"]`, all of them in the transcript log.
+- `status()["barge_decider"]`: `enabled`, `switch`, `switch_valid`, `default`, `turn_on_with`, `decider`, `threshold`, `onset_bound_s`, `transcript_bound_s`, `onsets_while_speaking`, `onsets_not_pausable`, `pauses`, `resumes_after_empty`, `resumes_after_decision`, `decided_barge_in`, `decided_not_for_her`, `last_probabilities`, `failures_by_code`, `bound_expiries`, `onset_to_decision_ms` (`last`, `max`), `dropped`, `dropped_with_audio`, `dropped_recent`.
+
+### Not verified
+
+- A real phone, and the gateway's decider on the sounds that caused the cut-offs measured on 2026-12-21, were not run; the threshold 0.5 and the 2 s onset bound are choices until measured. What made those onsets is not known.
+
 ## [0.29.0] - 2026-12-21
 
 ### Added

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from embodiment.daemon.app.dx.arrivals import _ArrivalsMixin
 from embodiment.daemon.app.dx.barge import _BargeMixin
+from embodiment.daemon.app.dx.barge_hold import _BargeHoldMixin
 from embodiment.daemon.app.dx.capture import _CaptureMixin
 from embodiment.daemon.app.dx.chat import _ChatMixin
 from embodiment.daemon.app.dx.dashboard import _DashboardMixin
@@ -69,6 +70,7 @@ class DaemonApp(
     _RecallMixin,
     _ThreadsMixin,
     _BargeMixin,
+    _BargeHoldMixin,
     _DashboardMixin,
     _StatusMixin,
 ):
