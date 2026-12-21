@@ -22,6 +22,7 @@ from typing import Any
 
 from embodiment.contract import OK, ModelResponse, Task, ToolCall
 from embodiment.loop import EXIT_FINISHED, ToolOutcome, run
+from tests._loop_sources import LoopSources
 
 # ── the no-shell fake host ────────────────────────────────────────────────────
 
@@ -303,7 +304,7 @@ class TestNoShellCoupling:
         avoid false positives on prose in docstrings that *explain* why these
         modules are not imported.
         """
-        loop_src = EMBODIMENT_ROOT / "loop.py"
+        loop_src = LoopSources()
         tree = ast.parse(_source_text(loop_src))
 
         imported_modules: set[str] = set()
@@ -335,7 +336,7 @@ class TestNoShellCoupling:
         source for subprocess calls (which would couple to the shell), using
         AST to avoid false positives on docstring prose that explains the design.
         """
-        loop_src = EMBODIMENT_ROOT / "loop.py"
+        loop_src = LoopSources()
         source = _source_text(loop_src)
         tree = ast.parse(source)
 
@@ -368,7 +369,7 @@ class TestLoopImportPosture:
 
     def test_loop_py_imports_no_process_modules(self):
         """AST-based check: loop.py must not import subprocess, shlex, os.system."""
-        loop_src = EMBODIMENT_ROOT / "loop.py"
+        loop_src = LoopSources()
         source = _source_text(loop_src)
         tree = ast.parse(source)
 
@@ -386,7 +387,7 @@ class TestLoopImportPosture:
 
     def test_loop_py_uses_no_popen_or_system_calls(self):
         """AST-based: no os.system, os.popen, or equivalent at runtime."""
-        loop_src = EMBODIMENT_ROOT / "loop.py"
+        loop_src = LoopSources()
         source = _source_text(loop_src)
 
         # Text check is safe here because os.system() would need to be in

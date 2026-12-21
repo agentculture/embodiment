@@ -78,6 +78,7 @@ from embodiment.presence_engine import (
     PresenceTurn,
     build_presence_executor,
 )
+from tests._loop_sources import LoopSources
 
 _ENGINE_SRC = Path(__file__).resolve().parents[1] / "embodiment" / "presence_engine.py"
 
@@ -1649,10 +1650,7 @@ class TestTheTerminalTriggerIsStructurallySingle:
 
     @staticmethod
     def _loop_tree() -> ast.Module:
-        source = (Path(__file__).resolve().parents[1] / "embodiment" / "loop.py").read_text(
-            encoding="utf-8"
-        )
-        return ast.parse(source)
+        return ast.parse(LoopSources().read_text(encoding="utf-8"))
 
     def test_the_drive_end_beat_has_exactly_one_call_site(self):
         tree = self._loop_tree()

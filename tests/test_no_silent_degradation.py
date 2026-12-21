@@ -266,7 +266,9 @@ class TestNoSilentSwallow:
 
     def test_the_loop_swallows_nothing_in_silence(self) -> None:
         """The core seam carries no sanctioned swallow at all, of either tier."""
-        assert not [h for h in SILENT + ABSENT if h.module == "loop.py"]
+        assert not [
+            h for h in SILENT + ABSENT if h.module == "loop.py" or h.module.startswith("loop_")
+        ]
 
 
 # ── 2. the allow-lists cannot rot ─────────────────────────────────────────────
