@@ -130,16 +130,15 @@ import contextlib
 import json
 import os
 import queue
-import re
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections import OrderedDict, deque
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Optional, Sequence, cast
+from typing import Any, Callable, Iterable, Mapping, Optional, cast
 
 from embodiment import memory as memory_module
 from embodiment import mesh_judge, mesh_tools, safe_reason
@@ -255,7 +254,6 @@ from embodiment.daemon.app_http import (
     http_complete,
 )
 from embodiment.daemon.app_lanes import (
-    _MESH_DOWN_STATES,
     _MESH_NOTICES,
     APP_ACTION_RECORD_FORGED,
     APP_ARRIVAL_GUARDED_WRITE,
@@ -282,7 +280,6 @@ from embodiment.daemon.app_lanes import (
     MESH_PENDING_ANSWERS,
     MESH_ROUTE_ROLES,
     MESH_VIA,
-    WINDOW_ACTIONS_PREFIX,
     WINDOW_DERIVED_NOTE,
     AppFactories,
     AppLanes,
@@ -336,7 +333,6 @@ from embodiment.daemon.app_models import (
     MAX_CHAT_RESULTS,
     MEMORY_DEADLINE_EXCEEDED,
     MEMORY_MODE_EXACT,
-    ORIGINAL_ARGUMENTS,
     ORIGINAL_FIELD,
     RECALL_COMFORTABLE_RECORDS,
     RECALL_DEADLINE_CAP_S,
@@ -434,17 +430,68 @@ from embodiment.daemon.app_roles import (
     gateway_seam,
     gateway_summariser,
 )
+from embodiment.daemon.app_sources import (
+    _catalog_entry,
+    _library_code,
+    _LockedSession,
+    _parse_todo_item,
+    _RecordedRetrieve,
+    _typed_sources,
+    _TypedReply,
+    chat_source,
+    library_chat_source,
+    paragraph_anchor,
+    reader_anchor,
+    user_turn_asks,
+)
+from embodiment.daemon.app_status import (
+    _access_status,
+    _drop_archived,
+    _endpoint_degraded,
+    _endpoint_rate_or_none,
+    _http_status,
+    _memory_status,
+    _playback_conditions,
+    _probe,
+    _rendered_ids,
+    _safe_record_id,
+    _semantic_available,
+    _semantic_view,
+    _session_status,
+    _target_verification,
+    access_mode_of,
+    drain_budget_for,
+    recall_mode_from_env,
+)
+from embodiment.daemon.app_turn_helpers import (
+    _actions_trace,
+    _answered,
+    _as_seam,
+    _compose_prompt,
+    _continuation,
+    _fell_back,
+    _logged_field,
+    _logged_persona,
+    _matching_ids,
+    _mesh_addressed,
+    _mesh_health_of,
+    _no_playback,
+    _nobody_holds_the_page,
+    _note_actions,
+    _replay_after_tool_round,
+    _reply_text,
+    _spoken_cut,
+    _stop_after_refusal,
+    _target_trace,
+    _tool_prompts,
+    _voice_final,
+    _whole_message,
+    _with_original,
+)
 from embodiment.daemon.app_turns import (
-    _FORGET_STEMS,
     _LIBRARY_REPLY_MEMORY,
-    _NEGATED_FORGET,
     _RECALL_INDEX_SIZE,
     _TEXT_TURN_MEMORY,
-    FOLLOW_UP_INSTRUCTION,
-    REMAINDER_INSTRUCTION,
-    RESTART_INSTRUCTION,
-    SOURCE_TEXT_MAX_CHARS,
-    SPOKEN_HEADER,
     _ChatTarget,
     _fallback_terms,
     _ForgetTextRefusal,
@@ -481,9 +528,6 @@ from embodiment.daemon.history import (
 from embodiment.daemon.lifecycle import DEFAULT_SHUTDOWN_DEADLINE, ENV_SHUTDOWN_DEADLINE
 from embodiment.daemon.recall_events import (
     PURPOSE_FOLLOW_UP,
-    PURPOSE_REMAINDER,
-    PURPOSE_REPLY,
-    PURPOSE_RESTART,
     BackgroundRecall,
     CompletionRequest,
     Recalled,
@@ -501,14 +545,12 @@ from embodiment.http import server as server_module
 from embodiment.ingest.spool import Spool
 from embodiment.library import conversations as conversations_module
 from embodiment.library import reading as reading_module
-from embodiment.library import retrieve as retrieve_module
 from embodiment.library import tools as library_tools
 from embodiment.library import web as web_module
-from embodiment.library.checklist import parse_checklist, parse_group, recording_id_of
+from embodiment.library.checklist import parse_group, recording_id_of
 from embodiment.library.client import LibraryClient, LibraryConfig, LibraryError
 from embodiment.library.document import Document
 from embodiment.library.index import DocumentIndex
-from embodiment.library.markdown import Limits as MarkdownLimits
 from embodiment.library.markdown import clean_text as markdown_clean_text
 from embodiment.library.retrieve import RetrieveClient
 from embodiment.library.todo_source import UNAVAILABLE as TODOS_UNAVAILABLE
@@ -525,7 +567,7 @@ from embodiment.mesh_client import (
     take_agent_secret,
 )
 from embodiment.perception import perceive
-from embodiment.persona_prompt import compose_base, english_tool_prompts, tool_prompt_language
+from embodiment.persona_prompt import compose_base, tool_prompt_language
 from embodiment.personas import (
     BUILTIN_ID,
     LANGUAGES,
@@ -547,11 +589,11 @@ from embodiment.runs.book import TERMINAL_STATES as RUN_TERMINAL_STATES
 from embodiment.runs.book import RunBook
 from embodiment.runs.config import RunsConfig
 from embodiment.runs.gate import gate_for_gateway
-from embodiment.session import ACTIONS_FIELD, ASK_RECORD_TYPE, PERSONA_FIELD
+from embodiment.session import ASK_RECORD_TYPE, PERSONA_FIELD
 from embodiment.session import STARTED_BY_FIELD as SESSION_STARTED_BY_FIELD
-from embodiment.session import Session, default_ask_detector
+from embodiment.session import Session
 from embodiment.tools import BOUND_REGISTRY_ATTR, ToolRegistry, ToolSpec, bind_tools
-from embodiment.translate import OriginalText, TranslationCache, bind_original, translated_complete
+from embodiment.translate import OriginalText, TranslationCache, translated_complete
 from embodiment.turn import (
     DEGRADED_SEAM_ABORTED,
     FALLBACK_TEXT,
@@ -560,7 +602,7 @@ from embodiment.turn import (
     TurnResult,
 )
 from embodiment.turn import turn as run_one_turn
-from embodiment.voice import Voice, VoiceConfig, http_synthesize, split_sentences
+from embodiment.voice import Voice, VoiceConfig, http_synthesize
 
 __all__ = [
     "APP_SOURCE",
@@ -692,17 +734,22 @@ __all__ = [
     "APP_STREAM_FAILED",
     "BARGE_IN_STOP_MARGIN_S",
     "CHAT_ROUTED_FIELD",
+    "CONVERSATIONS_TOOL_PROMPT",
     "LIBRARY_DOCUMENT_CACHE_ITEMS",
+    "LIBRARY_TOOL_PROMPT",
     "MAX_STREAM_CHARS",
     "PREVIOUS_SOURCES_FOOTER",
     "PREVIOUS_SOURCES_HEADER",
     "SINCE_LINE_PREFIX",
     "STREAM_PUBLISH_INTERVAL_S",
     "STREAM_STEP",
+    "TODOS_TOOL_PROMPT",
     "TODO_CHECK_INTERVAL_S",
     "TODO_ROUND_TRIP_BOUND_S",
+    "WINDOW_DERIVED_NOTE",
     "_wire_tool_arguments",
     "_wire_tool_calls",
+    "library_chat_source",
     "urllib",
 ]
 
@@ -7812,858 +7859,6 @@ class DaemonApp:
         }
 
 
-def _as_seam(complete: Callable[..., Any]) -> Callable[..., Any]:
-    """Accept both seam shapes: ``seam(messages, tools=...)`` and ``f(messages)``."""
-
-    def seam(messages: list[dict[str, Any]], tools: Any = None) -> Any:
-        try:
-            return complete(messages, tools=tools)
-        except TypeError:
-            return complete(messages)
-
-    return seam
-
-
-def _compose_prompt(
-    base: str,
-    window: list[dict[str, str]],
-    recalled: str,
-    tool_prompt: str = "",
-    clock: str = "",
-    continuation: str = "",
-) -> str:
-    """The system prompt for ONE turn: base, clock, tools, the window, then recall.
-
-    *continuation* (t16) is set only for a remainder, restart or follow-up
-    completion: fixed instruction text plus what Gwen already said. Empty —
-    every first reply — leaves the prompt byte-identical to before.
-
-    Recall enters here and nowhere else — :func:`embodiment.memory.render_recalled`
-    has already attributed and fenced it as data. It never enters the user text,
-    because that text is the caller's own words, verbatim (the verbatim invariant).
-
-    *clock* is :func:`clock_line`'s one line, or empty when the clock failed
-    (recorded by the caller). It says what time it is, never who is speaking.
-    """
-    parts = [base]
-    if clock:
-        parts.append(clock)
-    if tool_prompt:
-        # Fixed text, identical for every caller and every identity, so the
-        # absent-identity byte-identity rule is untouched: this says what the
-        # model may DO, never who it is.
-        parts.append(tool_prompt)
-    if window:
-        lines = [WINDOW_HEADER]
-        for message in window:
-            role = str(message.get("role", ""))
-            content = str(message.get("content", ""))
-            lines.append(f"{role}: {content}")
-            actions = message.get(ACTIONS_FIELD)
-            if actions:  # what that turn DID; absent, the prompt is byte-identical
-                lines.append(WINDOW_ACTIONS_PREFIX + "; ".join(map(str, actions)) + "]")
-            if message.get(SESSION_STARTED_BY_FIELD):  # Gwen's paraphrase of an arrival
-                lines.append(WINDOW_DERIVED_NOTE)
-        parts.append("\n".join(lines))
-    if continuation:
-        parts.append(continuation)
-    if recalled:
-        parts.append(recalled)
-    return "\n\n".join(parts)
-
-
-def _tool_prompts(persona: Persona) -> dict[str, str]:
-    """The four tool prompts in *persona*'s prompt language (t11).
-
-    Hebrew is this module's own constants, so the built-in persona's tool text is
-    byte-identical to before; English is :func:`english_tool_prompts`.
-    """
-    if tool_prompt_language(persona) == "he":
-        return {
-            "REMEMBER": REMEMBER_TOOL_PROMPT,
-            "LIBRARY": LIBRARY_TOOL_PROMPT,
-            "CONVERSATIONS": CONVERSATIONS_TOOL_PROMPT,
-            "TODOS": TODOS_TOOL_PROMPT,
-        }
-    return english_tool_prompts(persona)
-
-
-def _spoken_cut(text: str) -> Optional[tuple[int, int]]:
-    """``(characters spoken, characters in the reply)`` when the voice's caps cut
-    *text*, else ``None``. The voice turn splits with :func:`split_sentences`'
-    defaults; the same split with no caps says what the caps dropped."""
-    stripped = text.strip()
-    capped = split_sentences(stripped)
-    whole = split_sentences(stripped, max_reply_chars=len(stripped), max_sentences=len(stripped))
-    said, total = sum(map(len, capped)), sum(map(len, whole))
-    return (said, total) if said < total else None
-
-
-def _logged_persona(path: Any) -> Optional[str]:
-    """The persona id of the newest assistant record in a transcript log, or None.
-
-    How a continued conversation gets its persona back (d5, t11). An unreadable
-    log, or one written before personas, names none — the caller's default holds.
-    """
-    return _logged_field(path, PERSONA_FIELD)
-
-
-def _logged_field(path: Any, name: str) -> Optional[str]:
-    """*name* on the newest assistant record that carries it as text, or None.
-
-    The persona (t11) and the chat role (t12) come back on continue through here.
-    """
-    if not path:
-        return None
-    try:
-        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict) and row.get("role") == "assistant":
-            value = row.get(name)
-            if isinstance(value, str) and value:
-                return value
-    return None
-
-
-def _mesh_addressed(message: MeshMessage) -> bool:
-    """Whether an inbound message is someone talking TO Gwen, so it earns a turn.
-
-    Addressed (a DM, or a line starting with her nick) and not from a ``system-`` nick,
-    which agentirc reserves for the server itself. A notice that only names her is not a
-    turn (t19 live, 2026-10-31: she answered three join notices on #general).
-    """
-    return bool(getattr(message, "addressed", False)) and not message.sender.lower().startswith(
-        "system-"
-    )
-
-
-def _mesh_health_of(state: str) -> Optional[str]:
-    """``"up"`` for a registered client, ``"down"`` for a down state, else ``None``."""
-    if state == "registered":
-        return "up"
-    if state in _MESH_DOWN_STATES:
-        return "down"
-    return None
-
-
-def _matching_ids(records: list[Any], wanted: str) -> list[str]:
-    """Ids of the records whose text, or kept original (``metadata.original``), is
-    exactly *wanted* once normalised (d10; operator, 2026-10-31)."""
-    found: list[str] = []
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        identifier = record.get("id")
-        if not isinstance(identifier, str) or not identifier:
-            continue
-        meta = record.get("metadata")
-        original = meta.get(ORIGINAL_FIELD) if isinstance(meta, dict) else None
-        if wanted in (_normalised_fact(record.get("text")), _normalised_fact(original)):
-            found.append(identifier)
-    return found
-
-
-def _with_original(spec: ToolSpec, pinned: OriginalText) -> ToolSpec:
-    """*spec* with :func:`bind_original` over its :data:`ORIGINAL_ARGUMENTS` (t13).
-
-    A tool not named there is returned unchanged. The registry calls ``fn(**args)``
-    and :func:`bind_original` wraps an ``executor(args)``, so the two are adapted here.
-    """
-    keys = ORIGINAL_ARGUMENTS.get(spec.name)
-    if not keys:
-        return spec
-    inner = spec.fn
-    bound = bind_original(lambda arguments: inner(**arguments), pinned, keys=keys)
-
-    def fn(**arguments: Any) -> Any:
-        return bound(arguments)
-
-    return ToolSpec(
-        name=spec.name,
-        parameters=spec.parameters,
-        fn=fn,
-        description=spec.description,
-        finishes=spec.finishes,
-        codes=spec.codes,
-    )
-
-
-def _note_actions(turn: Any, tool_calls: Iterable[str]) -> None:
-    """Add this completion's tool calls to *turn*'s action labels. ``ask_culture`` is
-    labelled by the poster when it really posted; called without a post, it says so."""
-    for name in tool_calls:
-        if name == mesh_tools.ASK_TOOL:
-            label = "" if turn.mesh_posts else "ask_culture was called; nothing was sent"
-        else:
-            label = f"used {name}"
-        if label and label not in turn.actions:
-            turn.actions.append(label)
-
-
-def _actions_trace(turn: Any) -> dict[str, Any]:
-    """An assistant record's ACTIONS_FIELD (what the turn did), or nothing."""
-    actions = list(getattr(turn, "actions", None) or [])
-    return {ACTIONS_FIELD: actions} if actions else {}
-
-
-def _target_trace(
-    target: Optional[_ChatTarget], translation: Optional[_Translation] = None
-) -> dict[str, Any]:
-    """An assistant record's role/model/host fields (plus the gate when one held, and
-    the translator and both latencies when the turn was translated, t13)."""
-    if target is None:
-        return {}
-    trace = target.trace()
-    if target.gate is not None:
-        trace[VOICE_GATE_FIELD] = target.gate
-    if translation is not None:
-        trace.update(translation.trace())
-    return trace
-
-
-def _stop_after_refusal(
-    complete: Callable[..., Any],
-) -> tuple[Callable[..., Any], list[TextModelUnavailable]]:
-    """*complete*, and a box that holds the chosen role's refusal once it comes.
-
-    After a refusal every further call re-raises it WITHOUT reaching the seam, so a
-    loop that finalizes or a ladder that retries cannot send a second request.
-    """
-    refused: list[TextModelUnavailable] = []
-
-    def guarded(messages: Any, *args: Any, **kwargs: Any) -> Any:
-        if refused:
-            raise refused[0]
-        try:
-            return complete(messages, *args, **kwargs)
-        except TextModelUnavailable as exc:
-            refused.append(exc)
-            raise
-
-    registry = getattr(complete, BOUND_REGISTRY_ATTR, None)
-    if registry is not None:
-        setattr(guarded, BOUND_REGISTRY_ATTR, registry)
-    return guarded, refused
-
-
-def _no_playback() -> None:
-    """A typed turn's ``stop_playback``: there is no speaker to stop."""
-
-
-def _nobody_holds_the_page() -> bool:
-    """A typed turn's ``floor_held``: nobody can talk over a chat page."""
-    return False
-
-
-def _whole_message(text: str) -> list[str]:
-    """A typed turn's ``split``: the whole message is ONE unit, so a late memory
-    is one later chat message, never a reply spliced sentence by sentence."""
-    return [text] if isinstance(text, str) and text.strip() else []
-
-
-def _continuation(request: CompletionRequest) -> str:
-    """The prompt section a non-first completion carries: what was said, and why."""
-    instruction = {
-        PURPOSE_REMAINDER: REMAINDER_INSTRUCTION,
-        PURPOSE_RESTART: RESTART_INSTRUCTION,
-        PURPOSE_FOLLOW_UP: FOLLOW_UP_INSTRUCTION,
-    }.get(request.purpose, "")
-    if not instruction and not request.spoken:
-        return ""
-    lines = [SPOKEN_HEADER, *(f"- {sentence}" for sentence in request.spoken)]
-    if instruction:
-        lines.append(instruction)
-    return "\n".join(lines)
-
-
-def _replay_after_tool_round(first_text: str, request: CompletionRequest) -> str:
-    """A turn that already took a tool round is never regenerated.
-
-    The tool's effect is done (a record written or archived) and the reply is
-    the confirmation that licenses it; running the turn again would run the
-    tool again. So a memory that lands afterwards gets the SAME words: the
-    whole reply before anything was spoken, the unspoken rest of it mid-reply,
-    and nothing for a restart (the reply stands). BackgroundRecall still counts
-    the arrival — and a "regeneration" that changed no word.
-    """
-    if request.purpose == PURPOSE_REPLY:
-        return first_text
-    if request.purpose == PURPOSE_REMAINDER:
-        return " ".join(split_sentences(first_text)[len(request.spoken) :])
-    return ""
-
-
-def _answered(result: TurnResult, refused: bool) -> bool:
-    """A completion answered in its own words: prose, no refusal, no fixed fallback."""
-    spoken = (result.spoken or "").strip()
-    return bool(spoken) and not refused and spoken not in (FALLBACK_TEXT, FALLBACK_TEXT_EN)
-
-
-def _voice_final(final_text: str, outcome: Any) -> str:
-    """A voice turn's last words: ``""`` for a chosen silence (issue 90), else what was
-    said, else the never-silent fallback."""
-    if getattr(outcome, "silent", False):
-        return ""
-    return final_text or " ".join(outcome.spoken) or FALLBACK_TEXT
-
-
-def _reply_text(result: TurnResult) -> str:
-    """*result*'s words for a ``-> str`` seam: a chosen silence as its marker."""
-    return silence_module.SilentReply() if result.silence is not None else result.spoken
-
-
-def _fell_back(result: TurnResult) -> bool:
-    """True when the turn path produced nothing of its own (never-silent fallback)."""
-    return result.spoken == FALLBACK_TEXT and result.degraded
-
-
-@dataclass(frozen=True)
-class _TypedReply:
-    """What :meth:`DaemonApp._run_text_turn` hands :class:`TextTurns`."""
-
-    spoken: str
-    turn_serial: Optional[int] = None
-    #: The turn's reference, written on Gwen's reply row by :class:`TextTurns`.
-    turn_ref: Optional[str] = None
-
-
-class _LockedSession:
-    """The session as :class:`TextTurns` sees it: every write behind the conversation.
-
-    :class:`TextTurns` already holds the conversation (re-entrant) when it
-    writes, so these acquires are immediate; the bound is the backstop that
-    keeps a write from ever waiting unbounded if that invariant breaks. A
-    write that cannot get the conversation raises, which :class:`TextTurns`
-    records as a session failure.
-    """
-
-    def __init__(
-        self,
-        session: Any,
-        lock: Any,
-        timeout: float,
-        persona_id: Optional[Callable[[], Optional[str]]] = None,
-        trace: Optional[Callable[[], dict[str, Any]]] = None,
-        user_extra: Optional[Callable[[], dict[str, Any]]] = None,
-    ) -> None:
-        self._session = session
-        self._lock = lock
-        self._timeout = timeout
-        #: Fields beside a user record (t15: the agent's nick on an agent's turn).
-        self._user_extra = user_extra
-        #: The typed turn's persona snapshot (t11), stamped on its assistant record.
-        self._persona_id = persona_id
-        #: The typed turn's role/model/host (t12), stamped beside it.
-        self._trace = trace
-
-    def _write(self, call: Callable[[], Any]) -> Any:
-        if not self._lock.acquire(timeout=self._timeout):
-            raise TimeoutError("the conversation was busy")
-        try:
-            return call()
-        finally:
-            self._lock.release()
-
-    def add_user(self, text: str, metadata: Any = None) -> Any:
-        extra = self._user_extra() if self._user_extra is not None else {}
-        if extra:
-            metadata = {**dict(metadata or {}), **extra}
-        return self._write(lambda: self._session.add_user(text, metadata=metadata))
-
-    def add_assistant(self, text: str, metadata: Any = None) -> Any:
-        persona_id = self._persona_id() if self._persona_id is not None else None
-        if persona_id is not None and PERSONA_FIELD not in (metadata or {}):
-            metadata = {**dict(metadata or {}), PERSONA_FIELD: persona_id}
-        trace = self._trace() if self._trace is not None else {}
-        if trace and CHAT_ROLE_FIELD not in (metadata or {}):
-            metadata = {**dict(metadata or {}), **trace}
-        return self._write(lambda: self._session.add_assistant(text, metadata=metadata))
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._session, name)
-
-
-def _timestamp_seconds(value: object) -> Optional[int]:
-    """A recording timestamp (``ss``, ``mm:ss`` or ``hh:mm:ss``) as whole seconds.
-
-    The chat page treats a source as a RECORDING when ``start`` is a number,
-    so a pocket timestamp is converted here; anything else is ``None`` — an
-    absent position, never an invented ``0``.
-    """
-    if not isinstance(value, str) or not value:
-        return None
-    parts = value.split(":")
-    if len(parts) > 3 or not all(part.isascii() and part.isdigit() for part in parts):
-        return None
-    seconds = 0
-    for part in parts:
-        seconds = seconds * 60 + int(part)
-    return seconds
-
-
-def chat_source(record: Any) -> dict[str, Any]:
-    """One recalled record as the chat page's source shape. Never raises.
-
-    Provenance goes through :func:`embodiment.memory.recalled_provenance` — the
-    same neutralising funnel as the prompt's header, so the page and the model
-    read one sanitised value. The text goes through memory's one sanitiser and
-    is capped; the page renders all of it with ``textContent`` and marks it
-    untrusted. A room record (Gwen's own, no provenance) is ``source: room``.
-    """
-    try:
-        provenance = memory_module.recalled_provenance(record)
-        text = record.get("text") if isinstance(record, Mapping) else ""
-        # memory's one sanitiser, through its public delegate.
-        clean = memory_module.neutralise_source_text(text, SOURCE_TEXT_MAX_CHARS)
-    except Exception:  # noqa: BLE001  # a hostile record costs its source, never the turn
-        provenance, clean = None, ""
-    out: dict[str, Any] = {
-        "source": "room",
-        "title": "",
-        "date": "",
-        "start": None,
-        "end": None,
-        "section": "",
-        "link": "",
-        "text": clean,
-    }
-    if provenance is None:
-        return out
-    out.update(
-        source=provenance["source"],
-        title=provenance["title"],
-        date=provenance["date"],
-        section=provenance["section"],
-        link=provenance["link"],
-    )
-    if provenance["source"] == "pocket":
-        out["start"] = _timestamp_seconds(provenance["start"])
-        out["end"] = _timestamp_seconds(provenance["end"])
-    return out
-
-
-# ── the library lane's pure helpers (t13) ────────────────────────────────────
-
-
-def user_turn_asks(user_text: object, tool: str, span: object) -> bool:
-    """c31: does the operator's OWN current turn ask for this write?
-
-    ``remember``: the session's explicit-ask detector matches the turn
-    (:func:`embodiment.session.default_ask_detector`). Either tool: the turn
-    carries that tool's stem AND the span the model quoted — the fact, or the
-    record id — occurs in it (NFC, whitespace and case folded). The stem is what
-    makes it an ask: a turn that merely *mentions* "otters" does not ask to forget
-    them, whatever a library page said. Deliberately biased to refusing.
-    """
-    if not isinstance(user_text, str) or not user_text.strip():
-        return False
-    if tool == REMEMBER_TOOL_NAME and _detects_ask(user_text):
-        return True
-    said = _normalised_fact(user_text).casefold()
-    if tool == FORGET_TOOL_NAME:
-        stems = _FORGET_STEMS
-        # "don't forget X" / "אל תשכחי X" asks to KEEP X: never a forget ask.
-        said_for_stems = said
-        for negated in _NEGATED_FORGET:
-            said_for_stems = negated.sub(" ", said_for_stems)
-    else:
-        stems, said_for_stems = _ASK_STEMS, said
-    if not any(stem in said_for_stems for stem in stems):
-        return False
-    wanted = _normalised_fact(span).casefold()
-    return bool(wanted) and wanted in said
-
-
-def _detects_ask(text: str) -> bool:
-    try:
-        return default_ask_detector(text) is not None
-    except Exception:  # noqa: BLE001  # a detector fault is a "no", never a crash
-        return False
-
-
-def library_chat_source(citation: Mapping[str, Any]) -> dict[str, Any]:
-    """One library :class:`~embodiment.library.tools.Citation` as the chat page's source.
-
-    Every field was already neutralised and capped by the tools; ``item_id`` and
-    ``anchor`` let the page open the reader at the cited passage (t7). A retrieved
-    passage also carries ``chunk_no`` and ``chunk_sha`` (embodiment#107); its anchor is
-    resolved against the item's ``/text`` by :meth:`DaemonApp._anchored`.
-    """
-    # A past conversation's citation (d8) says so, so the page opens the conversation
-    # rather than the library reader; anything else is the library.
-    source = citation.get("source")
-    link = str(citation.get("link") or "")
-    chunk_no = citation.get("chunk_no")
-    return {
-        "source": (
-            source
-            if source in (library_tools.CONVERSATION_SOURCE, reading_module.WEB_SOURCE)
-            else library_tools.LIBRARY_SOURCE
-        ),
-        "item_id": str(citation.get("item_id") or ""),
-        "anchor": str(citation.get("anchor") or ""),
-        "title": str(citation.get("title") or ""),
-        "date": str(citation.get("date") or ""),
-        "kind": str(citation.get("kind") or ""),
-        "start": citation.get("start"),
-        "end": citation.get("end"),
-        "section": "",
-        # A fetched source's address, for the page to link out to; http(s) only.
-        "link": link if link.lower().startswith(("http://", "https://")) else "",
-        "text": str(citation.get("text") or ""),
-        "chunk_no": (
-            chunk_no if isinstance(chunk_no, int) and not isinstance(chunk_no, bool) else None
-        ),
-        "chunk_sha": str(citation.get("chunk_sha") or ""),
-    }
-
-
-_ISO_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-_NEWSPAPER_WORDS = ("newspaper", "עיתון")
-
-
-def _library_issue(source: Mapping[str, Any]) -> Optional[str]:
-    """The newspaper issue date a library source cites, or None for any other item.
-
-    An **assumption from the catalog as seen on 2026-10-24**, not a contract: xteink
-    files culture-rules' issues as ``kind=article`` titled "Daily newspaper ...", so
-    an item is an issue when its kind is ``newspaper`` or its title names one; the
-    issue date is the title's ISO date, else the item's ``created_at`` date.
-    """
-    title = str(source.get("title") or "")
-    kind = str(source.get("kind") or "").lower()
-    if kind != "newspaper" and not any(w in title.lower() for w in _NEWSPAPER_WORDS):
-        return None
-    for text in (title, str(source.get("date") or "")):
-        found = _ISO_DATE.search(text)
-        if found:
-            return found.group(1)
-    return None
-
-
-def merge_sources(
-    library: list[dict[str, Any]], recalled: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """The reply's sources: library citations first, in collector order — so the
-    ``[n]`` the model was shown is ``sources[n-1]`` — then recall. A recalled
-    newspaper item from an issue the library also cited is shown once (c38): the
-    library's copy stays, because it carries the reader target."""
-    issues = {issue for issue in (_library_issue(s) for s in library) if issue}
-    kept = [s for s in recalled if not (s.get("source") == "newspaper" and s.get("date") in issues)]
-    return [*library, *kept]
-
-
-def _typed_sources(turn: Any) -> list[dict[str, Any]]:
-    recalled = [chat_source(record) for record in turn.records]
-    collector = getattr(turn, "collector", None)
-    if collector is None:
-        return recalled
-    return merge_sources([library_chat_source(c) for c in collector.sources()], recalled)
-
-
-def _catalog_entry(item: Any) -> dict[str, Any]:
-    """One catalog item as the catalog route's entry. ``indexed`` is True for a kind
-    retrieve can return (the LIBRARY's own index; Gwen keeps none), so the page's "not
-    searchable yet" flag marks the to-do lists and messages retrieve never answers."""
-    meta = _catalog_meta(item)
-    return {**meta, "indexed": meta["kind"] not in retrieve_module.EXCLUDED_KINDS}
-
-
-def _library_code(exc: BaseException) -> str:
-    """A library failure's declared code (``library_unavailable`` when it has none)."""
-    code = getattr(exc, "code", None)
-    return code if isinstance(code, str) and code else LIBRARY_UNAVAILABLE_CODE
-
-
-class _RecordedRetrieve:
-    """The lane's retrieve client with its failures recorded once per transition.
-
-    ``retrieve`` re-raises the client's :class:`LibraryError` after recording it, so
-    the tool answers its fixed fault text and the search route its 503; the client's
-    own counters (calls, calls_ok, failures_by_code) are what status reports.
-    """
-
-    def __init__(self, app: "DaemonApp", inner: Any) -> None:
-        self._app = app
-        self._inner = inner
-
-    def retrieve(
-        self,
-        query: str,
-        k: int,
-        kind: Optional[str] = None,
-        item_ids: Optional[Sequence[Any]] = None,
-    ) -> list[Any]:
-        try:
-            passages = self._inner.retrieve(query, k, kind, item_ids)
-        except LibraryError as exc:
-            self._app._library_outcome("retrieve", _library_code(exc))
-            raise
-        self._app._library_outcome("retrieve", None)
-        return passages
-
-
-def paragraph_anchor(section: int, paragraph: int) -> str:
-    """The reader's anchor for one ``/text`` paragraph: ``s<section>.p<paragraph>``,
-    both 0-based (the positions the reading cursor uses)."""
-    return f"s{int(section)}.p{int(paragraph)}"
-
-
-def reader_anchor(document: Any, chunk: str) -> str:
-    """The anchor of the first paragraph of *document* that matches *chunk* (the
-    matching ``read_passage`` uses), or ``""`` when none does. Never raises."""
-    try:
-        for s, section in enumerate(document.sections):
-            for p, paragraph in enumerate(section.paragraphs):
-                if library_tools.paragraph_matches(paragraph, chunk):
-                    return paragraph_anchor(s, p)
-    except Exception:  # noqa: BLE001  # a malformed document has no anchor
-        return ""
-    return ""
-
-
-def _parse_todo_item(meta: Any, data: bytes) -> list[Any]:
-    """One ``kind=todo`` item's file as its checklist lines (the to-do source's parser).
-
-    UTF-8 or it raises (the source counts ``todo_parse_failed`` and keeps the last
-    good version); lines past the Markdown reader's line cap are not read, and each
-    line's text goes through the reader's cleaner (tags, entities, the line cap).
-    """
-    limits = MarkdownLimits()
-    text = bytes(data).decode("utf-8")
-    bounded = "\n".join(text.splitlines()[: limits.max_lines])
-    return parse_checklist(bounded, markdown_clean_text)
-
-
-def _access_status(
-    config: AppConfig, http: Optional[dict[str, Any]]
-) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
-    """ONE access block: the daemon's mode plus the guard's counters (t5), lifted out
-    of the server's status so ``/api/status`` never carries two that disagree."""
-    access: dict[str, Any] = {"mode": config.access_mode}
-    if not http or not isinstance(http.get("access"), dict):
-        return access, http
-    http = dict(http)
-    counters = http.pop("access")
-    for key in ("admitted", "refused_by_code"):
-        if key in counters:
-            access[key] = counters[key]
-    return access, http
-
-
-def drain_budget_for(poll_interval_s: object) -> float:
-    """One drain pass's budget: :func:`drain.budget_for` of the heartbeat, floored.
-
-    The floor is two of the drain's own minimum record budgets. Without it a
-    fast heartbeat (a 0.01 s poll gives 0.005 s) is a budget in which no record
-    can ever START — a drain that runs every tick and applies nothing, with
-    every counter looking healthy (CLAUDE.md lesson 3). The floor costs the
-    heartbeat nothing: the pass runs on the drain worker, not in ``pump``.
-    """
-    try:
-        interval = float(poll_interval_s)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        interval = AppConfig.poll_interval_s
-    return max(drain_module.budget_for(interval), 2 * drain_module.MIN_RECORD_BUDGET_S)
-
-
-def access_mode_of(verifier: object) -> str:
-    """``off`` / ``on`` / ``incomplete`` for what :func:`verifier_from_env` returned."""
-    if verifier is None:
-        return ACCESS_MODE_OFF
-    if isinstance(verifier, access_module.AccessVerifier):
-        return ACCESS_MODE_ON
-    return ACCESS_MODE_INCOMPLETE
-
-
-def recall_mode_from_env(value: Optional[str]) -> tuple[str, bool]:
-    """``(mode, known)``: the configured recall mode, semantic unless told keyword."""
-    raw = (value or "").strip().lower()
-    if not raw:
-        return RECALL_MODE_SEMANTIC, True
-    if raw in RECALL_MODES:
-        return raw, True
-    return RECALL_MODE_SEMANTIC, False
-
-
-def _semantic_view(status: Optional[dict[str, Any]]) -> tuple[bool, Optional[tuple[int, int]]]:
-    """From ``RoomMemory.status()``: (semantic configured, (query embeds, candidates)).
-
-    *candidates* is ``cached_hits + uncached_skipped`` — every active record a
-    scored recall enumerated. The pair is ``None`` when the counters are absent
-    or not counts. Never raises.
-    """
-    if not isinstance(status, dict):
-        return False, None
-    embedder = status.get("embedder")
-    configured = isinstance(embedder, dict) and embedder.get("configured") is True
-    counters = status.get("semantic")
-    if not isinstance(counters, dict):
-        return configured, None
-    values = [counters.get(k) for k in ("query_embeds", "cached_hits", "uncached_skipped")]
-    if not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
-        return configured, None
-    return configured, (values[0], values[1] + values[2])
-
-
-def _probe(subject: Any) -> Optional[dict[str, Any]]:
-    """``subject.status()`` if it has one, else ``None``. Never raises."""
-    if subject is None:
-        return None
-    try:
-        probe = getattr(subject, "status", None)
-        if not callable(probe):
-            return None
-        result = probe()
-    except Exception:  # noqa: BLE001  # a sub-status that fails is reported as unavailable
-        return {"unavailable": True}
-    return result if isinstance(result, dict) else {"unavailable": True}
-
-
-def _memory_status(memory: Any) -> dict[str, Any]:
-    """The store counters ``CLAUDE.md`` requires a host to be able to see.
-
-    ``store_root_is_symlink`` is a BOOL and the rest are counts, so the two
-    are coerced separately: reporting a planted symlink as the integer ``1``
-    (or, worse, as ``None`` because it failed an ``isinstance(int)`` check)
-    would be a tampered store reported as an ordinary one.
-    """
-    counters = (
-        "store_permission_failures",
-        "store_symlinks_skipped",
-        "store_non_files_skipped",
-        "pending",
-        "abandoned_dropped",
-    )
-    out: dict[str, Any] = {}
-    for name in counters:
-        try:
-            value = getattr(memory, name, None)
-        except Exception:  # noqa: BLE001  # a counter probe is not trusted either
-            value = None
-        out[name] = value if isinstance(value, int) and not isinstance(value, bool) else None
-    try:
-        flag = getattr(memory, "store_root_is_symlink", None)
-    except Exception:  # noqa: BLE001  # a probe that fails cannot clear the store
-        flag = None
-    out["store_root_is_symlink"] = flag if isinstance(flag, bool) else None
-    try:
-        out["scope"] = str(getattr(memory, "scope", ""))
-        out["data_dir"] = str(getattr(memory, "data_dir", ""))
-    except Exception:  # noqa: BLE001  # a path probe that fails is reported as unknown
-        out["scope"] = out.get("scope", "")
-        out["data_dir"] = ""
-    return out
-
-
-def _endpoint_rate_or_none(endpoint: Any) -> Optional[int]:
-    """What the endpoint says it delivers, for ``status``. Never raises.
-
-    The catch is narrow on purpose: an endpoint with no ``sample_rate``, or
-    one whose value is not a number, is honestly *unknown* and reports as
-    ``None``. Anything else a property does is a fault rather than an absence,
-    and belongs to :meth:`DaemonApp.status`'s own recorded catch — reporting
-    it as "unknown" here would be exactly the silent degradation this package
-    forbids.
-    """
-    if endpoint is None:
-        return None
-    try:
-        rate = int(endpoint.sample_rate)
-    except (AttributeError, TypeError, ValueError):
-        return None
-    return rate if rate > 0 else None
-
-
-def _target_verification(endpoint: Any) -> dict[str, Any]:
-    """The endpoint's verdict on whether its streams reached the right node.
-
-    Four fields, two questions, and the difference between them matters:
-
-    * ``capture_target`` / ``playback_target`` — **was this target checked at
-      all?** Always a plain bool. This is what ``status()["ear"]["endpoint"]``'s
-      ``device`` cannot tell a reader: that field is the ALSA card index, which
-      after t7 round 7 is no longer what reaches ``pw-record --target`` on the
-      pipewire path. A reader wanting "is this ear pointed at something that
-      was verified" reads these, and never has to interpret a device string.
-    * ``capture_target_verified`` / ``playback_target_verified`` — **and did
-      it land there?** ``True``/``False`` once asked; ``None`` when it was not
-      asked at all (a browser ear, a :class:`NullEndpoint`, or a player that
-      has not started). ``None`` is "not applicable", which is a different
-      claim from ``False`` — "asked, and it is linked somewhere else".
-    * ``capture_target_ambiguous_count`` / ``playback_target_ambiguous_count``
-      — **how often the question could not be answered** (t7 round 10): a
-      name match refused because the pipewire dump had not settled, which is
-      what the acoustic self-test produces when the monitor's own stream runs
-      beside Gwen's player. ``None`` from an endpoint that does not count
-      them. A non-zero count beside a ``True`` verdict is still worth seeing:
-      it says the answer took more than one look.
-
-    The node NAME is never copied into any of them: a target is reported as a
-    boolean or a count, and the name stays inside the endpoint that resolved
-    it. Never raises.
-    """
-    probed = _probe(endpoint) or {}
-    out: dict[str, Any] = {}
-    for key in ("playback_target_verified", "capture_target_verified"):
-        value = probed.get(key)
-        verdict = value if isinstance(value, bool) else None
-        out[key] = verdict
-        out[key.replace("_verified", "")] = verdict is not None
-    for key in ("playback_target_ambiguous_count", "capture_target_ambiguous_count"):
-        count = probed.get(key)
-        out[key] = count if isinstance(count, int) and not isinstance(count, bool) else None
-    return out
-
-
-def _drop_archived(records: list[Any]) -> tuple[list[Any], int]:
-    """``(kept, hidden)``: every record whose ``lifecycle`` is archived, removed.
-
-    Reads eidetic's own field and value (``continuity.LIFECYCLE_ARCHIVED``);
-    a record that is not a mapping is kept for :func:`render_recalled` to
-    render as explicitly empty, as before.
-    """
-    kept: list[Any] = []
-    hidden = 0
-    for record in records:
-        if (
-            isinstance(record, Mapping)
-            and record.get("lifecycle") == memory_module.continuity.LIFECYCLE_ARCHIVED
-        ):
-            hidden += 1
-            continue
-        kept.append(record)
-    return kept, hidden
-
-
-def _rendered_ids(records: list[Any]) -> tuple[str, ...]:
-    """The ids of the records that went into a prompt. Ids only, never text."""
-    out: list[str] = []
-    for record in records:
-        if not isinstance(record, Mapping):
-            continue
-        identifier = _safe_record_id(record.get("id"))
-        if identifier:
-            out.append(identifier)
-    return tuple(out)
-
-
-def _safe_record_id(value: object) -> str:
-    """A recalled record's id, restricted to the charset ids are allowed.
-
-    A record id comes out of a store every agent on this host can write to, so
-    it is untrusted text until it is restricted — the same rule the rest of
-    this module applies to any id it reports.
-    """
-    return _safe_name(value)
-
-
 def _env_flag(value: Optional[str]) -> bool:
     """An env var read as a flag. Only an explicit yes is a yes."""
     return str(value or "").strip().lower() in ("1", "true", "yes", "on")
@@ -8747,118 +7942,6 @@ def loopback_origin_hosts(port: int) -> tuple[str, ...]:
             if form not in out:
                 out.append(form)
     return tuple(out)
-
-
-def _playback_conditions(endpoint: Any) -> dict[str, Any]:
-    """What the sink's own volume lane says (t7 round 8). Status only.
-
-    Reported, never acted on: this module changes nobody's volume, and a sink
-    the operator has turned down is a fact about the room rather than a fault
-    in the daemon. ``None`` throughout for an endpoint that does not report
-    these — a browser ear, a :class:`NullEndpoint`, or a non-pipewire backend
-    — which is "cannot say", not "fine". Never raises.
-    """
-    probed = _probe(endpoint) or {}
-    volume = probed.get("playback_volume")
-    muted = probed.get("playback_muted_by_system")
-    latency = probed.get("playback_latency_ms")
-    return {
-        "playback_volume": float(volume) if isinstance(volume, (int, float)) else None,
-        "playback_muted_by_system": muted if isinstance(muted, bool) else None,
-        "playback_latency_ms": latency if isinstance(latency, (int, float)) else None,
-    }
-
-
-def _http_status(server: Any, config: AppConfig) -> Optional[dict[str, Any]]:
-    """The server's own status, passed through whole, plus the bind it was asked for.
-
-    t16's status already carries ``bind``/``public_bind`` and round 4's
-    control counters (``controls_inflight``, ``controls_timed_out``,
-    ``controls_refused_busy``, ``control_timeout_s``), so nothing is copied
-    field by field — a server that gains a counter gains it here for free.
-    What only this module knows is how many extra hosts the guard was
-    configured with. The host NAMES are not reported and the install secret
-    never appears anywhere: a count answers "is the allow-list what I set?"
-    without publishing the operator's tailnet address to every dashboard
-    viewer.
-    """
-    probed = _probe(server)
-    configured = {
-        "configured_bind": config.bind,
-        "bind_public": bool(config.bind_public),
-        "allowed_hosts": len(config.allowed_hosts),
-        # Whether a Host is public at all — the name itself is not published,
-        # for the same reason the allow-list is a count.
-        "public_hostname_configured": bool(config.public_hostname),
-        # True when the browser will withhold what the cookie rule needs —
-        # see the module docstring's "Reaching the dashboard from another
-        # device". Not a fault, and not something this daemon can fix from
-        # its side: it says "put TLS in front of me".
-        "secure_context_required": not server_module.is_loopback_address(config.bind),
-    }
-    if probed is None:
-        return {**configured, "running": False}
-    return {**probed, **configured}
-
-
-def _endpoint_degraded(endpoint: Any) -> Optional[bool]:
-    """Whether the attached endpoint reports ANY degradation about itself."""
-    if endpoint is None:
-        return None
-    probed = _probe(endpoint) or {}
-    return any(
-        isinstance(probed.get(key), dict) and probed[key].get("code")
-        for key in ("degradation", "degradation_in", "degradation_out")
-    )
-
-
-def _semantic_available(memory: Any) -> bool:
-    """Whether the LAST recall actually ran semantic.
-
-    Not a claim about what the rig could do: the embedder is down on this rig,
-    eidetic falls back to lexical SILENTLY (``CLAUDE.md``, C3), and this field
-    exists so a host reads the mode that was actually in effect rather than
-    the one that was asked for.
-    """
-    try:
-        return bool(getattr(memory, "last_recall_mode", None) == "semantic")
-    except Exception:  # noqa: BLE001  # a probe that fails means "we cannot claim it"
-        return False
-
-
-def _session_status(session: Any) -> Optional[dict[str, Any]]:
-    """The session's own counters, INCLUDING its transcript log's.
-
-    The transcript log is the wave-1 obligation carried into t15: a private,
-    size-bounded, per-session file that the host must be able to see the
-    state of — its path, whether it is persistent, what it has had to evict.
-    Reporting the session without it made "no transcript was ever written" a
-    fact nothing could show.
-    """
-    if session is None:
-        return None
-    try:
-        log = getattr(session, "transcript", None)
-        transcript = _probe(log)
-        if transcript is not None:
-            # t4's own counters say what the log has had to drop; the path
-            # and persistence say whether there IS a log, which is the fact
-            # the live runs needed and nothing reported.
-            path = getattr(log, "path", None)
-            transcript = {
-                **transcript,
-                "path": str(path) if path is not None else None,
-                "persistent": bool(getattr(log, "persistent", False)),
-                "max_bytes": int(getattr(log, "max_bytes", 0) or 0),
-            }
-        return {
-            "turns_seen": int(session.turns_seen),
-            "closed": bool(session.closed),
-            "degradation_counts": dict(session.degradation_counts),
-            "transcript": transcript,
-        }
-    except Exception:  # noqa: BLE001  # a session probe that fails is reported as unavailable
-        return {"unavailable": True}
 
 
 #: The vector cache's directory under the state dir. 0700, its file 0600 (t4).
