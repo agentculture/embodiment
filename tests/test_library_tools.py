@@ -44,7 +44,9 @@ def test_the_module_never_formats_the_fence_itself():
     render_recalled is the one prompt formatter; a second one in this module is
     how an unquoted path would appear.
     """
-    tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+    paths = sorted(MODULE_PATH.parent.glob("tools*.py"))  # the code moved into tools_*.py
+    parts = [ast.parse(path.read_text(encoding="utf-8")) for path in paths]
+    tree = ast.Module(body=[s for part in parts for s in part.body], type_ignores=[])
     banned = {"KNOWLEDGE_ATTRIBUTION", "BEGIN_MARK", "END_MARK", "QUOTE", "_neutralise"}
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
