@@ -54,9 +54,34 @@ def _all_imports(path: Path) -> list[str]:
     return names
 
 
+def _contract_files() -> list[Path]:
+    """``contract.py`` and the ``contract_*.py`` siblings it re-exports from."""
+    return [Path(contract.__file__), *sorted(PACKAGE_ROOT.glob("contract_*.py"))]
+
+
+def _allowed(path: Path, *, anywhere: bool) -> None:
+    """Stdlib only, except that the contract's own siblings may import each other."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    nodes = ast.walk(tree) if anywhere else tree.body
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            modules = [node.module]
+        else:
+            continue
+        for module in modules:
+            top = module.split(".")[0]
+            assert (
+                top in sys.stdlib_module_names
+                or top == "__future__"
+                or module.startswith("embodiment.contract_")
+            ), (path.name, module)
+
+
 def test_contract_imports_stdlib_only() -> None:
-    for name in _module_level_imports(Path(contract.__file__)):
-        assert name in sys.stdlib_module_names or name == "__future__", name
+    for path in _contract_files():
+        _allowed(path, anywhere=False)
 
 
 def test_no_embodiment_module_imports_colleague() -> None:
@@ -65,8 +90,8 @@ def test_no_embodiment_module_imports_colleague() -> None:
 
 
 def test_contract_module_has_no_lazy_third_party_import() -> None:
-    for name in _all_imports(Path(contract.__file__)):
-        assert name in sys.stdlib_module_names or name == "__future__", name
+    for path in _contract_files():
+        _allowed(path, anywhere=True)
 
 
 # --- constants ------------------------------------------------------------
