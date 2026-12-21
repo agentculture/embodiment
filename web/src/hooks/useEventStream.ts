@@ -47,6 +47,7 @@ import {
 } from "./eventStreamReducer";
 import { routeEnvelope } from "./eventStreamRouting";
 import { fetchStatus, type StatusEnvelopeResponse } from "../api/control";
+import { deviceEarPathOf } from "../api/realtimeSettings";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "unauthorized";
 
@@ -97,6 +98,8 @@ export interface EventStreamSnapshot {
   /** `status()["speech_to_speech"]["role"]` when the daemon reports one;
    *  null otherwise. Informational only: s2s is never enabled this cycle. */
   s2sRole: string | null;
+  /** `GET /api/status`'s device ear route (d8): a same-origin path while the lane is on. */
+  deviceEarPath?: string | null;
   /**
    * Re-fetch `GET /api/status` and reseed `mic`/`clients`/`recallStatusMode`
    * from it. Called automatically on every successful (re)connect; the
@@ -241,6 +244,7 @@ export function useEventStream(
           configuredMode: daemon.recall?.configured_mode ?? null,
           s2sRole:
             typeof daemon.speech_to_speech?.role === "string" ? daemon.speech_to_speech.role : null,
+          deviceEarPath: deviceEarPathOf(daemon),
         });
       } catch {
         // GET /api/status failing is not fatal to an already-open stream —
@@ -334,6 +338,7 @@ export function useEventStream(
     recallStatusMode: data.recallStatusMode,
     recallConfiguredMode: data.recallConfiguredMode,
     s2sRole: data.s2sRole,
+    deviceEarPath: data.deviceEarPath,
     refreshStatus,
   };
 }

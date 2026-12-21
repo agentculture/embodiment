@@ -34,6 +34,7 @@ import { AppHeader } from "./components/AppHeader";
 import { AskWorkspace } from "./components/AskWorkspace";
 import { LibraryView } from "./components/LibraryView";
 import { LiveControl, type WaveformOptions } from "./components/LiveControl";
+import { useDeviceEar } from "./hooks/useDeviceEar";
 import { StatusDrawer } from "./components/StatusDrawer";
 import { Welcome } from "./components/Welcome";
 import { PageViews } from "./components/PageViews";
@@ -106,6 +107,8 @@ export default function App({
   // string when attached and JSON null when not.
   const voiceOn = stream.mic ? stream.mic.data.ear !== null : false;
   const micHot = stream.mic ? Boolean(stream.mic.data.hot) : null;
+  // Device voice (d8): off the loopback origin, with the lane on, Live is this device.
+  const device = useDeviceEar(stream.deviceEarPath);
 
   // Personas and the models lobes serves feed the settings row under the dock; what the
   // operator picks rides with every turn of this conversation (gwen-pm t16).
@@ -233,6 +236,7 @@ export default function App({
       appliedSecret={appliedSecret}
       stream={stream}
       waveformOptions={waveformOptions}
+      device={device}
     />
   );
 

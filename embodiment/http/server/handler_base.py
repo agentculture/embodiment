@@ -27,6 +27,7 @@ from embodiment.http.server.codes import (
     STREAM_ROUTE,
     UNKNOWN_ROUTE_TEXT,
 )
+from embodiment.http.server.ear import EAR_ROUTE
 from embodiment.http.server.util import _is_library_route, _under
 from embodiment.safe_reason import describe_exception
 
@@ -108,6 +109,9 @@ class _HandlerBase:
             return True
         if route in _CONTROL_ROUTES:
             self._control_or_text(route, method)
+            return True
+        if route == EAR_ROUTE:
+            self._ear_route(method)
             return True
         if route.startswith("/api/"):
             self._refuse_unread(404, "http-unknown-route", UNKNOWN_ROUTE_TEXT)

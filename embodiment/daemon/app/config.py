@@ -137,6 +137,12 @@ class AppConfig:
     run_claim_check: bool = False
     #: Whether the setting above was unset or a word it knows (status shows it).
     run_claim_check_valid: bool = True
+    #: Device voice (owner decision d8): OFF unless ``EMBODIMENT_DEVICE_VOICE=on``. On, the
+    #: dashboard serves ``GET /api/ear`` and a page off loopback uses its own device's mic
+    #: and speaker as the ear (:mod:`embodiment.daemon.device_voice`).
+    device_voice: bool = False
+    #: Whether the setting above was unset or a word it knows (status shows it).
+    device_voice_valid: bool = True
     http_enabled: bool = True
     bind: str = "127.0.0.1"
     port: int = server_module.DEFAULT_PORT

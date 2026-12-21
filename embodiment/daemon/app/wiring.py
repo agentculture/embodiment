@@ -11,6 +11,7 @@ from embodiment.daemon.app.dx.barge import _BargeMixin
 from embodiment.daemon.app.dx.capture import _CaptureMixin
 from embodiment.daemon.app.dx.chat import _ChatMixin
 from embodiment.daemon.app.dx.dashboard import _DashboardMixin
+from embodiment.daemon.app.dx.device_ear import _DeviceEarMixin
 from embodiment.daemon.app.dx.drain import _DrainMixin
 from embodiment.daemon.app.dx.ears import _EarsMixin
 from embodiment.daemon.app.dx.init import _InitMixin
@@ -46,6 +47,7 @@ class DaemonApp(
     _RecordMixin,
     _LifecycleMixin,
     _EarsMixin,
+    _DeviceEarMixin,
     _CaptureMixin,
     _TurnMixin,
     _SeamsMixin,

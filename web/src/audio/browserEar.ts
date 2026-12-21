@@ -24,11 +24,11 @@
 // source is actually in effect -- the same "observable, not merely correct"
 // requirement `remote.py` states of itself on the server side.
 //
-// No UI wires this module to a control in v1: the operator's decision is
-// that the phone is control + text, not voice, so `BrowserEar` stays a
-// standalone module with no on-screen toggle to start/stop it (t18 round 2,
-// accepted as-is by the coordinator; nothing here is unfinished on that
-// account).
+// Device voice (owner decision d8, 2026-12-21) wires it to the Live button:
+// `audio/deviceEar.ts` drives it against the daemon's same-origin `/api/ear`
+// relay, off by default (`EMBODIMENT_DEVICE_VOICE`). The relay drops the auth
+// message this module sends first and authenticates to the endpoint itself,
+// so the page sends an empty secret and never holds the endpoint's.
 
 import type { AudioContextLike } from "./lobes/audio-graph";
 import { MicCapture, type MicCaptureState, type MicStateDetail } from "./lobes/mic-capture";

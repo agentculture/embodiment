@@ -110,6 +110,10 @@ class Controls:
     #: ``{"ok": True, "conversation_id", "exists", "live"}`` or ``{"ok": False, "code",
     #: "http_status"}``. Unbound: 503 ``arrivals-default-not-configured``.
     arrivals_default_get: Optional[Callable[[], dict[str, Any]]] = None
+    #: Device voice (d8; :mod:`embodiment.http.server.ear`): ``device_ear() -> {"ok": True,
+    #: "lease"}`` or ``{"ok": False, "code", "http_status"}``. Called on the relay's own
+    #: request thread. Unbound (the lane off): ``GET /api/ear`` is the unknown-route 404.
+    device_ear: Optional[Callable[[], dict[str, Any]]] = None
     arrivals_default_move: Optional[Callable[[str], dict[str, Any]]] = None
     arrivals_default_new: Optional[Callable[[], dict[str, Any]]] = None
     arrivals_default_live: Optional[Callable[[], dict[str, Any]]] = None

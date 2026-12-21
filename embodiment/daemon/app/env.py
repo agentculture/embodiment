@@ -18,6 +18,7 @@ from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import arrival_voice as arrival_voice_module
 from embodiment.daemon import context_strip as context_strip_module
+from embodiment.daemon import device_voice as device_voice_module
 from embodiment.daemon import push_relay as push_relay_module
 from embodiment.daemon.app.codes import APP_BOOTSTRAP_DEGRADED, _describe
 from embodiment.daemon.app.config import AppConfig
@@ -354,6 +355,12 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         ),
         run_claim_check_valid=run_claims_module.claim_check_switch_valid(
             os.environ.get(run_claims_module.ENV_RUN_CLAIM_CHECK)
+        ),
+        device_voice=device_voice_module.device_voice_switch(
+            os.environ.get(device_voice_module.ENV_DEVICE_VOICE)
+        ),
+        device_voice_valid=device_voice_module.device_voice_switch_valid(
+            os.environ.get(device_voice_module.ENV_DEVICE_VOICE)
         ),
     )
 

@@ -582,6 +582,17 @@ button.source-open:hover { border-color: var(--cobalt); box-shadow: var(--shadow
   content: ""; position: absolute; inset: -6px; border-radius: 50%;
   border: 2px solid var(--cobalt); opacity: 0; pointer-events: none;
 }
+/* device voice (d8): which ear, one word and a dot under the Live button */
+.ear-tag {
+  position: absolute; inset-block-end: -9px; inset-inline-start: 50%; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 0.25rem; padding-inline: 0.35rem;
+  border: 1px solid var(--rule); border-radius: 999px; background: var(--sheet);
+  color: var(--quiet); font-size: 0.66rem; line-height: 1.4; white-space: nowrap; pointer-events: none;
+}
+.ear-tag__dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--tape); }
+.ear-tag[data-tone="on"] .ear-tag__dot { background: var(--good); }
+.ear-tag[data-tone="wait"] .ear-tag__dot { background: var(--cobalt); }
+.ear-tag[data-tone="warn"] .ear-tag__dot { background: var(--warning); }
 /* the level trace stays mounted for the live/idle state but is not drawn */
 .live-wrap .strip {
   position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
