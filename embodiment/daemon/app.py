@@ -128,7 +128,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import queue
 import threading
 import time
@@ -148,12 +147,10 @@ from embodiment import voice_latency as voice_latency_module
 from embodiment.arrivals import inlet as inlet_module
 from embodiment.arrivals.default import DEFAULT_NAME as DEFAULT_CONVERSATION_NAME
 from embodiment.arrivals.default import DefaultConversation
-from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.audio.endpoint import SAMPLE_RATE_HZ as PLAYBACK_RATE_HZ
 from embodiment.audio.endpoint import NullEndpoint
 from embodiment.audio.features import FeatureExtractor
-from embodiment.bus import MESH_EVENTS, Bus, fold_degradation
-from embodiment.capabilities import CapabilitiesPoller
+from embodiment.bus import MESH_EVENTS, fold_degradation
 from embodiment.contract import ModelResponse
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import arrival_voice as arrival_voice_module
@@ -242,6 +239,18 @@ from embodiment.daemon.app_config import (
     _EarsSession,
     _Heard,
 )
+from embodiment.daemon.app_env import (
+    VECTOR_DIRNAME,
+    _config_from_env,
+    _runs_lane_from_env,
+    allowed_origins_for,
+    guard_host_of,
+    inlet_credential_for,
+    loopback_origin_hosts,
+    parse_allowed_hosts,
+    retire_library_index,
+    speaker_role_from_env,
+)
 from embodiment.daemon.app_http import (
     APP_STREAM_FAILED,
     MAX_STREAM_CHARS,
@@ -299,10 +308,8 @@ from embodiment.daemon.app_library import (
     LIBRARY_ANCHOR_BUDGET_S,
     LIBRARY_CATALOG_INTERVAL_S,
     LIBRARY_CATCH_UP_S,
-    LIBRARY_DIRNAME,
     LIBRARY_DOCUMENT_CACHE_ITEMS,
     LIBRARY_GUARDED_REASON,
-    LIBRARY_INDEX_NAME,
     LIBRARY_SEARCH_LIMIT,
     LIBRARY_UNAVAILABLE_CODE,
     NEW_CONVERSATION_WAIT_S,
@@ -317,6 +324,7 @@ from embodiment.daemon.app_library import (
     _TodosUnavailable,
     build_library_lane,
 )
+from embodiment.daemon.app_main import main
 from embodiment.daemon.app_models import (
     APP_CHAT_TURN_FAILED,
     APP_RECALL_LEXICAL_BLIND,
@@ -525,7 +533,7 @@ from embodiment.daemon.history import (
     stamp,
     stamps,
 )
-from embodiment.daemon.lifecycle import DEFAULT_SHUTDOWN_DEADLINE, ENV_SHUTDOWN_DEADLINE
+from embodiment.daemon.lifecycle import DEFAULT_SHUTDOWN_DEADLINE
 from embodiment.daemon.recall_events import (
     PURPOSE_FOLLOW_UP,
     BackgroundRecall,
@@ -536,36 +544,25 @@ from embodiment.daemon.recall_events import (
     UnpromptedEvent,
 )
 from embodiment.daemon.recordings import RECORDINGS_DIRNAME, RecordingStore, UtteranceTap
-from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState, resolve_state_dir
+from embodiment.daemon.state import SESSIONS_DIRNAME, DaemonState
 from embodiment.daemon.text_turns import TextTurns, TextTurnsConfig
 from embodiment.daemon.todos import BY_OPERATOR, valid_todo_id
-from embodiment.http import access as access_module
-from embodiment.http import guard as guard_module
 from embodiment.http import server as server_module
-from embodiment.ingest.spool import Spool
 from embodiment.library import conversations as conversations_module
 from embodiment.library import reading as reading_module
 from embodiment.library import tools as library_tools
 from embodiment.library import web as web_module
 from embodiment.library.checklist import parse_group, recording_id_of
-from embodiment.library.client import LibraryClient, LibraryConfig, LibraryError
+from embodiment.library.client import LibraryError
 from embodiment.library.document import Document
-from embodiment.library.index import DocumentIndex
 from embodiment.library.markdown import clean_text as markdown_clean_text
-from embodiment.library.retrieve import RetrieveClient
 from embodiment.library.todo_source import UNAVAILABLE as TODOS_UNAVAILABLE
 from embodiment.library.todo_source import TodoSource
-from embodiment.memory import PRIVATE, RoomMemory, SemanticRecall, render_recalled
-from embodiment.mesh_asks import ASKS_NAME, EXPIRED
+from embodiment.memory import PRIVATE, render_recalled
+from embodiment.mesh_asks import EXPIRED
 from embodiment.mesh_asks import MAX_TEXT_CHARS as MESH_MAX_TEXT_CHARS
-from embodiment.mesh_asks import REFUSE_RATE, THREAD_PREFIX, AskBook
-from embodiment.mesh_client import (
-    MeshClient,
-    MeshConfig,
-    MeshMessage,
-    PresenceGauge,
-    take_agent_secret,
-)
+from embodiment.mesh_asks import REFUSE_RATE, THREAD_PREFIX
+from embodiment.mesh_client import MeshClient, MeshMessage, PresenceGauge
 from embodiment.perception import perceive
 from embodiment.persona_prompt import compose_base, tool_prompt_language
 from embodiment.personas import (
@@ -584,11 +581,8 @@ from embodiment.runs import lane as runs_lane_module
 from embodiment.runs import replies as runs_replies
 from embodiment.runs import tool as runs_tool_module
 from embodiment.runs import words as runs_words_module
-from embodiment.runs.book import RUNS_NAME
 from embodiment.runs.book import TERMINAL_STATES as RUN_TERMINAL_STATES
-from embodiment.runs.book import RunBook
 from embodiment.runs.config import RunsConfig
-from embodiment.runs.gate import gate_for_gateway
 from embodiment.session import ASK_RECORD_TYPE, PERSONA_FIELD
 from embodiment.session import STARTED_BY_FIELD as SESSION_STARTED_BY_FIELD
 from embodiment.session import Session
@@ -602,7 +596,6 @@ from embodiment.turn import (
     TurnResult,
 )
 from embodiment.turn import turn as run_one_turn
-from embodiment.voice import Voice, VoiceConfig, http_synthesize
 
 __all__ = [
     "APP_SOURCE",
@@ -731,25 +724,40 @@ __all__ = [
     "main",
     # Re-exported: importers and tests reach these through this module, and
     # the code that used them here moved to the app_* modules beside it.
+    "APP_LIBRARY_INDEX_RETIRED",
     "APP_STREAM_FAILED",
     "BARGE_IN_STOP_MARGIN_S",
     "CHAT_ROUTED_FIELD",
     "CONVERSATIONS_TOOL_PROMPT",
+    "ConversationLane",
+    "ENV_LISTEN_ON_START",
     "LIBRARY_DOCUMENT_CACHE_ITEMS",
     "LIBRARY_TOOL_PROMPT",
     "MAX_STREAM_CHARS",
+    "MESH_JUDGE_ROLE",
+    "MeshClient",
     "PREVIOUS_SOURCES_FOOTER",
     "PREVIOUS_SOURCES_HEADER",
+    "PresenceGauge",
+    "RealtimeConfig",
+    "RealtimeEars",
     "SINCE_LINE_PREFIX",
     "STREAM_PUBLISH_INTERVAL_S",
     "STREAM_STEP",
     "TODOS_TOOL_PROMPT",
     "TODO_CHECK_INTERVAL_S",
     "TODO_ROUND_TRIP_BOUND_S",
+    "VECTOR_DIRNAME",
     "WINDOW_DERIVED_NOTE",
+    "_config_from_env",
+    "_runs_lane_from_env",
     "_wire_tool_arguments",
     "_wire_tool_calls",
+    "build_library_lane",
+    "inlet_credential_for",
     "library_chat_source",
+    "parse_allowed_hosts",
+    "retire_library_index",
     "urllib",
 ]
 
@@ -7857,517 +7865,3 @@ class DaemonApp:
             "publish_errors": publish_errors,
             "ledger_errors": ledger_errors,
         }
-
-
-def _env_flag(value: Optional[str]) -> bool:
-    """An env var read as a flag. Only an explicit yes is a yes."""
-    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def parse_allowed_hosts(value: Optional[str]) -> tuple[str, ...]:
-    """Split :data:`ENV_ALLOWED_HOSTS`. Order preserved, blanks and dupes dropped.
-
-    Each entry is written the way an operator reads it off a browser's address
-    bar — a name or address, optionally with a port. Nothing is resolved,
-    looked up or guessed at: naming a tailnet address accepts that address and
-    nothing else.
-    """
-    out: list[str] = []
-    for item in str(value or "").split(","):
-        host = item.strip()
-        if host and host not in out:
-            out.append(host)
-    return tuple(out)
-
-
-def guard_host_of(value: str) -> str:
-    """The ``allowed_hosts`` form of an operator's entry: the hostname, no port.
-
-    The guard compares a request's ``Host`` header **with the port removed**
-    (``guard._hostname_of``), so an allow-list entry that keeps its port can
-    never match anything — ``100.64.0.7:8823`` in the list, ``100.64.0.7`` on
-    the wire. The ORIGIN check is the other way round: a browser sends the
-    port in ``Origin``, so that form keeps it. Getting these two backwards is
-    a refusal the operator would only discover on their phone, so the split
-    is made here and pinned by a test against the real guard.
-    """
-    host = value.strip().lower()
-    if host.startswith("["):
-        closing = host.find("]")
-        return host[: closing + 1] if closing != -1 else host
-    return host.split(":", 1)[0]
-
-
-def allowed_origins_for(hosts: Iterable[str]) -> tuple[str, ...]:
-    """Both schemes for every allowed host: ``http://`` and ``https://``.
-
-    Both, because the Host and the Origin do not have to agree about the
-    scheme. A TLS terminator in front — ``tailscale serve``, a tunnel, a
-    reverse proxy — presents ``https://<host>`` as the Origin on the
-    dashboard's control POSTs while the ``Host`` header it forwards stays the
-    same. Listing only the scheme the daemon itself speaks would refuse
-    exactly the deployment that makes the dashboard usable off this box.
-    """
-    out: list[str] = []
-    for host in hosts:
-        cleaned = host.strip().lower().rstrip("/")
-        if not cleaned:
-            continue
-        for scheme in ("http", "https"):
-            origin = f"{scheme}://{cleaned}"
-            if origin not in out:
-                out.append(origin)
-    return tuple(out)
-
-
-def loopback_origin_hosts(port: int) -> tuple[str, ...]:
-    """The ``host[:port]`` forms a browser puts in ``Origin`` for a loopback dashboard.
-
-    The guard accepts every :data:`~embodiment.http.guard.DEFAULT_ALLOWED_HOSTS`
-    entry as a ``Host`` with the port stripped, but an ``Origin`` keeps its
-    port and a browser sends one on EVERY ``POST`` — so an Origin list built
-    only from the operator's extra hosts refused Start/Stop/Mute on every
-    default install (``http-refused-origin`` at ``http://127.0.0.1:8823``).
-    Both the bound port and the bare host are listed (a reverse proxy on 80
-    or 443 presents the bare form), and an IPv6 literal is bracketed the way
-    a browser writes it; the unbracketed spellings the guard keeps for the
-    ``Host`` comparison would never match an Origin and are not repeated.
-    """
-    out: list[str] = []
-    for host in sorted(guard_module.DEFAULT_ALLOWED_HOSTS):
-        cleaned = host.strip().lower()
-        if ":" in cleaned and not cleaned.startswith("["):
-            cleaned = f"[{cleaned}]"
-        for form in (f"{cleaned}:{int(port)}", cleaned):
-            if form not in out:
-                out.append(form)
-    return tuple(out)
-
-
-#: The vector cache's directory under the state dir. 0700, its file 0600 (t4).
-VECTOR_DIRNAME = "vectors"
-
-
-def _private_vector_cache(state_dir: Any, early: list[tuple[str, str, str]]) -> Any:
-    """The 0700 vector-cache dir under the state dir, or ``None`` (recorded).
-
-    ``None`` — no state dir, or one that cannot hold a private directory —
-    leaves semantic recall unconfigured: every semantic recall then demotes to
-    keyword with a recorded degradation, rather than caching vectors somewhere
-    nobody pinned (the cwd).
-    """
-    if state_dir is None:
-        early.append((APP_BOOTSTRAP_DEGRADED, "vector cache: no state dir", APP_SOURCE))
-        return None
-    directory = Path(state_dir) / VECTOR_DIRNAME
-    try:
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(directory, 0o700)
-    except OSError as exc:
-        early.append((APP_BOOTSTRAP_DEGRADED, f"vector cache: {_describe(exc)}", APP_SOURCE))
-        return None
-    return memory_module.vector_cache_for(directory)
-
-
-def _conversation_lane(state_dir: Any, embedder: Any) -> ConversationLane:
-    """Gwen's own conversation index (d8): ``<state>/conversations-index.json``, embedded
-    through the same gemma2-embed role memory and the library use, by name."""
-    index = DocumentIndex(
-        Path(state_dir) / conversations_module.INDEX_NAME,
-        embed=lambda text: embedder.embed(text, prompt=memory_module.DOCUMENT_PROMPT).vector,
-        model_tag=vectors.EMBED_ROLE,
-    )
-    return ConversationLane(
-        index=index,
-        embed_query=lambda text: embedder.embed(text, prompt=memory_module.QUERY_PROMPT).vector,
-    )
-
-
-def retire_library_index(state_dir: Any) -> Optional[tuple[str, str]]:
-    """Delete the retired library index, ``<state>/library/index.json``, if it is there.
-
-    Gwen keeps no copy of the library any more (embodiment#107, no switch back: the
-    rollback is the previous release, whose sync rebuilds it). Returns the ledger entry
-    to record, ``(code, reason)``, or ``None`` when there was nothing to do (every start
-    after the first). Only that one file: ``conversations-index.json`` is Gwen's own
-    and sits elsewhere. Never raises.
-    """
-    if state_dir is None:
-        return None
-    path = Path(state_dir) / LIBRARY_DIRNAME / LIBRARY_INDEX_NAME
-    try:
-        if not path.is_file():
-            return None
-        path.unlink()
-    except OSError as exc:
-        return (APP_LIBRARY_DEGRADED, f"retired library index not removed: {_describe(exc)}")
-    return (
-        APP_LIBRARY_INDEX_RETIRED,
-        "removed the retired library index (library/index.json); search is the library's own",
-    )
-
-
-def _library_lane_from_config(
-    library: Optional[LibraryConfig],
-    *,
-    early: list[tuple[str, str, str]],
-) -> Optional[LibraryLane]:
-    """The library lane :func:`main` wires, or ``None``: unset, or unbuildable (recorded).
-
-    Both clients are built from the one parsed config; nothing is written under the state dir.
-    """
-    if library is None:
-        return None
-    try:
-        # One parsed config for both clients (code review of #110): the retrieve client
-        # re-read the env, so the two could drift apart.
-        client = LibraryClient(library.base_url, library.key)
-        retrieve = RetrieveClient(library.base_url, library.key)
-        return build_library_lane(
-            client,
-            retrieve,
-            # Only links a library item lists (operator, 2026-10-24); the tool checks
-            # that before this is called, and web.fetch_page allows public hosts only.
-            fetch=web_module.fetch_page,
-        )
-    except (LibraryError, ValueError) as exc:
-        early.append((APP_LIBRARY_UNAVAILABLE, f"library: {_describe(exc)}", APP_SOURCE))
-        return None
-
-
-def _early_sink(
-    built: list["DaemonApp"], early: list[tuple[str, str, str]]
-) -> Callable[[str], Callable[[str, str], None]]:
-    """A ``source -> record`` factory: the app once built, else the ``early`` list."""
-
-    def sink(source: str) -> Callable[[str, str], None]:
-        def record(code: str, reason: str) -> None:
-            if built:
-                built[0]._record(code, reason, source=source)
-            else:
-                early.append((code, reason, source))
-
-        return record
-
-    return sink
-
-
-def _runs_lane_from_env(
-    environ: Mapping[str, str],
-    base_dir: Path,
-    early: list[tuple[str, str, str]],
-    gateway: tuple[str, str] = ("", ""),
-) -> tuple[Any, Any, Any]:
-    """The runs lane's config, the lane (``None`` unless ``EMBODIMENT_RUNS_*`` are all set
-    and valid: nothing is dispatched by default) and the arrivals store (D5 t15). The lane's
-    gate is the gateway's decider (*gateway*: its url and key), on whenever the lane is."""
-    config = RunsConfig.from_env(environ)
-    if config.error is not None:
-        early.append((config.error, "the EMBODIMENT_RUNS_* names; the runs lane is off", "runs"))
-    book = RunBook(base_dir / RUNS_NAME)
-    arrivals = ArrivalStore(
-        base_dir / ARRIVALS_NAME,
-        run_known=lambda run_id: book.get(run_id) is not None,
-        run_active=book.is_unfinished,
-    )
-    if not config.enabled:
-        return config, None, arrivals
-    gate = gate_for_gateway(gateway[0], gateway[1], config.decider_domain)
-    lane = runs_lane_module.RunsLane(config, book, arrivals, gate=gate)
-    return config, lane, arrivals
-
-
-def inlet_credential_for(state_dir: Any, *, enabled: bool) -> Optional[guard_module.InstallSecret]:
-    """The event inlet's credential for this start, or ``None`` with the inlet off.
-
-    Off (the default): nothing is read and nothing is written, so an upgrade adds no file to
-    the state directory, and a credential file left from an earlier start is not used. On:
-    the file is read, or minted when there is none.
-    """
-    if not enabled:
-        return None
-    return guard_module.load_or_create_inlet_credential(state_dir)
-
-
-def speaker_role_from_env(value: Optional[str]) -> tuple[str, bool]:
-    """:data:`ENV_SPEAKER_ROLE` read as ``(role, valid)``.
-
-    Unset or blank: the default, valid. A role name (the rule a chosen role meets,
-    :func:`~embodiment.voice_latency.combo_key`): that role, valid. Anything else: the
-    default, invalid; a bad value never stops a start.
-    """
-    word = str(value or "").strip()
-    if not word:
-        return DEFAULT_SPEAKER_ROLE, True
-    if voice_latency_module.combo_key(word) == word:
-        return word, True
-    return DEFAULT_SPEAKER_ROLE, False
-
-
-def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) -> AppConfig:
-    """The :class:`AppConfig` the environment asks for."""
-    role, role_valid = speaker_role_from_env(os.environ.get(ENV_SPEAKER_ROLE))
-    return AppConfig(
-        role=role,
-        role_valid=role_valid,
-        gateway_url=realtime.gateway_url,
-        api_key=realtime.api_key,
-        # The runner's watchdog bound, exported by the lifecycle child; the
-        # close budget is derived strictly below it (one clock, finding 1).
-        shutdown_deadline=close_budget_for(
-            os.environ.get(ENV_SHUTDOWN_DEADLINE) or DEFAULT_SHUTDOWN_DEADLINE
-        ),
-        bind=os.environ.get(ENV_HTTP_BIND) or AppConfig.bind,
-        bind_public=_env_flag(os.environ.get(ENV_BIND_PUBLIC)),
-        allowed_hosts=parse_allowed_hosts(os.environ.get(ENV_ALLOWED_HOSTS)),
-        public_hostname=(os.environ.get(ENV_PUBLIC_HOSTNAME) or "").strip().lower() or None,
-        recall_mode=recall_mode,
-        access_mode=access_mode_of(verifier),
-        s2s_role=(os.environ.get(ENV_S2S_ROLE) or "").strip() or None,
-        listen_on_start=_env_flag(os.environ.get(ENV_LISTEN_ON_START)),
-        proactive_turns=arrival_turns_module.proactive_switch(
-            os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
-        ),
-        proactive_turns_valid=arrival_turns_module.proactive_switch_valid(
-            os.environ.get(arrival_turns_module.ENV_PROACTIVE_TURNS)
-        ),
-        event_inlet=inlet_module.inlet_switch(os.environ.get(inlet_module.ENV_EVENT_INLET)),
-        event_inlet_valid=inlet_module.inlet_switch_valid(
-            os.environ.get(inlet_module.ENV_EVENT_INLET)
-        ),
-        context_strip=context_strip_module.strip_switch(
-            os.environ.get(context_strip_module.ENV_CONTEXT_STRIP)
-        ),
-        context_strip_valid=context_strip_module.strip_switch_valid(
-            os.environ.get(context_strip_module.ENV_CONTEXT_STRIP)
-        ),
-        speech_level=os.environ.get(arrival_voice_module.ENV_SPEECH_LEVEL) or "",
-        web_push=push_relay_module.push_switch(os.environ.get(push_relay_module.ENV_WEB_PUSH)),
-        web_push_valid=push_relay_module.push_switch_valid(
-            os.environ.get(push_relay_module.ENV_WEB_PUSH)
-        ),
-        run_claim_check=run_claims_module.claim_check_switch(
-            os.environ.get(run_claims_module.ENV_RUN_CLAIM_CHECK)
-        ),
-        run_claim_check_valid=run_claims_module.claim_check_switch_valid(
-            os.environ.get(run_claims_module.ENV_RUN_CLAIM_CHECK)
-        ),
-    )
-
-
-def _allowed_origins(config: AppConfig) -> frozenset:
-    """Loopback FIRST: a default install's own dashboard sends an Origin on every POST
-    (finding 2), then the operator's."""
-    public = (config.public_hostname,) if config.public_hostname else ()
-    return frozenset(
-        allowed_origins_for((*loopback_origin_hosts(config.port), *config.allowed_hosts, *public))
-    )
-
-
-def main() -> DaemonApp:
-    """Build the daemon from the environment. Zero arguments; never raises.
-
-    This is :data:`embodiment.daemon.lifecycle.DEFAULT_TARGET`'s factory: the
-    daemon process imports it, calls it, and hands the result to
-    :class:`~embodiment.daemon.lifecycle.DaemonRunner`. Every part that cannot
-    be built degrades to a working stand-in and is recorded, because a daemon
-    that refuses to start is a daemon whose host learns nothing.
-    """
-    # The ONE place this package imports the host endpoint, and it is inside
-    # ``main`` on purpose: ``embodiment.daemon.app`` is the daemon's
-    # composition root, and the import-graph rule (t7 criterion 3) allows a
-    # host import here and nowhere else — not at module scope, not in a helper
-    # beside it, and not in a function nested inside this one. Every other
-    # module in this package depends on the AudioEndpoint protocol only.
-    from embodiment.audio.host import HostEndpoint
-
-    # Gwen's mesh account secret (culture#506, embodiment#121): read ONCE and removed
-    # from the environment before anything here can start a child process.
-    agent_secret = take_agent_secret(os.environ)
-    state = DaemonState(resolve_state_dir())
-    realtime = RealtimeConfig.from_env()
-    secret = guard_module.load_or_create_install_secret(state.dir)
-    if secret.code:
-        state.ledger.append(secret.code, _safe_reason_text(secret.detail))
-    # The library (t13): from the env ONLY (``grant run --inject
-    # EMBODIMENT_LIBRARY_KEY=…``), never a file this daemon writes. Its key joins
-    # every redaction list beside the gateway key and the install secret.
-    library_config = LibraryConfig.from_env(os.environ)
-    library_key = library_config.key if library_config is not None else ""
-    # The event inlet's credential (D5 t14, c75): its own 0600 file, read or minted here
-    # only when the inlet is turned on (owner decision, 2026-12-16), and then in every scrub
-    # and redaction set beside the install secret. With the inlet off the guard is given no
-    # credential and refuses every caller of the inlet.
-    inlet = inlet_credential_for(
-        state.dir, enabled=inlet_module.inlet_switch(os.environ.get(inlet_module.ENV_EVENT_INLET))
-    )
-    if inlet is not None and inlet.code:
-        state.ledger.append(inlet.code, _safe_reason_text(inlet.detail))
-    inlet_secret = inlet.secret if inlet is not None else ""
-    secrets = tuple(
-        s for s in (realtime.api_key, secret.secret, library_key, agent_secret, inlet_secret) if s
-    )
-    bus = Bus(redact=secrets)
-
-    # Records that arrive before the app exists (an incomplete Access env is
-    # recorded by verifier_from_env itself, at build time) wait here and are
-    # replayed through the app's ONE recording path once it does.
-    early: list[tuple[str, str, str]] = []
-    built: list["DaemonApp"] = []
-    sink = _early_sink(built, early)
-
-    # The Access verifier (t3, t7): all-or-nothing team domain + audience, plus
-    # the operator's email allow-list (EMBODIMENT_ACCESS_EMAILS). None when the
-    # env is unset, and then the guard is byte-identical to before.
-    verifier = access_module.verifier_from_env(on_degrade=sink("http"))
-    recall_mode, known_mode = recall_mode_from_env(os.environ.get(ENV_RECALL_MODE))
-    if not known_mode:
-        early.append(
-            (
-                APP_RECALL_MODE_UNKNOWN,
-                f"{ENV_RECALL_MODE} is not one of {', '.join(RECALL_MODES)}; kept semantic",
-                APP_SOURCE,
-            )
-        )
-    config = _config_from_env(realtime, recall_mode, verifier)
-
-    base_dir = Path(state.dir) if state.dir is not None else Path(".")
-    data_dir = base_dir / "memory"
-    # Semantic recall (t12): the gemma2-embed role BY NAME, its vectors cached
-    # 0700/0600 under the state dir (never committed, never beside the store's
-    # public half), and the ingest scope read alongside gwen's own (t5).
-    embedder = vectors.EmbedderClient(config.gateway_url, config.api_key, model=vectors.EMBED_ROLE)
-    vector_cache = _private_vector_cache(state.dir, early)
-    memory = RoomMemory(
-        data_dir,
-        scope=config.memory_scope,
-        added_by=config.added_by,
-        ingest_scope=memory_module.INGEST_SCOPE,
-        semantic=SemanticRecall(
-            embedder=embedder,
-            vector_cache=vector_cache,
-            similarity_threshold=config.similarity_threshold,
-        ),
-    )
-    # The drain is the inbox's single writer. Spool degradations reach the
-    # ledger through the drain's own forwarding — spool.on_degradation stays
-    # unset, or each would be recorded twice.
-    drain = drain_module.Drain(Spool.for_state_dir(state.dir), memory, record=sink("ingest"))
-    retired = retire_library_index(state.dir)
-    if retired is not None:
-        early.append((*retired, "library"))
-    library = _library_lane_from_config(library_config, early=early)
-    tools = ToolRegistry()
-    # The mesh residency (t15): on by default, EMBODIMENT_MESH=off for none. The client
-    # is BUILT by start(), never here: building the daemon dials nothing.
-    mesh_config = MeshConfig.from_env(os.environ, sasl_secret=agent_secret)
-    mesh = MeshLane(
-        config=mesh_config,
-        book=AskBook(base_dir / ASKS_NAME),
-        client_factory=(
-            (lambda cfg, on_message: MeshClient(cfg, on_message=on_message))
-            if mesh_config.enabled
-            else None
-        ),
-        # "Was it for me?" on the small local model (operator, 2026-10-31).
-        judge=MESH_JUDGE_ROLE,
-        presence=PresenceGauge(),
-    )
-
-    runs_config, runs, arrivals = _runs_lane_from_env(
-        os.environ, base_dir, early, (config.gateway_url, config.api_key)
-    )
-
-    holder = RoleHolder(config.role, config.completion_deadline)
-    seam = gateway_seam(config, holder, presence=mesh.presence)
-    summarise = gateway_summariser(config, presence=mesh.presence)
-    # The chat roles the gateway serves, polled from start (t2, t12). Its failures
-    # are recorded ONCE per code: a dead gateway is a degradation, never a raise,
-    # and a poll a minute must not grow the ledger by one record a minute.
-    capabilities = CapabilitiesPoller(
-        config.gateway_url,
-        api_key=config.api_key or None,
-        on_degrade=lambda code, reason: app._record(code, reason, source="capabilities", once=True),
-    )
-
-    def voice_factory(endpoint: Any) -> Voice:
-        return Voice(
-            endpoint=endpoint,
-            config=VoiceConfig(gateway_url=config.gateway_url, api_key=config.api_key),
-            bus=bus,
-            features=FeatureExtractor(),
-            synthesize=http_synthesize,
-        )
-
-    app = DaemonApp(
-        config=config,
-        state=state,
-        bus=bus,
-        memory=memory,
-        # The RAW seam: the app binds it to ``tools`` itself, and a typed turn
-        # binds it again to its own registry (memory + library tools, t13).
-        complete=seam,
-        tools=tools,
-        # The client's own degradations (SESSION_DROPPED, AUDIO_DROPPED,
-        # NOT_CONNECTED …) reach the ledger through this hook (finding 14);
-        # ``app`` is bound below and the factory only runs on attach, after.
-        # Once per code here: the client already collapses its repeating
-        # faults, and the count in status() carries the magnitude.
-        factories=AppFactories(
-            ears=lambda rate: RealtimeEars(
-                replace(realtime, input_sample_rate=rate),
-                on_degrade=lambda record: app._fold("ears", record, once=True),
-            ),
-            endpoint=HostEndpoint,
-            voice=voice_factory,
-        ),
-        summarise=summarise,
-        # The bus already redacts these on its way out; this is the other
-        # direction — what the GATEWAY sends back.
-        redact=secrets,
-        lanes=AppLanes(
-            drain=drain,
-            embedder=embedder,
-            vector_cache=vector_cache,
-            library=library,
-            conversations=_conversation_lane(state.dir, embedder),
-            capabilities=capabilities,
-            role_holder=holder,
-            mesh=mesh,
-            runs=runs,
-            runs_config=runs_config,
-            arrivals=arrivals,
-        ),
-    )
-    built.append(app)
-    for code, reason, source in early:
-        app._record(code, reason, source=source)
-    try:
-        app._server = server_module.DashboardServer(
-            config=server_module.ServerConfig(
-                bind=server_module.resolve_bind(config.bind, bind_public=config.bind_public),
-                port=config.port,
-                bind_public=config.bind_public,
-                redact=secrets,
-            ),
-            guard=guard_module.Guard(
-                guard_module.GuardConfig(
-                    install_secret=secret.secret,
-                    allowed_hosts=guard_module.DEFAULT_ALLOWED_HOSTS
-                    | frozenset(guard_host_of(host) for host in config.allowed_hosts),
-                    allowed_origins=_allowed_origins(config),
-                    public_hostname=config.public_hostname,
-                    inlet_credential=inlet_secret,
-                ),
-                assertion_verifier=verifier,
-                on_degrade=sink("http"),
-            ),
-            bus=bus,
-            controls=app.controls(),
-            # The server notifies on the FIRST occurrence of each code only;
-            # once here keeps the ledger to that as well (finding 14).
-            on_degrade=lambda code, reason: app._record(code, reason, source="http", once=True),
-        )
-    except Exception as exc:  # noqa: BLE001  # no dashboard is a degradation, not a crash
-        app._record(APP_BOOTSTRAP_DEGRADED, f"dashboard: {_describe(exc)}")
-    return app

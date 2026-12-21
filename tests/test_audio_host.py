@@ -2156,7 +2156,9 @@ _ALLOWED_HOST_IMPORTERS = {"embodiment.audio.host"}
 #: `AudioEndpoint` protocol only. Named explicitly rather than "app.py may
 #: import host.py anywhere in the file", which would also have passed if
 #: `DaemonApp` imported it at module scope.
-_DAEMON_APP_MODULE = "embodiment.daemon.app"
+#: `main()` moved to `embodiment.daemon.app_main` in the 400-line split (the facade
+#: `embodiment.daemon.app` re-exports it); the exception follows the function.
+_DAEMON_APP_MODULE = "embodiment.daemon.app_main"
 _DAEMON_APP_ALLOWED_FUNCTION = "main"
 
 
@@ -2281,7 +2283,7 @@ def test_criterion3_turn_and_daemon_modules_specifically_stay_clean():
     ]
     daemon_dir = REPO_ROOT / "embodiment" / "daemon"
     if daemon_dir.is_dir():
-        targets.extend(p for p in daemon_dir.rglob("*.py") if p.name != "app.py")
+        targets.extend(p for p in daemon_dir.rglob("*.py") if p.name != "app_main.py")
 
     for target in targets:
         if not target.is_file():
