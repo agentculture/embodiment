@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.2] - 2026-12-21
+
+### Changed
+
+- Every tracked Python and TypeScript file is now at or under 400 lines (`python3 scripts/check-file-length.py`, run in CI's `lint` job; the one exclusion is the cited `embodiment/runs/client.py`, which is pinned byte for byte and never edited here). The check has 10 tests.
+- 116 files were split by moving code, with every import path kept: each original module stays as a facade that re-exports the moved names (`DaemonApp` is now 30 mixins in `daemon/app_dx_*.py`, the re-export blocks live in `daemon/app_reexports*.py` and `memory_reexports.py`, and `main` is in `daemon/app_main.py`). Test files are split by theme into `tests/test_<module>_<theme>.py` with helpers in `tests/_*_support*.py`. No behaviour changed and no test was removed: the collected count rose only through tests parametrized per source file and the 10 tests of the check.
+- Behaviour notes on the split: names that tests patch are read through the facade at call time; `embodiment.daemon.app` no longer re-exports private and standard-library names that nothing in the repository reads; the `mesh_client` source pin in the D5 release test now hashes the nine modules in a fixed order (it no longer proves identity with the 0.26.0 file); the `loop.py` archive test compares syntax trees per definition instead of bytes.
+
 ## [0.28.1] - 2026-12-21
 
 ### Added
