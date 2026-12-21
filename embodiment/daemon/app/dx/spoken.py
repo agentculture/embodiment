@@ -39,17 +39,20 @@ class _SpokenMixin:
         turn = self._voice_turn_here()
         speech = self._streamed_speech(turn, translation)
         sink = self._spoken_sink(turn, translation, speech)
-        with (
-            holder.using(
-                target.role, target.deadline, stream=sink is not None, template_kwargs=kwargs
-            ),
-            holder.streaming(sink) if sink is not None else contextlib.nullcontext(),
-        ):
-            yield
-        if sink is not None and turn is not None and turn.first_sentence_at is None:
-            turn.first_sentence_at = sink.first_sentence_at
-        if speech is not None and turn is not None:
-            self._end_stream(turn, speech)
+        try:
+            with (
+                holder.using(
+                    target.role, target.deadline, stream=sink is not None, template_kwargs=kwargs
+                ),
+                holder.streaming(sink) if sink is not None else contextlib.nullcontext(),
+            ):
+                yield
+        finally:
+            # Also when the completion raised: the streamed speaker must be ended either way.
+            if sink is not None and turn is not None and turn.first_sentence_at is None:
+                turn.first_sentence_at = sink.first_sentence_at
+            if speech is not None and turn is not None:
+                self._end_stream(turn, speech)
 
     def _streamed_speech(
         self, turn: Optional[_VoiceTurn], translation: Optional[Any]
