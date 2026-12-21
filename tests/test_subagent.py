@@ -427,7 +427,13 @@ class TestTheDepthBoundIsStructural:
                 modules.update(a.name for a in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 modules.add(node.module)
-        assert modules <= {"__future__", "dataclasses", "typing", "embodiment.contract"}, modules
+        assert modules <= {
+            "__future__",
+            "dataclasses",
+            "typing",
+            "embodiment.contract",
+            "embodiment.subagent_record",
+        }, modules
         for module in modules:
             top = module.split(".")[0]
             assert top == "__future__" or top in sys.stdlib_module_names or top == "embodiment"
