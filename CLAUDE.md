@@ -265,7 +265,9 @@ lines, deviation d1), `capabilities.py` (`/api/models`, polled every 60 s; the
 chosen role per conversation; `app-text-model-unavailable` is distinct from
 gateway-down and never falls back; trace `chat_role`/`chat_model`/`chat_host`),
 `voice_latency.py` (voice gated: `senses` exempt, any other role speaks only after
-its latency is measured), `translate.py` (the Gemma translator, read only from the
+its latency is measured; since 0.28.1 `EMBODIMENT_SPEAKER_ROLE` names the configured
+speaker, the exempt role and the default of a built-in Gwen conversation, `senses`
+when unset or not a role name, `status()["models"]["speaker"]`), `translate.py` (the Gemma translator, read only from the
 persona's `translate_via`; the chosen role sees English, search uses the operator's
 words, `remember` stores the model's English with the operator's sentence beside it and
 `forget` matches either, d6), and `mesh_client.py` / `mesh_tools.py` / `mesh_asks.py`
