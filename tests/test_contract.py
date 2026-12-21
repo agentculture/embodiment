@@ -14,69 +14,21 @@ Three things are pinned here:
 
 from __future__ import annotations
 
-import ast
 import dataclasses
-import json
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from embodiment import contract
-
-PACKAGE_ROOT = Path(contract.__file__).resolve().parent
-
-# --- purity ---------------------------------------------------------------
-
-
-def _module_level_imports(path: Path) -> list[str]:
-    """Top-level module names imported at module scope in ``path``."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    names: list[str] = []
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            names.extend(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            names.append(node.module.split(".")[0])
-    return names
-
-
-def _all_imports(path: Path) -> list[str]:
-    """Every module name imported anywhere in ``path`` (module scope or inside a def)."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    names: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.extend(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module.split(".")[0])
-    return names
-
-
-def _contract_files() -> list[Path]:
-    """``contract.py`` and the ``contract_*.py`` siblings it re-exports from."""
-    return [Path(contract.__file__), *sorted(PACKAGE_ROOT.glob("contract_*.py"))]
-
-
-def _allowed(path: Path, *, anywhere: bool) -> None:
-    """Stdlib only, except that the contract's own siblings may import each other."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    nodes = ast.walk(tree) if anywhere else tree.body
-    for node in nodes:
-        if isinstance(node, ast.Import):
-            modules = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            modules = [node.module]
-        else:
-            continue
-        for module in modules:
-            top = module.split(".")[0]
-            assert (
-                top in sys.stdlib_module_names
-                or top == "__future__"
-                or module.startswith("embodiment.contract_")
-            ), (path.name, module)
+from tests._contract_support import (
+    EXPECTED_FIELDS,
+    PACKAGE_ROOT,
+    VERBATIM_SAMPLES,
+    _all_imports,
+    _allowed,
+    _contract_files,
+    _roundtrip,
+)
 
 
 def test_contract_imports_stdlib_only() -> None:
@@ -157,102 +109,6 @@ def test_task_result_drops_policy_fields(field_name: str) -> None:
     assert field_name not in {f.name for f in dataclasses.fields(contract.TaskResult)}
 
 
-# --- field parity ---------------------------------------------------------
-
-EXPECTED_FIELDS: dict[str, tuple[str, ...]] = {
-    "ToolCall": ("id", "name", "arguments"),
-    "ModelResponse": (
-        "content",
-        "tool_calls",
-        "prompt_tokens",
-        "completion_tokens",
-        "reasoning",
-    ),
-    "Usage": ("prompt_tokens", "completion_tokens", "total_tokens"),
-    "WorkStats": (
-        "request",
-        "engine",
-        "model",
-        "started_at",
-        "duration_seconds",
-        "model_turns",
-        "step_count",
-        "tool_counts",
-        "files_changed",
-        "bytes_written",
-        "reasoning_chars",
-        "reasoning_bytes",
-        "answer_chars",
-        "answer_bytes",
-    ),
-    "SubResult": (
-        "task_id",
-        "engine",
-        "model",
-        "status",
-        "summary",
-        "changed_files",
-        "usage",
-        "role",
-        "parent",
-    ),
-    "ContextPacket": (
-        "original",
-        "interpretation",
-        "confidence",
-        "task_type",
-        "omissions",
-        "ack",
-    ),
-    "SensesRecord": ("point", "latency", "tokens", "degraded"),
-    "SensesBlock": ("mode", "packet", "records", "injections", "chat"),
-    "IncompletionRecord": ("reason", "evidence", "recommendation"),
-    "Step": ("index", "tool", "arguments", "result", "ok"),
-    "Task": (
-        "id",
-        "repo_path",
-        "instruction",
-        "context",
-        "constraints",
-        "engine",
-        "watch",
-        "goal",
-        "acceptance",
-        "attachments",
-        "context_packet",
-        "flight_repo_path",
-    ),
-    "TaskResult": (
-        "task_id",
-        "status",
-        "summary",
-        "changed_files",
-        "steps",
-        "usage",
-        "stats",
-        "artifacts_path",
-        "error",
-        "branch",
-        "pr_url",
-        "sub_results",
-        "command",
-        "destination",
-        "announcement",
-        "not_finished",
-        "stopped_without_finish",
-        "role",
-        "mode",
-        "acceptance_outcomes",
-        "finish_recovered",
-        "memory",
-        "media",
-        "senses",
-        "incompletion",
-        "continued_from",
-    ),
-}
-
-
 @pytest.mark.parametrize("name", sorted(EXPECTED_FIELDS))
 def test_field_parity(name: str) -> None:
     cls = getattr(contract, name)
@@ -286,14 +142,6 @@ def test_every_dataclass_serializes(name: str) -> None:
     cls = getattr(contract, name)
     assert callable(cls.to_dict)
     assert callable(cls.from_dict)
-
-
-# --- round-trips ----------------------------------------------------------
-
-
-def _roundtrip(obj: Any) -> Any:
-    """to_dict → JSON text → from_dict, so a round-trip proves JSON-safety too."""
-    return type(obj).from_dict(json.loads(json.dumps(obj.to_dict())))
 
 
 def test_tool_call_roundtrip() -> None:
@@ -489,19 +337,6 @@ def test_senses_block_omits_empty_live_lane_keys() -> None:
     assert set(data) == {"mode", "packet", "records"}
 
 
-# --- the verbatim invariant -----------------------------------------------
-
-
-VERBATIM_SAMPLES = [
-    "  leading and trailing whitespace  ",
-    "line one\nline two\n",
-    "unicode: naïve café — ünïcödé 🌍",
-    "\ttabbed\r\n",
-    '{"looks": "like json"}',
-    "",
-]
-
-
 @pytest.mark.parametrize("text", VERBATIM_SAMPLES)
 def test_context_packet_original_is_verbatim(text: str) -> None:
     packet = contract.ContextPacket(original=text)
@@ -552,144 +387,3 @@ def test_context_packet_ack_is_stripped_and_capped() -> None:
     long = contract.ContextPacket.from_dict({"original": "x", "ack": "a" * 900})
     assert long.ack is not None
     assert len(long.ack) == 500
-
-
-def test_senses_record_from_dict_tolerates_malformed_numbers() -> None:
-    record = contract.SensesRecord.from_dict({"point": "p", "latency": "slow", "tokens": "many"})
-    assert record.point == "p"
-    assert record.latency is None
-    assert record.tokens is None
-
-
-def test_senses_block_from_dict_drops_malformed_entries() -> None:
-    block = contract.SensesBlock.from_dict(
-        {
-            "mode": "split",
-            "packet": "not-a-dict",
-            "records": [{"point": "p"}, "junk", 3],
-            "injections": [{"text": "t"}, None],
-            "chat": [{"message": "m"}, []],
-        }
-    )
-    assert block.packet is None
-    assert [r.point for r in block.records] == ["p"]
-    assert block.injections == [{"text": "t"}]
-    assert block.chat == [{"message": "m"}]
-
-
-def test_incompletion_record_from_dict_tolerates_junk() -> None:
-    assert contract.IncompletionRecord.from_dict("junk") == contract.IncompletionRecord("", "", "")
-    assert contract.IncompletionRecord.from_dict({"reason": None}).reason == ""
-
-
-def test_task_from_dict_degrades_malformed_optional_payloads() -> None:
-    task = contract.Task.from_dict(
-        {
-            "id": "i",
-            "repo_path": "/r",
-            "instruction": "do it",
-            "acceptance": "bare string",
-            "attachments": "bare string",
-            "context_packet": "bare string",
-        }
-    )
-    assert task.acceptance is None
-    assert task.attachments is None
-    assert task.context_packet is None
-
-
-def test_task_result_from_dict_degrades_malformed_optional_payloads() -> None:
-    result = contract.TaskResult.from_dict(
-        {
-            "task_id": "t",
-            "status": contract.OK,
-            "acceptance_outcomes": 7,
-            "memory": "bare string",
-            "media": "bare string",
-            "senses": "bare string",
-            "incompletion": "bare string",
-        }
-    )
-    assert result.acceptance_outcomes is None
-    assert result.memory is None
-    assert result.media is None
-    assert result.senses is None
-    assert result.incompletion is None
-
-
-def test_task_result_from_dict_drops_malformed_acceptance_entries() -> None:
-    result = contract.TaskResult.from_dict(
-        {
-            "task_id": "t",
-            "status": contract.OK,
-            "acceptance_outcomes": [{"criterion": "c", "met": True}, "junk"],
-        }
-    )
-    assert result.acceptance_outcomes == [{"criterion": "c", "met": True, "evidence": ""}]
-
-
-def test_model_response_from_dict_tolerates_malformed_payload() -> None:
-    response = contract.ModelResponse.from_dict(
-        {"content": "x", "tool_calls": [{"id": "a", "name": "n"}, "junk"], "prompt_tokens": "n/a"}
-    )
-    assert response.prompt_tokens == 0
-    assert [c.id for c in response.tool_calls] == ["a"]
-
-
-def test_tool_call_from_dict_tolerates_malformed_arguments() -> None:
-    call = contract.ToolCall.from_dict({"id": "a", "name": "n", "arguments": "not-a-dict"})
-    assert call.arguments == {}
-
-
-# --- Task.new -------------------------------------------------------------
-
-
-def test_task_new_mints_a_short_unique_id() -> None:
-    first = contract.Task.new("/repo", "do it")
-    second = contract.Task.new("/repo", "do it")
-    assert len(first.id) == 12
-    assert int(first.id, 16) >= 0  # hex
-    assert first.id != second.id
-    assert first.engine == "mock"
-
-
-def test_task_new_copies_mutable_inputs() -> None:
-    constraints = ["one"]
-    attachments = [{"path": "a.png", "media_type": "image/png"}]
-    acceptance = ["tests pass"]
-    task = contract.Task.new(
-        "/repo",
-        "do it",
-        constraints=constraints,
-        acceptance=acceptance,
-        attachments=attachments,
-    )
-    constraints.append("two")
-    acceptance.append("more")
-    attachments[0]["path"] = "mutated.png"
-    assert task.constraints == ["one"]
-    assert task.acceptance == ["tests pass"]
-    assert task.attachments == [{"path": "a.png", "media_type": "image/png"}]
-
-
-# --- WorkAborted ----------------------------------------------------------
-
-
-def test_work_aborted_carries_the_partial_result() -> None:
-    partial = contract.TaskResult(task_id="t", status=contract.ERROR, error="engine exploded")
-    exc = contract.WorkAborted(partial)
-    assert isinstance(exc, Exception)
-    assert exc.result is partial
-    assert str(exc) == "engine exploded"
-
-
-def test_work_aborted_falls_back_to_a_default_message() -> None:
-    partial = contract.TaskResult(task_id="t", status=contract.ERROR)
-    assert str(contract.WorkAborted(partial)) == "drive aborted"
-
-
-def test_work_aborted_is_raisable_and_catchable() -> None:
-    partial = contract.TaskResult(task_id="t", status=contract.ERROR, error="boom")
-    with pytest.raises(contract.WorkAborted) as caught:
-        raise contract.WorkAborted(partial)
-    assert caught.value.result.task_id == "t"
