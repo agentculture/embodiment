@@ -130,6 +130,8 @@ _D5_MODULES = (
     "embodiment/push/service.py",
     "embodiment/push/subscriptions.py",
     "embodiment/arrivals/inlet.py",
+    "embodiment/arrivals/inlet_common.py",
+    "embodiment/arrivals/inlet_default.py",
     "embodiment/daemon/arrival_turns.py",
     "embodiment/daemon/arrival_voice.py",
     "embodiment/daemon/context_strip.py",
@@ -176,7 +178,7 @@ _NAMED = {
     "push-refused-bad-keys": "embodiment/push/subscriptions.py",
     "push-refused-too-many": "embodiment/push/subscriptions.py",
     "push-refused-save-failed": "embodiment/push/subscriptions.py",
-    "inlet-reserved-source": "embodiment/arrivals/inlet.py",
+    "inlet-reserved-source": "embodiment/arrivals/inlet_common.py",
     "run-refused-read-timeout": "embodiment/runs/control_common.py",
 }
 
