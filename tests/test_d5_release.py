@@ -218,7 +218,7 @@ _EARS_THREAD = "46124a509a12c06a9d3cde5d3633f7a21b1ac45715849d3aabe7e1607b9979d2
 _ON_EVENT = "8b3ba26a1b2fa678f455aabe4efbd98f9e079401ba76dd67666f5143242ccb29"
 _BARGE_IN = "5ec66312f04629ef8eec906c6d43505514d9137dc8a53c523ca1be414e58cda6"
 _LOOP_CALL = "bb20fb4d8837f981046ef105d1c2d172003ec7cdf3e130ede1e947e8fae62a6f"
-_MESH_CLIENT = "f5c15bf1a8bfe45c085e11f82d474a738b5100f165a73dfdf4005fd2a635d777"
+_MESH_CLIENT = "beb90fa487edb649fb411d34ab34ce24539400d6ea6e82be16731d575bf5239a"
 #: The helpers those paths call, each checked unchanged against 0.26.0 (commit 2148b80)
 #: when this pin was added: the same source then and now, so this is that source's hash.
 _HELPERS = (
@@ -319,7 +319,13 @@ class TestTheRealtimePathIsLeftAlone:
         assert _digest(calls[0] or "") == _LOOP_CALL, _PIN_HELP
 
     def test_the_mesh_client_file(self) -> None:
-        raw = (_ROOT / "embodiment/mesh_client.py").read_bytes().replace(b"\r\n", b"\n")
+        # The client is the facade plus its sibling modules (the 400-line split); the pin
+        # covers all of them, in this order.
+        names = ("mesh_client", "mesh_values", "mesh_wire", "mesh_presence", "mesh_client_state")
+        names += ("mesh_client_api", "mesh_session", "mesh_sasl", "mesh_receive")
+        raw = b"".join(
+            (_ROOT / f"embodiment/{name}.py").read_bytes().replace(b"\r\n", b"\n") for name in names
+        )
         assert hashlib.sha256(raw).hexdigest() == _MESH_CLIENT, _PIN_HELP
 
     @pytest.mark.parametrize("doc", ["CLAUDE.md", "README.md", "docs/rollout-d5.md", "explain"])
