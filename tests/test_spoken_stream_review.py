@@ -288,5 +288,6 @@ def test_n5_a_refused_thinking_field_is_recorded_and_asked_again_without_it(
     with holder.using("worker", 5.0, template_kwargs={"enable_thinking": False}):
         assert seam([{"role": "user", "content": "q"}]).content == "Hi."
     assert ["chat_template_kwargs" in b for b in bodies] == [True, False]
-    assert records and records[0].startswith(ss.APP_SPOKEN_THINKING_REFUSED)
+    assert records
+    assert records[0].startswith(ss.APP_SPOKEN_THINKING_REFUSED)
     assert "EMBODIMENT_SPOKEN_THINKING" in records[0]
