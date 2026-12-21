@@ -231,14 +231,14 @@ _HELPERS = (
         "86b9eafe5a29e5c167ca46c95e440e8fc09e409248244bd8449dc814d7bf171d",
     ),
     (
-        "embodiment/daemon/app.py",
-        "DaemonApp",
+        "embodiment/daemon/app_dx_turn.py",
+        "_TurnMixin",
         "submit_transcript",
         "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
     ),
     (
-        "embodiment/daemon/app.py",
-        "DaemonApp",
+        "embodiment/daemon/app_dx_lifecycle.py",
+        "_LifecycleMixin",
         "_bounded",
         "18121ca1b1ee58c91032ef0f6d2f8f03ace0e1d42721049dd667353a2326dd37",
     ),
