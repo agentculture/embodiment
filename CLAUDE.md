@@ -52,7 +52,7 @@ model-written queries) **and applied by t23:** the similarity threshold is
 `0.715`, **provisional** (hit@5 39/48, false positives 2/44, chosen in-sample;
 one held-out fold 2/22 = 9%; easy negatives, so a floor); the recall bound is
 derived per recall from the active store (embed p90 161 ms + 0.13 ms/record +
-0.15 s, capped at 3 s — `daemon/app.py:derive_recall_deadline`), while a spoken
+0.15 s, capped at 3 s — `daemon/app_models.py:derive_recall_deadline`), while a spoken
 turn still waits only the 0.25 s head start; status warns past ~400 and ~600
 active records; clips are capped at 60 s with a 46.8 s `stt` clock from the
 measured max 0.614 s per audio second (n = 28, synthetic, speed only); the 30 s
@@ -538,6 +538,7 @@ uv run isort --check-only embodiment tests
 uv run flake8 embodiment tests
 uv run bandit -c pyproject.toml -r embodiment
 markdownlint-cli2 "**/*.md" "#node_modules" "#.local" "#.claude/skills" "#.teken"
+python3 scripts/check-file-length.py               # every tracked .py/.ts/.tsx at or under 400 lines
 ```
 
 CI (`.github/workflows/tests.yml`) has three jobs: `test` (pytest + SonarCloud,
@@ -548,6 +549,14 @@ TestPyPI on PRs from this repo and to PyPI on merge to `main`, both via Trusted
 Publishing.
 
 ## Code map (what exists today)
+
+Large modules are split into sibling modules by prefix, and the original file
+stays as the facade that re-exports the moved names, so every import path
+still works: `daemon/app.py` (`DaemonApp` is 30 mixins in `app_dx_*.py`, `main`
+is in `app_main.py`, the re-exports in `app_reexports*.py`), `memory.py`
+(`memory_*.py`), `http/server.py` (`server_*.py`), and so on. Tests are split
+the same way (`tests/test_<module>_<theme>.py`, helpers in `tests/_*_support*.py`).
+Names that tests patch are read through the facade at call time.
 
 ```text
 embodiment/
@@ -646,7 +655,7 @@ embodiment/
   audio/host.py         the reSpeaker through pw-record/pw-play (arecord/aplay fallback,
                         d4): targets by pipewire node name, link verified, own stream by
                         client pid, mute in the capture path; imported only inside
-                        daemon/app.py:main() (AST test)
+                        daemon/app_main.py:main() (AST test)
   audio/remote.py       the inbound /v1/realtime endpoint (browser ear / robot relay):
                         first-message auth, one peer, bounded handshake reclaim
   realtime/wire.py      the lobes /v1/realtime wire, typed
@@ -768,6 +777,14 @@ Contracts worth knowing before you add a verb:
 
 ## Conventions
 
+- **Every tracked Python and TypeScript file stays at or under 400 lines**
+  (`python3 scripts/check-file-length.py`, run in CI's `lint` job; the web page
+  and `tests/` count too). Split into sibling modules by prefix and keep the
+  original as the re-exporting facade. The one exclusion is the cited
+  `embodiment/runs/client.py` (from its "cited: begin" marker on), which is text
+  copied byte for byte from another repository and pinned by
+  `tests/test_runs_client_cited.py`; a cited file is never edited here. The
+  vendored `.claude/skills/` are exempt for the same reason.
 - **Every PR bumps the version** — even docs/config/CI-only PRs. Use the
   `version-bump` skill; the `version-check` job blocks merge otherwise.
 - **PRs go through the `cicd` skill** (`devex pr` + SonarCloud gating; `status`

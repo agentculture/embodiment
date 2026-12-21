@@ -696,7 +696,9 @@ uv run teken cli doctor . --strict                 # the agent-first rubric CI e
 ```
 
 Lint stack (line length 100): `black`, `isort`, `flake8`, `bandit`,
-`markdownlint-cli2`. Every PR bumps the version. The dashboard has its own
+`markdownlint-cli2`, plus `python3 scripts/check-file-length.py` (every tracked
+`.py`/`.ts`/`.tsx` file at or under 400 lines; only the cited `embodiment/runs/client.py`
+is excluded). Every PR bumps the version. The dashboard has its own
 `vitest` suite under `web/`.
 
 ## Where embodiment sits
