@@ -182,7 +182,7 @@ def _repair_unusable(path: Path, fresh: str) -> Optional[InstallSecret]:
 
 def _await_usable(path: Path) -> Optional[InstallSecret]:
     """Wait :data:`REPAIR_WAIT_S` for another daemon's repair. ``None`` = it never came."""
-    from embodiment.http import guard as facade  # noqa: PLC0415 - tests patch the facade's name
+    from embodiment.http import guard as facade  # tests patch the facade's name
 
     deadline = time.monotonic() + facade.REPAIR_WAIT_S
     while time.monotonic() < deadline:

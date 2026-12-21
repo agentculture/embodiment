@@ -29,7 +29,7 @@ from embodiment.safe_reason import describe_exception
 
 def _default_dist_dir() -> Path:
     """The built dashboard's directory, read through the facade (its ``__file__`` locates it)."""
-    from embodiment.http import server as facade  # noqa: PLC0415 - the facade owns the layout
+    from embodiment.http import server as facade  # the facade owns the layout
 
     return facade.default_dist_dir()
 
