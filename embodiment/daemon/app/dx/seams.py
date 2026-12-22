@@ -221,6 +221,8 @@ class _SeamsMixin:
         """
         turn = self._voice_turn_here()
         voice = self._voice
+        if self._barge_floor_wait(turn):
+            return  # superseded while a sustained segment held the floor (barge-in decider)
         if turn is not None:
             turn.handed = True
         if voice is None:
@@ -231,6 +233,7 @@ class _SeamsMixin:
             self._publish_reply(sentence, superseded=False)
             return
         said: list[Any] = []
+        self._barge_note_spoken(sentence, turn)  # what the barge-in decider is told (off: nothing)
         self._safely(lambda: said.append(voice.speak(sentence)), APP_TURN_FAILED, "speak")
         if turn is not None:
             turn.voiced = True

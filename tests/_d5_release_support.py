@@ -110,7 +110,12 @@ def _records(func: ast.expr) -> bool:
 _EARS_THREAD = "46124a509a12c06a9d3cde5d3633f7a21b1ac45715849d3aabe7e1607b9979d2"
 
 
-_ON_EVENT = "8b3ba26a1b2fa678f455aabe4efbd98f9e079401ba76dd67666f5143242ccb29"
+#: Changed in 0.29.1 for the barge-in decider (owner decision, 2026-12-21): with
+#: ``EMBODIMENT_BARGE_DECIDER`` on, the handler calls ``_heard_onset``, ``_heard_stop`` and
+#: ``_heard_transcript`` (``dx/barge_hold.py``), which take the decider's path. Off (the
+#: default) they call exactly what the handler called before (``_barge_in``,
+#: ``submit_transcript``). The calls moved into helpers to keep the handler's complexity low.
+_ON_EVENT = "39bc3d21e77f12fbe7970dad39e85197b4a18d3ef8ced7dfba132df3631cd83e"
 
 
 _BARGE_IN = "5ec66312f04629ef8eec906c6d43505514d9137dc8a53c523ca1be414e58cda6"
@@ -138,7 +143,10 @@ _HELPERS = (
         "embodiment/daemon/app",
         "_TurnMixin",
         "submit_transcript",
-        "a4f892e5bbe3f726390c8554441e4a20d7aaa8d6cde88814e2261fd80a0ede7c",
+        # Changed in 0.29.1 (barge-in decider, review of PR 141 N3): a ``kept`` that carries
+        # ``eos`` (a tracked segment's own end of speech) uses it and leaves ``_pending_eos``
+        # alone; every other caller passes no ``eos`` and takes ``_pending_eos`` as before.
+        "a1d74f11c44af0f7da04f9c6cb8188c58e6a305fb84646c3a198ce7b34bb9fe1",
     ),
     (
         "embodiment/daemon/app",

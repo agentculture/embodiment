@@ -115,6 +115,10 @@ class _RemotePlayback:
             # reading ``status()`` from either endpoint reads the same unit.
             self._playback_stop_discarded_total += discarded_samples
             self._playing = False
+            # A stop ends a pause (barge-in decider) and forgets what was sent.
+            self._paused = False
+            self._active_chunk = None
+            self._sent_tail.clear()
         if sounding and self._connection is not None:
             if self._enqueue_control(self._interrupted_json()):
                 with self._lock:
@@ -125,6 +129,8 @@ class _RemotePlayback:
     def playing(self) -> bool:
         """True while audio is queued here or the peer is still sounding what was sent."""
         with self._lock:
+            if self._paused:
+                return self._playback_queued_bytes > 0  # held for the resume
             if not self._playing:
                 return False
             if self._playback_chunks or self._playback_active_bytes:
@@ -145,7 +151,7 @@ class _RemotePlayback:
 
             connection = self._connection
             if connection is None:
-                await self._requeue_for_peer(chunk)
+                await self._requeue_for_peer(chunk, generation)
                 continue
 
             if await self._pace(chunk, generation):
@@ -169,11 +175,12 @@ class _RemotePlayback:
         """Pop the next queued chunk and mark it active, with the stop generation it was
         taken in; ``None`` when idle."""
         with self._lock:
-            if not self._playback_chunks:
+            if self._paused or not self._playback_chunks:
                 return None
             chunk = self._playback_chunks.popleft()
             self._playback_queued_bytes -= len(chunk)
             self._playback_active_bytes = len(chunk)
+            self._active_chunk = chunk
             return chunk, self._playback_generation
 
     async def _wait_for_playback(self) -> None:
@@ -184,14 +191,17 @@ class _RemotePlayback:
             pass
         self._playback_wake.clear()
 
-    async def _requeue_for_peer(self, chunk: bytes) -> None:
+    async def _requeue_for_peer(self, chunk: bytes, generation: int) -> None:
         # Nothing to send to yet — keep the chunk queued (front) and
         # wait for a peer; playback is never silently dropped just
-        # because nobody has connected.
+        # because nobody has connected. A pause or stop since it was taken already
+        # requeued (or dropped) it: putting it back again would play it twice.
         with self._lock:
-            self._playback_chunks.appendleft(chunk)
-            self._playback_queued_bytes += len(chunk)
+            if generation == self._playback_generation:
+                self._playback_chunks.appendleft(chunk)
+                self._playback_queued_bytes += len(chunk)
             self._playback_active_bytes = 0
+            self._active_chunk = None
         await asyncio.sleep(_NO_PEER_RETRY_S)
 
     async def _send_playback_chunk(self, connection: Any, chunk: bytes, generation: int) -> None:
@@ -216,3 +226,5 @@ class _RemotePlayback:
             seconds = len(chunk) / (SAMPLE_RATE_HZ * SAMPLE_WIDTH_BYTES)
             start = self._playout_end if self._playout_end > now else now + _PEER_JITTER_S
             self._playout_end = start + seconds
+            self._active_chunk = None
+            self._remember_sent(chunk, self._playout_end, now)

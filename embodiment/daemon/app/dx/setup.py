@@ -61,6 +61,7 @@ class _SetupMixin:
         self._tls = threading.local()
         self._voice_turn: Optional[_VoiceTurn] = None
         self._floor_taken = False
+        self._init_barge_hold(lanes.barge_decider)  # off by default: only counters
         self._recall_seen: "OrderedDict[str, _RecallSeen]" = OrderedDict()
         self._text_turns_recent: deque[_TextTurn] = deque(maxlen=_TEXT_TURN_MEMORY)
         self._chat_results: "OrderedDict[str, Optional[dict[str, Any]]]" = OrderedDict()

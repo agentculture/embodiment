@@ -196,6 +196,10 @@ class AppLanes:
     #: :class:`embodiment.arrivals.store.ArrivalStore` (D5) — what reaches Gwen
     #: without the operator having spoken: the runs lane writes here.
     arrivals: Optional[Any] = None
+    #: The gateway's decider for the barge-in decider (:class:`embodiment.decider.DeciderClient`),
+    #: built only with ``EMBODIMENT_BARGE_DECIDER=on`` and a gateway URL. ``None``: every
+    #: held onset is decided ``decider-not-configured``, which is a barge-in.
+    barge_decider: Optional[Any] = None
 
 
 @dataclass(eq=False)

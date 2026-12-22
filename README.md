@@ -399,8 +399,22 @@ the written rollout and roll back, for the operator, and runs nothing.
   page drops what it has scheduled. A word and a dot under Live name the ear.
   `status()["device_voice"]` counts it. A real phone, iPhone Safari, Access on the upgrade and a
   real gateway turn are NOT VERIFIED.
+- **The barge-in decider** (owner decisions, 2026-12-21). Off by default;
+  `EMBODIMENT_BARGE_DECIDER=on` turns it on. Then a speech onset while Gwen speaks, or while a
+  reply is being generated, through an ear that can pause (the device ear; the room ear cannot,
+  and keeps today's stop) changes nothing at once: she keeps speaking and the segment's
+  transcript decides. Empty, nothing happens; words, the gateway's decider says whether the person
+  is speaking to her now, and at or above 0.5 she stops (the reply is superseded) and the words
+  are a turn, below it nothing happens and the words are kept as dropped (a `heard` row in the
+  transcript log, never a turn). A segment still going 2 s after its onset pauses her (or holds a
+  reply not yet sounding) until it is decided; no stop within 8 s more, no transcript within
+  1.5 s of the stop, or a decider that fails or is not configured, stops her. After one resume, a
+  later sustained segment in the same reply does not pause her again. The cost the owner
+  accepted: a real interruption shorter than 2 s is heard over her voice until its transcript and
+  decision arrive (about 1 to 2.6 s so far). `status()["barge_decider"]` counts it. A real phone
+  and a real gateway decider on those sounds are NOT VERIFIED.
 - **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,
-  `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
+  `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
   `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
   too. With the inlet's switch off (the default) a start reads and writes no
   `inlet-credential` file and the inlet refuses every caller.

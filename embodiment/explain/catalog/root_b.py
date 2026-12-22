@@ -177,6 +177,17 @@ the written rollout and roll back, for the operator, and runs nothing.
   WebSocket behind the same guard as every route, relayed to an ear on loopback that the daemon
   attaches as `device`; on loopback, or off, Live opens the room ear as before. One device at a
   time (`device-ear-busy`). A real phone and Access on the upgrade are NOT VERIFIED.
+- **The barge-in decider** (owner decisions, 2026-12-21). Off by default;
+  `EMBODIMENT_BARGE_DECIDER=on` (or `1`, `true`, `yes`) turns it on, and `0`, `off`, `false`
+  and `no` are valid and off; only a value in neither list reads `switch_valid` false in
+  `status()["barge_decider"]`, and is off too. On, an onset while Gwen speaks (or a reply is
+  generated) through the device ear changes nothing at once; the transcript decides: empty,
+  nothing; words go to the gateway's decider (at or above 0.5: she stops and the words are a
+  turn; below: nothing, and the words are a `heard` row in the transcript log). Still speaking
+  2 s after the onset pauses her until decided; no stop within 8 s more, no transcript within
+  1.5 s, or a failed or missing decider, stops her. An interruption shorter than 2 s is heard
+  over her until decided (the cost the owner accepted). The room ear keeps today's stop. A real
+  phone is NOT VERIFIED.
 - **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
   turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in neither list
   reads `switch_valid` false in `status()["run_claims"]`, and is off too. It

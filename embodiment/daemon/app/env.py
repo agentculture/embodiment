@@ -17,6 +17,7 @@ from embodiment.arrivals import inlet as inlet_module
 from embodiment.arrivals.store import ARRIVALS_NAME, ArrivalStore
 from embodiment.daemon import arrival_turns as arrival_turns_module
 from embodiment.daemon import arrival_voice as arrival_voice_module
+from embodiment.daemon import barge_decider as barge_decider_module
 from embodiment.daemon import context_strip as context_strip_module
 from embodiment.daemon import device_voice as device_voice_module
 from embodiment.daemon import push_relay as push_relay_module
@@ -361,6 +362,12 @@ def _config_from_env(realtime: RealtimeConfig, recall_mode: Any, verifier: Any) 
         ),
         device_voice_valid=device_voice_module.device_voice_switch_valid(
             os.environ.get(device_voice_module.ENV_DEVICE_VOICE)
+        ),
+        barge_decider=barge_decider_module.barge_decider_switch(
+            os.environ.get(barge_decider_module.ENV_BARGE_DECIDER)
+        ),
+        barge_decider_valid=barge_decider_module.barge_decider_switch_valid(
+            os.environ.get(barge_decider_module.ENV_BARGE_DECIDER)
         ),
     )
 

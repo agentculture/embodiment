@@ -104,6 +104,9 @@ from embodiment.audio.remote.common import (  # noqa: F401
     _slices,
     _timestamp_ms,
 )
+from embodiment.audio.remote.pause import (  # noqa: F401
+    _RemotePause,
+)
 from embodiment.audio.remote.playback import (  # noqa: F401
     _RemotePlayback,
 )
@@ -112,7 +115,7 @@ from embodiment.audio.remote.server import (  # noqa: F401
 )
 
 
-class RemoteEndpoint(_RemoteServer, _RemoteAuth, _RemotePlayback, _RemoteCodec):
+class RemoteEndpoint(_RemoteServer, _RemoteAuth, _RemotePause, _RemotePlayback, _RemoteCodec):
     """The lobes ``/v1/realtime`` wire, served inbound, satisfying ``AudioEndpoint``.
 
     Args:
@@ -209,6 +212,7 @@ class RemoteEndpoint(_RemoteServer, _RemoteAuth, _RemotePlayback, _RemoteCodec):
         self._playout_end = 0.0
         self._playback_generation = 0
         self._playback_clears_sent = 0
+        self._init_pause()
 
         self._frames_received = 0
         self._frames_muted_dropped = 0

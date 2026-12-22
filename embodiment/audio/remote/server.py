@@ -290,6 +290,7 @@ class _RemoteServer:
             "degradation": self._degradation.to_dict() if self._degradation else None,
             "close_report": self._last_close_report.to_dict() if self._last_close_report else None,
             **counters,
+            **self.pause_status(),
         }
 
     @property

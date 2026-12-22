@@ -166,6 +166,7 @@ class _RemoteAuth:
                 if self._connection is connection:
                     self._connection = None
                     self._connected = False
+                    self._sent_tail.clear()  # a pause never replays to the next peer
 
     def _on_client_message(self, raw: Any) -> None:
         """Decode one browser-sent frame. Never raises; every fault is counted."""

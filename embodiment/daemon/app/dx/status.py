@@ -222,6 +222,7 @@ class _StatusMixin:
             "arrivals": self._arrivals_status(),
             "context_strip": self._context_strip.status(),
             "device_voice": self._device_voice_status(),
+            "barge_decider": self._barge_decider_status(),
             "push": self._push.status() if self._push else self._push_off,
             "clock": {"zone": CLOCK_ZONE_NAME, "zone_available": CLOCK_ZONE_AVAILABLE},
             "ears": _probe(self._ears),

@@ -64,7 +64,10 @@ class _TurnMixin:
         if kind == TRANSCRIPT_EMPTY:
             return False
         with self._lock:
-            eos, self._pending_eos = self._pending_eos, None
+            if isinstance(kept, dict) and "eos" in kept:
+                eos = kept["eos"]  # a tracked segment's own (the barge-in decider)
+            else:
+                eos, self._pending_eos = self._pending_eos, None
         heard = _Heard(
             text=text,
             eos_at=eos[0] if eos else None,
