@@ -413,8 +413,37 @@ the written rollout and roll back, for the operator, and runs nothing.
   accepted: a real interruption shorter than 2 s is heard over her voice until its transcript and
   decision arrive (about 1 to 2.6 s so far). `status()["barge_decider"]` counts it. A real phone
   and a real gateway decider on those sounds are NOT VERIFIED.
+- **Spoken stream and spoken thinking** (0.30.0; the owner, 2026-12-21: "Speech is very slow -
+  should be streaming as it streams replies"). Two switches, both off by default; unset, every
+  request body and every spoken sentence is what it was, and the only new status keys are
+  `spoken_stream` and `spoken_thinking`. `EMBODIMENT_SPOKEN_STREAM=on` streams a spoken turn's
+  completion and Gwen speaks each sentence as soon as it is complete, while the rest is still
+  being written. The first sentence is cut at its first semicolon or colon (when longer than 40
+  characters; never at a comma or a dash, the owner's rule of 2026-12-22, and never inside a number) so
+  the first synthesis call is short; the first two sentences go alone, and from the third on
+  the sentences already waiting go as one synthesis request (the library read-aloud's chunker,
+  sized so their audio is back before the queued audio runs out), so the speech model breathes
+  across them; a breath of 0.53 s separates the requests, never inside a sentence. Each
+  sentence is cleaned before it is spoken (secrets and forged `[done: ...]` lines out). Moved
+  from before speech to after it: the whole-reply checks (the unbacked-claim correction, the
+  tool step's fixed answer, the truncation) still run on the full text when the completion
+  ends and the transcript row keeps that checked text, with `said` beside it; what the checked
+  reply adds is spoken after (a correction), and the turn records `spoken_differs`. Text
+  before a tool call ("let me check") is spoken; tool calls and tool results never are; an
+  answer that repeats it does not say it twice. A barge-in drops the sentences not yet spoken.
+  A memory that lands while the stream speaks is taken up after speech began (never as a new
+  reply said again). A `[done: ...]` line is removed from the whole text before any of it is
+  spoken, whatever it holds. A group is at most 408 characters, so its synthesis ends inside
+  one request's deadline.
+  A turn with `translate_via` does not stream. A streamed completion's deadline bounds the
+  silence between chunks. `EMBODIMENT_SPOKEN_THINKING=off` sends `chat_template_kwargs:
+  {"enable_thinking": false}` on spoken-turn completions only: faster first words at a possible
+  cost in answer quality; the owner's choice for the live unit is thinking off on spoken turns.
+  The two switches work alone or together. A real phone with the 0.30.0 streaming playback is
+  NOT VERIFIED.
 - **The switches.** `EMBODIMENT_EVENT_INLET`, `EMBODIMENT_PROACTIVE_TURNS`, `EMBODIMENT_DEVICE_VOICE`,
-  `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_WEB_PUSH` and `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
+  `EMBODIMENT_BARGE_DECIDER`, `EMBODIMENT_SPOKEN_STREAM`, `EMBODIMENT_WEB_PUSH` and
+  `EMBODIMENT_RUN_CLAIM_CHECK` are on with `on`, `1`, `true` or `yes`; `0`, `off`, `false` and
   `no` are valid and off; only a value in neither list reads `switch_valid` false, and is off
   too. With the inlet's switch off (the default) a start reads and writes no
   `inlet-credential` file and the inlet refuses every caller.

@@ -95,6 +95,23 @@ class _VoiceTurn:
     steps: int = 0
     reply_text_at: Optional[float] = None
     first_play_at: Optional[float] = None
+    #: EMBODIMENT_SPOKEN_STREAM only: see :class:`~embodiment.daemon.app.config.TurnTiming`.
+    first_sentence_at: Optional[float] = None
+    first_synth_at: Optional[float] = None
+    synth_pieces: int = 0
+    first_piece_chars: Optional[int] = None
+    first_piece_synth_s: Optional[float] = None
+    first_synth_started_at: Optional[float] = None
+    #: The spoken stream's sentences said while the model wrote, those of them the checked
+    #: reply has not matched yet, what the turn said after the stream that it had not said,
+    #: and everything actually voiced (EMBODIMENT_SPOKEN_STREAM only).
+    streamed_said: list[str] = field(default_factory=list)
+    streamed_pending: list[str] = field(default_factory=list)
+    after_stream: list[str] = field(default_factory=list)
+    said: list[str] = field(default_factory=list)
+    streamed_dropped: int = 0
+    stream_checked: bool = False
+    streamed_groups: int = 0
     voiced: bool = False
     handed: bool = False
     no_voice_recorded: bool = False

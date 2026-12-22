@@ -99,6 +99,9 @@ __all__ = [
     "VOICE_TTS_READ_TIMEOUT",
     "VOICE_TTS_REDIRECT_REFUSED",
     "VOICE_ENDPOINT_FAILED",
+    "VOICE_PREFETCH_FAILED",
+    "Prefetcher",
+    "head_split",
     "VOICE_BARGE_IN",
     "VOICE_PACE_STALLED",
     "VOICE_NO_BUS",
@@ -123,6 +126,11 @@ from embodiment.voice.endpoint import (  # noqa: F401
 )
 from embodiment.voice.pace import (  # noqa: F401
     _VoicePace,
+)
+from embodiment.voice.prefetch import (  # noqa: F401
+    Prefetcher,
+    _VoicePrefetch,
+    head_split,
 )
 from embodiment.voice.speak import (  # noqa: F401
     _VoiceSpeak,
@@ -180,6 +188,7 @@ from embodiment.voice.vocab import (  # noqa: F401
     VOICE_ENDPOINT_FAILED,
     VOICE_NO_BUS,
     VOICE_PACE_STALLED,
+    VOICE_PREFETCH_FAILED,
     VOICE_PUBLISH_FAILED,
     VOICE_TTS_FAILED,
     VOICE_TTS_MALFORMED,
@@ -195,7 +204,7 @@ from embodiment.voice.vocab import (  # noqa: F401
 )
 
 
-class Voice(_VoiceEndpoint, _VoicePace, _VoiceSpeak):
+class Voice(_VoiceEndpoint, _VoicePace, _VoiceSpeak, _VoicePrefetch):
     """Sentence-split synthesis, playback, and barge-in for one reply at a time.
 
     Args:
@@ -231,6 +240,11 @@ class Voice(_VoiceEndpoint, _VoicePace, _VoiceSpeak):
         self._bus = bus
         self._features = features if features is not None else FeatureExtractor()
         self._synthesize = synthesize or http_synthesize
+        self._prefetch: Optional[Prefetcher] = None  # EMBODIMENT_SPOKEN_STREAM only
+        self._head_cut = False
+        self._call_scope = threading.local()  # speak_whole / turn_speech, per call (N3)
+        self._breath_s = 0.0
+        self._breath_due = False
 
         self._interrupted = threading.Event()
         self._speaking = threading.Event()

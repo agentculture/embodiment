@@ -138,6 +138,10 @@ class _InitMixin:
             self._config.device_voice, self._config.device_voice_valid
         )
         self._refusals = 0
+        #: The spoken stream's counts (0.30.0): turns it spoke, turns whose spoken text
+        #: differed from the checked reply, sentences dropped on a barge-in.
+        self._spoken_lock = threading.Lock()
+        self._spoken_counts = {"streamed_turns": 0, "differed": 0, "dropped_on_barge_in": 0}
         self._frames_dropped_no_session = 0
         self._pending_eos: Optional[tuple[float, float, Optional[int]]] = None
         self._recent_turns: deque[dict[str, Any]] = deque(maxlen=RECENT_TURNS)

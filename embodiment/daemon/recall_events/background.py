@@ -56,6 +56,12 @@ from embodiment.daemon.recall_events.unprompted import Unprompted
 from embodiment.voice import split_sentences
 
 
+def _never_said(sentence: str) -> bool:
+    """The default :attr:`BackgroundRecall.already_said`: no stream voiced anything."""
+    del sentence  # a reply without a stream has said nothing before its loop
+    return False
+
+
 class BackgroundRecall(_RecallTurn, _RecallLate):
     """One spoken turn with recall in the background. Never raises.
 
@@ -103,6 +109,10 @@ class BackgroundRecall(_RecallTurn, _RecallLate):
         self._record_sink = record or _no_record
         self._spawn = spawn
         self._split = split
+        #: Whether a sentence of the reply was already voiced by a stream (the daemon's
+        #: spoken stream, 0.30.0): such leading sentences count as spoken before a memory is
+        #: looked for, so it lands during the reply, not before it. Default: none were.
+        self.already_said: Callable[[str], bool] = _never_said
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self._closed = False

@@ -298,8 +298,14 @@ class _ToolsMixin:
         def chosen(messages: list[dict[str, Any]], tools: Any = None) -> ModelResponse:
             page = holder.sink()
             only = _reasoning_only(page) if page is not None else None
+            kwargs = holder.template_kwargs()  # spoken thinking off reaches both calls
             with (
-                holder.using(target.role, target.deadline, stream=holder.streams()),
+                holder.using(
+                    target.role,
+                    target.deadline,
+                    stream=holder.streams(),
+                    template_kwargs=kwargs,
+                ),
                 holder.streaming(only),
             ):
                 return raw(messages, tools)
@@ -307,7 +313,10 @@ class _ToolsMixin:
         def senses(messages: list[dict[str, Any]], tools: Any = None) -> ModelResponse:
             with (
                 holder.using(
-                    translation.via, self._config.completion_deadline, stream=holder.streams()
+                    translation.via,
+                    self._config.completion_deadline,
+                    stream=holder.streams(),
+                    template_kwargs=holder.template_kwargs(),
                 ),
                 holder.streaming(None),
             ):

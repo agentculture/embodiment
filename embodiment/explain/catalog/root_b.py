@@ -188,6 +188,18 @@ the written rollout and roll back, for the operator, and runs nothing.
   1.5 s, or a failed or missing decider, stops her. An interruption shorter than 2 s is heard
   over her until decided (the cost the owner accepted). The room ear keeps today's stop. A real
   phone is NOT VERIFIED.
+- **Spoken stream and spoken thinking** (0.30.0). Both off by default. `EMBODIMENT_SPOKEN_STREAM=on`
+  (or `1`, `true`, `yes`) streams a spoken turn's completion and speaks each sentence as soon as
+  it is complete, after its own clean (secrets, forged `[done: ...]` lines); the first sentence
+  is cut at its first semicolon or colon when longer than 40 characters, the first two go alone,
+  later waiting sentences go as one synthesis request, and a 0.53 s breath separates requests.
+  The whole-reply checks run when the completion ends; what they change is spoken after and
+  recorded as `spoken_differs`. Text before a tool call is spoken; tool calls never are. A
+  translated turn does not stream; the streamed deadline bounds silence between chunks.
+  `EMBODIMENT_SPOKEN_THINKING=off` sends `chat_template_kwargs: {"enable_thinking": false}` on
+  spoken turns only, a trade of answer quality for speed (the owner's choice for the live
+  unit). Only a value in neither word list reads `switch_valid` false. A real phone is NOT
+  VERIFIED.
 - **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
   turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in neither list
   reads `switch_valid` false in `status()["run_claims"]`, and is off too. It

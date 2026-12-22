@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
+import urllib.error
 from typing import Any, Callable, Optional
 
 from embodiment import safe_reason
@@ -17,6 +18,7 @@ from embodiment.daemon.app.config import AppConfig
 from embodiment.daemon.app.http import (
     APP_STREAM_FAILED,
     MAX_STREAM_EVENT_CHARS,
+    STREAM_END,
     STREAM_PUBLISH_INTERVAL_S,
     STREAM_STEP,
     _feed,
@@ -141,21 +143,38 @@ class RoleHolder:
         return getattr(self._tls, "target", None) or self._default
 
     @contextlib.contextmanager
-    def using(self, role: str, deadline: float, *, stream: bool = False) -> Any:
+    def using(
+        self,
+        role: str,
+        deadline: float,
+        *,
+        stream: bool = False,
+        template_kwargs: Optional[dict[str, Any]] = None,
+    ) -> Any:
         """Ask *role* under *deadline* for the completions inside this block.
 
-        With *stream* (typed turns, d5) the completion streams and *deadline* bounds
-        the silence between chunks; without it (spoken turns) *deadline* stays the
-        bound on the whole completion, which the voice gate derived as a total."""
+        With *stream* (typed turns, d5; spoken turns with ``EMBODIMENT_SPOKEN_STREAM=on``)
+        the completion streams and *deadline* bounds the silence between chunks; without
+        it (spoken turns by default) *deadline* stays the bound on the whole completion,
+        which the voice gate derived as a total. *template_kwargs* goes in the body as
+        ``chat_template_kwargs`` (``EMBODIMENT_SPOKEN_THINKING=off``); ``None`` adds nothing.
+        """
         previous = getattr(self._tls, "target", None)
         previous_stream = getattr(self._tls, "stream", False)
+        previous_kwargs = getattr(self._tls, "template_kwargs", None)
         self._tls.target = (role, float(deadline))
         self._tls.stream = stream
+        self._tls.template_kwargs = template_kwargs
         try:
             yield
         finally:
             self._tls.target = previous
             self._tls.stream = previous_stream
+            self._tls.template_kwargs = previous_kwargs
+
+    def template_kwargs(self) -> Optional[dict[str, Any]]:
+        """This thread's ``chat_template_kwargs`` (set by :meth:`using`), or ``None``."""
+        return getattr(self._tls, "template_kwargs", None)
 
     def streams(self) -> bool:
         """Whether this thread's completions stream (set by :meth:`using`)."""
@@ -170,12 +189,18 @@ def _mesh_presence(client: Any) -> Optional[dict[str, Any]]:
 
 
 def gateway_seam(
-    config: "AppConfig", holder: RoleHolder, presence: Optional[PresenceGauge] = None
+    config: "AppConfig",
+    holder: RoleHolder,
+    presence: Optional[PresenceGauge] = None,
+    record: Optional[Callable[[str, str], Any]] = None,
 ) -> Callable[..., ModelResponse]:
     """The daemon's chat seam: :func:`http_complete` on the role *holder* names.
 
     With *presence* every completion runs inside :meth:`PresenceGauge.busy`, so the
-    mesh row reads ``thinking`` exactly while a model call is in flight (#121)."""
+    mesh row reads ``thinking`` exactly while a model call is in flight (#121). A gateway
+    that answers 400 to a body carrying ``chat_template_kwargs`` (spoken thinking off) is
+    recorded to *record* as :data:`APP_SPOKEN_THINKING_REFUSED`, naming the switch, and the
+    completion is asked once more without the field (review of PR 142, N5)."""
 
     def seam(messages: list[dict[str, Any]], tools: Any = None) -> ModelResponse:
         role, deadline = holder.current()
@@ -183,7 +208,8 @@ def gateway_seam(
         stream = holder.streams() or sink is not None
         if stream:
             _feed(sink, STREAM_STEP, "")  # a new model step: the page starts a fresh view
-        with presence.busy() if presence is not None else contextlib.nullcontext():
+
+        def ask(template_kwargs: Optional[dict[str, Any]]) -> ModelResponse:
             return http_complete(
                 messages,
                 tools=tools,
@@ -193,9 +219,46 @@ def gateway_seam(
                 deadline=deadline,
                 stream=stream,
                 on_delta=sink,
+                **_kwargs_if_any(template_kwargs),
             )
 
+        with presence.busy() if presence is not None else contextlib.nullcontext():
+            reply = _without_refused_kwargs(ask, holder.template_kwargs(), record)
+        if stream:
+            _feed(sink, STREAM_END, "tools" if reply.tool_calls else "")
+        return reply
+
     return seam
+
+
+#: The gateway refused a spoken completion's ``chat_template_kwargs`` (HTTP 400): the switch
+#: ``EMBODIMENT_SPOKEN_THINKING=off`` is not served by that role; asked again without it.
+APP_SPOKEN_THINKING_REFUSED = "app-spoken-thinking-refused"
+
+
+def _without_refused_kwargs(
+    ask: Callable[[Optional[dict[str, Any]]], ModelResponse],
+    template_kwargs: Optional[dict[str, Any]],
+    record: Optional[Callable[[str, str], Any]],
+) -> ModelResponse:
+    """``ask(template_kwargs)``, and once more without them when the gateway answered 400."""
+    try:
+        return ask(template_kwargs)
+    except urllib.error.HTTPError as exc:
+        if template_kwargs is None or exc.code != 400:
+            raise
+        if record is not None:
+            record(
+                APP_SPOKEN_THINKING_REFUSED,
+                "the gateway answered 400 to chat_template_kwargs "
+                "(EMBODIMENT_SPOKEN_THINKING=off); asked again without it",
+            )
+        return ask(None)
+
+
+def _kwargs_if_any(template_kwargs: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """``{"template_kwargs": ...}`` when set, else ``{}``: unset, the call is what it was."""
+    return {} if template_kwargs is None else {"template_kwargs": template_kwargs}
 
 
 def gateway_summariser(

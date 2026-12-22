@@ -205,6 +205,11 @@ VOICE_TTS_REDIRECT_REFUSED = "voice-tts-redirect-refused"
 VOICE_ENDPOINT_FAILED = "voice-endpoint-failed"
 
 
+#: Preparing a sentence ahead of speech failed (``EMBODIMENT_SPOKEN_STREAM``); it is
+#: synthesized when spoken, as before.
+VOICE_PREFETCH_FAILED = "voice-prefetch-failed"
+
+
 VOICE_BARGE_IN = "voice-barge-in-dropped"
 
 
@@ -285,6 +290,17 @@ class SpeakResult:
     tts_degraded: bool
     published: bool
     first_play_at: Optional[float] = None
+    #: When the first piece's synthesis returned (monotonic), how many pieces were
+    #: synthesized, and the first piece's length and synthesis seconds. Not in
+    #: :meth:`to_dict`; the daemon puts them on a turn's record when it streams.
+    first_synth_at: Optional[float] = None
+    first_synth_started_at: Optional[float] = None
+    #: The text of the pieces actually queued to the endpoint (a cut head alone, when a
+    #: barge-in stopped the rest). Not in :meth:`to_dict`.
+    queued_text: str = ""
+    synth_pieces: int = 0
+    first_piece_chars: Optional[int] = None
+    first_piece_synth_s: Optional[float] = None
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -336,3 +352,10 @@ class _SpeakProgress:
     queued: int = 0
     first_play_at: Optional[float] = None
     tts_degraded: bool = False
+    pieces: int = 0
+    breathed: bool = False
+    queued_text: list[str] = field(default_factory=list)
+    first_synth_started_at: Optional[float] = None
+    first_synth_at: Optional[float] = None
+    first_piece_chars: Optional[int] = None
+    first_piece_synth_s: Optional[float] = None

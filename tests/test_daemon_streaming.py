@@ -182,13 +182,18 @@ def test_the_gateway_seam_streams_and_feeds_the_holders_sink(served: Any) -> Non
     got: list[tuple[str, str]] = []
     with holder.streaming(lambda channel, text: got.append((channel, text))):
         assert seam([{"role": "user", "content": "q"}]).content == "c"
-    # each model call opens with a step marker, then its pieces
-    assert got == [(app_module.STREAM_STEP, ""), ("reasoning", "r"), ("content", "c")]
+    # each model call opens with a step marker, then its pieces, then its end (no tool call)
+    assert got == [
+        (app_module.STREAM_STEP, ""),
+        ("reasoning", "r"),
+        ("content", "c"),
+        (app_http.STREAM_END, ""),
+    ]
     assert calls[0]["body"]["stream"] is True
     # outside the block, nothing is fed (even when the completion itself streams)
     with holder.using("senses", 60.0, stream=True):
         seam([{"role": "user", "content": "q"}])
-    assert len(got) == 3
+    assert len(got) == 4
 
 
 # ── the bus kind ─────────────────────────────────────────────────────────────

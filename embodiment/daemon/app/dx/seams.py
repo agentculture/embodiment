@@ -99,7 +99,7 @@ class _SeamsMixin:
             ),
         )
         before = self._tool_counts()
-        with self._role_holder.using(target.role, target.deadline, stream=path == "typed"):
+        with self._completion_block(target, path, translation):
             result = run_one_turn(query, complete, tools=tools, config=config)
         if refused:
             result = self._unavailable_result(refused[0], result)
@@ -116,6 +116,7 @@ class _SeamsMixin:
             scrubbed, before, language="en" if english else "he", silent=silent
         )
         spoken = self._reply_checks(here, spoken, english, result.tool_calls)
+        spoken = self._spoken_after_stream(here, spoken, english)
         # Operator, 2026-10-31: "I need to know when fallback occurs". The code of the
         # fixed text that stood in for the model's answer, shown with the reply.
         self._tls.turn_fallback = _fallback_code(
@@ -157,7 +158,7 @@ class _SeamsMixin:
         if first:
             turn.result = result
             turn.first_text = result.spoken
-            turn.reply_text_at = self._clock()
+            turn.reply_text_at = turn.reply_text_at or self._clock()  # streamed: set at its end
         elif _fell_back(result):
             # Unusable as a remainder: BackgroundRecall keeps the first
             # completion's unspoken sentences instead (recorded by it).
@@ -220,9 +221,18 @@ class _SeamsMixin:
         so the dashboard transcript shows a reply sentence by sentence.
         """
         turn = self._voice_turn_here()
-        voice = self._voice
+        if turn is not None and self._streamed_already(turn, sentence):
+            return  # the spoken stream said it already
+        self._voice_say(turn, sentence)
+
+    def _voice_say(self, turn: Optional[_VoiceTurn], sentence: str, whole: bool = False) -> bool:
+        """Speak *sentence* for *turn* (from its own thread, or the spoken stream's); *whole*:
+        a group of sentences in one synthesis request (:meth:`Voice.speak_whole`). True when
+        some of it was queued to the voice (or, with no voice, published); False when nothing
+        was: superseded while waiting on the floor, interrupted, or its synthesis failed."""
         if self._barge_floor_wait(turn):
-            return  # superseded while a sustained segment held the floor (barge-in decider)
+            return False  # superseded while a sustained segment held the floor (barge-in decider)
+        voice = self._voice
         if turn is not None:
             turn.handed = True
         if voice is None:
@@ -231,20 +241,24 @@ class _SeamsMixin:
             if turn is not None:
                 turn.no_voice_recorded = True
             self._publish_reply(sentence, superseded=False)
-            return
+            return True
         said: list[Any] = []
         self._barge_note_spoken(sentence, turn)  # what the barge-in decider is told (off: nothing)
-        self._safely(lambda: said.append(voice.speak(sentence)), APP_TURN_FAILED, "speak")
+        speak = voice.speak_whole if whole else voice.speak
+        with self._turn_speech(voice, turn):
+            self._safely(lambda: said.append(speak(sentence)), APP_TURN_FAILED, "speak")
         if turn is not None:
             turn.voiced = True
             at = next((getattr(r, "first_play_at", None) for r in said), None)
             if turn.first_play_at is None and at is not None:
                 turn.first_play_at = at
+            self._note_speech(turn, said, sentence)
             if self._is_superseded(turn.serial):
                 # The hairline case: speech_started landed while this sentence
                 # was being queued. Stop it through the voice's own barge-in.
                 self._safely(voice.on_speech_started, APP_TURN_FAILED, "barge-in")
         self._fold_voice(voice)
+        return any(getattr(result, "sentences_queued", 1) for result in said)
 
     def _voice_stop_playback(self) -> None:
         """The ``stop_playback`` seam: the SAME path barge-in uses (c61)."""

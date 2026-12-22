@@ -29,6 +29,7 @@ def http_complete(
     deadline: float = 60.0,
     stream: bool = False,
     on_delta: Optional[Callable[[str, str], None]] = None,
+    template_kwargs: Optional[dict[str, Any]] = None,
 ) -> ModelResponse:
     """``POST /v1/chat/completions`` on the lobes gateway, resolving by ROLE name.
 
@@ -37,6 +38,8 @@ def http_complete(
     length (lesson 1; the 2026-10-31 probe measured first token <= 0.25 s and the
     longest gap 0.32 s on senses, cortex and worker). *on_delta* gets each piece of
     ``reasoning`` and ``content`` as it arrives; it may not break the completion.
+    *template_kwargs*, when given, goes in the body as ``chat_template_kwargs`` (a spoken
+    turn without thinking, ``EMBODIMENT_SPOKEN_THINKING=off``); ``None`` adds nothing.
 
     The role goes in ``model`` because lobes resolves a role **by name** and
     never by parsing a model name (``CLAUDE.md``, "the realtime interface").
@@ -51,7 +54,7 @@ def http_complete(
     url = f"{origin}{CHAT_ROUTE}"
     if not url.startswith(("http://", "https://")):
         raise ValueError("gateway_url must be http(s)")
-    body = _chat_body(messages, tools, role, max_tokens, stream)
+    body = _chat_body(messages, tools, role, max_tokens, stream, template_kwargs)
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -92,11 +95,14 @@ def _chat_body(
     role: str,
     max_tokens: int,
     stream: bool,
+    template_kwargs: Optional[dict[str, Any]] = None,
 ) -> bytes:
     """The ``/v1/chat/completions`` request body: the role by name, tools when any."""
     payload: dict[str, Any] = {"model": role, "messages": messages, "max_tokens": max_tokens}
     if tools:
         payload["tools"] = tools
+    if template_kwargs is not None:
+        payload["chat_template_kwargs"] = dict(template_kwargs)
     if stream:
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
@@ -208,6 +214,9 @@ def _take_delta(
 APP_STREAM_FAILED = "app-stream-failed"
 #: The pseudo-channel a seam sends before each model call (d5): a new step begins.
 STREAM_STEP = "step"
+#: The pseudo-channel a seam sends after each streamed model call returns: its piece is
+#: ``"tools"`` when the step called a tool, else ``""`` (the spoken stream reads it).
+STREAM_END = "end"
 #: Live text is published at most this often per channel (seconds); a judgement call
 #: for a page to read, not a measured value. The last text of a step is always sent.
 STREAM_PUBLISH_INTERVAL_S = 0.25

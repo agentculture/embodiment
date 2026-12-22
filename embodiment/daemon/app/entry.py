@@ -170,7 +170,13 @@ def main() -> DaemonApp:
     )
 
     holder = RoleHolder(config.role, config.completion_deadline)
-    seam = gateway_seam(config, holder, presence=mesh.presence)
+    seam = gateway_seam(
+        config,
+        holder,
+        presence=mesh.presence,
+        # Late-bound: the app is built below, before any completion is asked.
+        record=lambda code, reason: app._record(code, reason, once=True),
+    )
     summarise = gateway_summariser(config, presence=mesh.presence)
     # The chat roles the gateway serves, polled from start (t2, t12). Its failures
     # are recorded ONCE per code: a dead gateway is a degradation, never a raise,
