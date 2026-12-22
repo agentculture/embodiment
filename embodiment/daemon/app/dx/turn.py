@@ -255,27 +255,7 @@ class _TurnMixin:
             **self._spoken_timing(turn, timing.eos_at, superseded),
         ).derived()
 
-        # The transcript record carries the timings, so a reader has the turn
-        # and its measurement in one place rather than two files to join.
-        if session is not None and final:
-            self._safely(
-                lambda: session.add_assistant(
-                    result.spoken,
-                    metadata={
-                        **timing.to_dict(),
-                        "timestamps": stamps(stamp(STAMP_GENERATED, time.time())),
-                        PERSONA_FIELD: turn.persona_id,
-                        **self._language_trace(turn.persona_id, turn.persona),
-                        **_target_trace(turn.target, turn.translation),
-                        **_actions_trace(turn),
-                        **self._spoken_trace(turn),
-                        TURN_REF_FIELD: turn.turn_ref,
-                    },
-                ),
-                APP_TURN_FAILED,
-                "add_assistant",
-            )
-            self._fold_session(session)
+        self._write_turn_row(session, turn, result.spoken, final, timing)
         self._claims_after_voice(turn, final, unheard)
         self._publish(
             "turn",
@@ -283,6 +263,41 @@ class _TurnMixin:
         )
         self._note_timing(timing)
         return result
+
+    def _write_turn_row(
+        self, session: Any, turn: _VoiceTurn, spoken: str, final: str, timing: TurnTiming
+    ) -> None:
+        """The turn's transcript row. The record carries the timings, so a reader has the turn
+        and its measurement in one place rather than two files to join. A chosen silence after
+        the spoken stream already voiced words still gets its row (``silent_after_speech``);
+        one with nothing voiced gets none, and fillers said on it are a ledger note instead."""
+        logged = spoken if final else self._said_before_silence(turn)
+        if not logged:
+            if not final:
+                self._fillers_before_silence(turn)
+            return
+        if session is None:
+            return
+        self._safely(
+            lambda: session.add_assistant(
+                logged,
+                metadata={
+                    **timing.to_dict(),
+                    "timestamps": stamps(stamp(STAMP_GENERATED, time.time())),
+                    PERSONA_FIELD: turn.persona_id,
+                    **self._language_trace(turn.persona_id, turn.persona),
+                    **_target_trace(turn.target, turn.translation),
+                    **_actions_trace(turn),
+                    **self._spoken_trace(turn),
+                    **self._fillers_trace(turn),
+                    **({} if final else {"silent_after_speech": True}),
+                    TURN_REF_FIELD: turn.turn_ref,
+                },
+            ),
+            APP_TURN_FAILED,
+            "add_assistant",
+        )
+        self._fold_session(session)
 
     def _claims_after_voice(self, turn: "_VoiceTurn", final: str, unheard: bool) -> None:
         """Hand a spoken reply to the run-claim check (queued only: decided off this thread),

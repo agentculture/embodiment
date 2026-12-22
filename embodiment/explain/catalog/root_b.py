@@ -200,6 +200,14 @@ the written rollout and roll back, for the operator, and runs nothing.
   spoken turns only, a trade of answer quality for speed (the owner's choice for the live
   unit). Only a value in neither word list reads `switch_valid` false. A real phone is NOT
   VERIFIED.
+- **Spoken fillers and the think tool** (0.31.0). Both off by default.
+  `EMBODIMENT_SPOKEN_FILLERS=on` (or `1`, `true`, `yes`): on spoken turns only, a short fixed
+  phrase when a tool round starts before any of her own words, when nothing of the answer is
+  ready 3.0 s after end of speech, and "still on it" every further 6 s of silent work (at most
+  twice); kept as audio, never synthesized while the answer waits, never part of the reply (the
+  row's `fillers`). `EMBODIMENT_SPOKEN_THINK_TOOL=on`, with `EMBODIMENT_SPOKEN_THINKING=off`,
+  offers spoken turns `think_it_through`: the model calls it when a question needs careful
+  reasoning, and the rest of that turn's completion chain thinks. A real phone is NOT VERIFIED.
 - **The run-claim check.** Off by default; `EMBODIMENT_RUN_CLAIM_CHECK=on` (or `1`, `true`, `yes`)
   turns it on, and `0`, `off`, `false` and `no` are valid and off; only a value in neither list
   reads `switch_valid` false in `status()["run_claims"]`, and is off too. It

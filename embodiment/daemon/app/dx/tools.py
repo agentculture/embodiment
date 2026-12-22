@@ -207,16 +207,24 @@ class _ToolsMixin:
             )
 
     def _timed_spoken(
-        self, complete: Callable[..., Any], target: _ChatTarget, translation: Any
+        self,
+        complete: Callable[..., Any],
+        target: _ChatTarget,
+        translation: Any,
+        thinking: Callable[[], bool] = lambda: False,
     ) -> Callable[..., Any]:
         """*complete*, each call timed into the voice-latency store for *target*'s role.
 
         A call cut off by its deadline is kept as a censored sample AT the deadline; a
-        refusal or any other failure is no sample (it measured nothing about speed)."""
+        refusal or any other failure is no sample (it measured nothing about speed). A step
+        that *thinking* says runs with thinking on (the think tool) is no sample either: the
+        spoken deadline is derived for answers without thinking."""
         store = self._voice_latency
         via = getattr(translation, "via", None)
 
         def timed(messages: Any, *args: Any, **kwargs: Any) -> Any:
+            if thinking():
+                return complete(messages, *args, **kwargs)
             start = self._clock()
             try:
                 reply = complete(messages, *args, **kwargs)
