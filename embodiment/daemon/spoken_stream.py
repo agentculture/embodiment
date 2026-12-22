@@ -9,7 +9,7 @@ sentence is what it was; only their two status entries are new.
     sentence as soon as it is complete, while the rest is still being written (the owner,
     2026-12-21, three times: speech must stream). Each sentence is cleaned first (secrets and
     forged ``[done: ...]`` lines out; a sentence still holding the record mark is never
-    spoken). The first sentence is cut at its first clause boundary so the first synthesis
+    spoken). The first sentence is cut at its first semicolon or colon so the first synthesis
     call is short; the first two go alone; from the third on, sentences already waiting go
     as ONE synthesis request (:class:`StreamedSpeech`, sized with the library read-aloud's
     chunker so its audio is back before the queued audio runs out); a breath separates
