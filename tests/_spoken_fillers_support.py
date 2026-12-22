@@ -8,6 +8,7 @@ transcript row and the status.
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any, Callable
 
 import pytest
@@ -45,6 +46,7 @@ __all__ = [
     "_delay",
     "_fast",
     "_fillers",
+    "_join_warm",
     "_Gateway",
     "_kinds",
     "_pcm",
@@ -90,18 +92,32 @@ def _app(harness: Any, **switches: Any) -> tuple[Any, FakeEndpoint, _Synth]:
     synth = _Synth()
     holder = app_module.RoleHolder()
     config = AppConfig(poll_interval_s=0.01, **switches)
-    seam = app_module.gateway_seam(AppConfig(gateway_url="http://g.invalid"), holder)
+    built: list[Any] = []  # the seam records as the daemon's does (late-bound)
+    seam = app_module.gateway_seam(
+        AppConfig(gateway_url="http://g.invalid"),
+        holder,
+        record=lambda code, reason: built[0].app._record(code, reason, once=True),
+    )
     endpoint = _Quiet()
     lanes = app_module.AppLanes(recall_spawn=_support._sync_spawn, role_holder=holder)
     h = harness(complete=seam, lanes=lanes, config=config, synthesize=synth)
+    built.append(h)
     h.app.attach_ear("host", endpoint)
     endpoint.voice = h.app._voice
     for phrase in _ALL:  # kept ahead, as the warm-up would
         h.app._voice.keep_phrase(phrase)
+    _join_warm()  # the warm-up the attach started, done before the test looks
     endpoint.played.clear()
     synth.calls.clear()
     h.clear()
     return h, endpoint, synth
+
+
+def _join_warm() -> None:
+    """Wait (bounded) for every phrase warm-up thread to end."""
+    for thread in threading.enumerate():
+        if thread.name == "fillers-warm":
+            thread.join(5.0)
 
 
 def _call(name: str, arguments: str = "{}") -> dict[str, Any]:

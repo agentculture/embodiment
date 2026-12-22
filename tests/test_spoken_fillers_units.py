@@ -151,19 +151,27 @@ def test_the_counts_and_the_status_entries() -> None:
     counts.count_dropped(sf.DROP_NOT_READY)
     counts.count_think(True)
     counts.count_think(False)
-    assert counts.claim_warm("he", 1)
-    assert not counts.claim_warm("he", 1)
-    assert counts.claim_warm("he", 2)  # a new voice keeps no phrase yet
+    assert counts.claim_warm("he", 1, 0.0)
+    assert not counts.claim_warm("he", 1, 0.0)  # being warmed
+    counts.warm_done("he", 1, True, 1.0)
+    assert not counts.claim_warm("he", 1, 2.0)  # warmed for this voice
+    assert counts.claim_warm("he", 2, 2.0)  # a new voice keeps no phrase yet
     snap = counts.snapshot()
     fillers = sf.fillers_status(True, True, snap)
     assert fillers["said_by_kind"][sf.KIND_TOOL] == 1
     assert fillers["dropped_by_reason"][sf.DROP_NOT_READY] == 1
     assert fillers["turn_on_with"] == "EMBODIMENT_SPOKEN_FILLERS=on"
-    think = sf.think_tool_status(True, True, False, snap)
+    think = sf.think_tool_status(True, True, False, False, snap)
     assert think["effective"] is False  # thinking is on anyway: nothing to turn on
+    assert think["reason"] == sf.THINK_REASON_THINKING_ON
     assert think["calls"] == 2
     assert think["thought_turns"] == 1
-    assert sf.think_tool_status(True, True, True, snap)["effective"] is True
+    assert sf.think_tool_status(True, True, True, False, snap)["effective"] is True
+    assert sf.think_tool_status(True, True, True, False, snap)["reason"] is None
+    assert sf.think_tool_status(False, True, True, False, snap)["reason"] == sf.THINK_REASON_OFF
+    refused = sf.think_tool_status(True, True, True, True, snap)
+    assert refused["effective"] is False
+    assert refused["reason"] == sf.THINK_REASON_REFUSED
 
 
 # ── the voice keeps fixed phrases and plays them at once ─────────────────────

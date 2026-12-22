@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from embodiment.contract import ModelResponse, ToolCall
+from embodiment.daemon import arrival_turns as at
 from embodiment.daemon import spoken_fillers as sf
 from embodiment.realtime import wire
 from tests import _daemon_app_support as _support
+from tests import _daemon_arrival_turns_support as arrivals_support
 from tests._spoken_fillers_support import (
     _ALL,
     ANSWER,
@@ -132,14 +137,24 @@ def test_a_spoken_preamble_means_no_tool_filler(
 
 
 def test_a_typed_turn_never_gets_a_filler(harness: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real typed turn, slow and with a tool round (both would say a filler on a spoken
+    turn, as the same rig's spoken turn after it shows): no filler is said or even tried."""
+    _fast(monkeypatch)
     h, endpoint, _ = _app(harness, spoken_fillers=True)
-    played: list[Any] = []
-    monkeypatch.setattr(h.app._voice, "speak_filler", played.append)
-    _Gateway(monkeypatch, *_tool_then_answer())
-    h.app.controls().chat("typed question", None, None)
-    assert played == []
-    assert endpoint.played == []
-    assert sum(h.app.status()["spoken_fillers"]["said_by_kind"].values()) == 0
+    gateway = _Gateway(monkeypatch, *_tool_then_answer())
+    _delay(monkeypatch, gateway, lambda: time.sleep(0.3))
+    answer = h.app.controls().chat("typed question", None, None)
+    assert answer["reply"] == ANSWER
+    assert len(_chat_bodies(gateway)) == 2  # the tool round ran
+    status = h.app.status()["spoken_fillers"]
+    assert sum(status["said_by_kind"].values()) == 0
+    assert status["dropped"] == 0
+    assert _played_fillers(endpoint) == []
+    assert "fillers" not in _rows(h)[-1]
+    gateway = _Gateway(monkeypatch, *_tool_then_answer())
+    _delay(monkeypatch, gateway, lambda: time.sleep(0.3))
+    h.app.run_turn(SPEECH)
+    assert _played_fillers(endpoint)  # the rig says one on a spoken turn
 
 
 def test_a_filler_is_not_in_the_next_turns_context(
@@ -240,7 +255,33 @@ def test_a_barge_in_stops_a_filler_and_the_ones_after_it(
     assert h.app.status()["spoken_fillers"]["dropped_by_reason"][sf.DROP_SUPERSEDED] == 1
 
 
-def test_a_daemon_started_line_never_gets_a_filler(harness: Any) -> None:
-    h, _, _ = _app(harness, spoken_fillers=True, spoken_think_tool=True, spoken_thinking_off=True)
-    assert h.app._fillers_chain("voice", None) is None  # not a spoken turn's thread
-    assert h.app._fillers_chain("typed", None) is None
+def test_a_daemon_started_turn_never_gets_a_filler(
+    harness: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real daemon-started turn (an arrival), slow and with a tool round: no filler is
+    said or tried; the same daemon's spoken turn after it says one."""
+    _fast(monkeypatch)
+
+    def slow_tool(_messages: Any) -> ModelResponse:
+        time.sleep(0.3)
+        return ModelResponse(content="", tool_calls=[ToolCall(id="c1", name="no_such_tool")])
+
+    w = arrivals_support._world(harness, tmp_path)
+    w.live()
+    w.app._config = replace(
+        w.app._config, spoken_fillers=True, spoken_think_tool=True, spoken_thinking_off=True
+    )
+    for phrase in _ALL:
+        assert w.app._voice.keep_phrase(phrase)
+    w.script.steps.extend([slow_tool, ModelResponse(content=arrivals_support.SAID)])
+    w.arrive()
+    before = len(w.script.calls)
+    assert w.tick() == at.REPLIED
+    assert len(w.script.calls) == before + 2  # the tool round ran
+    assert sf.THINK_TOOL not in w.script.tools(before)
+    status = w.app.status()["spoken_fillers"]
+    assert sum(status["said_by_kind"].values()) == 0
+    assert status["dropped"] == 0
+    w.script.steps.extend([slow_tool, ModelResponse(content=arrivals_support.SAID)])
+    w.app.run_turn(SPEECH)
+    assert sum(w.app.status()["spoken_fillers"]["said_by_kind"].values()) >= 1

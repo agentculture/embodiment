@@ -148,6 +148,7 @@ class _EarsMixin:
             self._safely(endpoint.detach, APP_EAR_DETACH_FAILED, ear)
             return False
         self._ensure_voice(ear, endpoint)
+        self._safely(self._fillers_attached, APP_EAR_ATTACH_FAILED, f"{ear} fillers")
         self._carry_mute(ear, endpoint)
         self._warm_up_playback(endpoint)
         self._fold_endpoint(endpoint)

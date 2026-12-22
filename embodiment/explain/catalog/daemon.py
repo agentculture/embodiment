@@ -230,8 +230,9 @@ takes the thinking step off spoken turns, with `switch`, `switch_valid`, `defaul
 `spoken_fillers` (0.31.0): `enabled` (off by default; `switch` names `EMBODIMENT_SPOKEN_FILLERS`,
 with `switch_valid`, `default` and `turn_on_with`), `said_by_kind` (`tool`, `slow`, `still`,
 `think`, `rethink`), `dropped` and `dropped_by_reason` (`answer_ready`, `audio_not_ready`, `cap`,
-`superseded`, `too_soon`). `spoken_think_tool`: `enabled` (`EMBODIMENT_SPOKEN_THINK_TOOL`),
-`effective` (only with spoken thinking off), `tool` (`think_it_through`), `calls` and
+`superseded`, `too_soon`, `floor_held`, `gate_held`, `still_speaking`). `spoken_think_tool`:
+`enabled` (`EMBODIMENT_SPOKEN_THINK_TOOL`), `effective` (only with spoken thinking off and the
+field not refused by the gateway) and `reason` (why not), `tool` (`think_it_through`), `calls` and
 `thought_turns`, `think_after_words`. The transcript row of a spoken turn has `fillers`
 (`kind`, `text`, `at_ms`) and,
 when it thought, `thought`, `think_reasons` and `words_before_think`.

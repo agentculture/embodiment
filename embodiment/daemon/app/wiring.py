@@ -35,6 +35,7 @@ from embodiment.daemon.app.dx.settle import _SettleMixin
 from embodiment.daemon.app.dx.setup import _SetupMixin
 from embodiment.daemon.app.dx.spoken import _SpokenMixin
 from embodiment.daemon.app.dx.status import _StatusMixin
+from embodiment.daemon.app.dx.think_tool import _ThinkToolMixin
 from embodiment.daemon.app.dx.threads import _ThreadsMixin
 from embodiment.daemon.app.dx.todos import _TodosMixin
 from embodiment.daemon.app.dx.tools import _ToolsMixin
@@ -56,6 +57,7 @@ class DaemonApp(
     _SeamsMixin,
     _SpokenMixin,
     _FillersMixin,
+    _ThinkToolMixin,
     _TypedMixin,
     _ChatMixin,
     _PersonasMixin,

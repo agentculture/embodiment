@@ -285,19 +285,25 @@ NOT VERIFIED.
 Spoken fillers and the think tool (0.31.0; `daemon/spoken_fillers.py`, `daemon/app/dx/fillers.py`,
 `Voice.keep_phrase`/`speak_filler` in `voice/prefetch.py`): both OFF unless set; unset, request
 bodies, tool lists and speech are unchanged and only `status()["spoken_fillers"]` and
-`status()["spoken_think_tool"]` are new. `EMBODIMENT_SPOKEN_FILLERS=on`: on a spoken turn's own
+`status()["spoken_think_tool"]` are new, except that with `EMBODIMENT_SPOKEN_STREAM=on` a silence
+chosen after streamed words now writes its row (`silent_after_speech`; a fix needing neither switch). `EMBODIMENT_SPOKEN_FILLERS=on`: on a spoken turn's own
 thread only, a fixed phrase (per language and kind, rotated, kept as audio per voice, played only
 when kept) when a completion step returns tool calls (not `stay_silent`; not after her own words
 were spoken), at `SLOW_START_S` (3.0 s, the slow tail of measured first audio) after end of speech with nothing of the answer ready, and
 `still` every `STILL_EVERY_S` (6 s) of idle work (at most `MAX_STILL`, 2; `MAX_PER_TURN`, 4, in
 all). An answer sentence marks the turn when ready and is handed to the voice under the turn's
-gate, so a filler never interleaves with it; the row has `fillers`, never in the reply text.
-`EMBODIMENT_SPOKEN_THINK_TOOL=on` (effective only with spoken thinking off) adds `think_it_through`
+gate, so a filler never interleaves with it; a filler never waits (a held gate or a held
+barge-in floor drops it), the turn's end waits at most `END_WAIT_S` for one, and starting
+fillers cannot fail a turn; phrases warm at ear attach, never during a spoken turn, retried
+after `WARM_RETRY_S`; the row has `fillers`, never in the reply text (a silent turn with a
+filler: ledger note `app-fillers-before-silence`, no row).
+`EMBODIMENT_SPOKEN_THINK_TOOL=on` (effective only with spoken thinking off and the field not
+refused by the gateway; `reason` says why not; `daemon/app/dx/think_tool.py`) adds `think_it_through`
 to spoken turns' tools; when the model calls it, the rest of that completion chain is sent without
-`chat_template_kwargs` (no keyword rule decides; the model does). A call after spoken words gets a
+`chat_template_kwargs` and no longer offered the tool (no keyword rule decides; the model does;
+one think filler a turn). A call after spoken words gets a
 `rethink` filler once they are said (`words_before_think`, `think_after_words`); a thinking step is no
-voice-latency sample; a silence after spoken words still writes its row (`silent_after_speech`). A real
-phone is NOT VERIFIED.
+voice-latency sample. A real phone is NOT VERIFIED.
 Also built (owner decision): the run-claim check (`runs/claims.py`), OFF unless
 `EMBODIMENT_RUN_CLAIM_CHECK=on` (the proactive switch's words; `0`, `off`, `false` and `no` are valid and off; only a value in neither list reads
 `switch_valid` false, and is off too) and only with the runs lane on. After a reply of the operator's own typed,
@@ -778,8 +784,9 @@ embodiment/
                         EMBODIMENT_SPOKEN_STREAM (off by default)
   daemon/spoken_stream.py  the spoken stream and spoken thinking switches and the stream's
                         sentence sink; daemon/app/dx/spoken.py the turn's side of both
-  daemon/spoken_fillers.py  the spoken fillers and think tool switches, phrases and timing;
-                        daemon/app/dx/fillers.py the turn's side of both
+  daemon/spoken_fillers.py  the spoken fillers and think tool switches and timing (phrases in
+                        spoken_fillers_text.py); daemon/app/dx/fillers.py and think_tool.py
+                        the turn's side of both
   daemon/history.py     the history pane: reads the session logs, bounded; the `via` tags and
                         what each is worth (d7); when a conversation has settled
   daemon/recordings.py  the ONE writer of audio: page clips kept as they arrived (d10)

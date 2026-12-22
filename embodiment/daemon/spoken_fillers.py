@@ -1,8 +1,12 @@
 """Spoken fillers and thinking for one task: two switches for what Gwen says while she works.
 
 Both are off unless set (the owner's rule: an upgrade never changes how Gwen behaves; every
-new lane is off until the operator turns it on). Unset, every request body, every tool list
-and every spoken sentence is what it was; only their two status entries are new.
+new lane is off until the operator turns it on). With both unset, every request body, every tool
+list and every spoken sentence is what it was, and their two status entries are new. One change
+in 0.31.0 does not depend on either switch: with ``EMBODIMENT_SPOKEN_STREAM=on``, a spoken turn
+that chose silence (``stay_silent``) after the stream had voiced words now writes a transcript
+row with those words and ``silent_after_speech`` (it wrote none before); with the stream off,
+nothing is ever voiced before a silence, so nothing changes.
 
 ``EMBODIMENT_SPOKEN_FILLERS=on``
     The owner, 2026-12-21: "When gwen is performing background work, I expect her to tell me
@@ -18,11 +22,18 @@ and every spoken sentence is what it was; only their two status entries are new.
       first completion has not returned, at most :data:`MAX_STILL` times (:data:`KIND_STILL`).
 
     A filler is played only from audio synthesized ahead and kept (fixed phrases, a bounded
-    store in the voice), so it never waits for synthesis; one whose audio is not ready is
-    dropped. The answer wins: a filler is dropped when a sentence of the answer is ready, and
-    a sentence of the answer waits at most for the filler already sounding (one to three
-    words). A filler is not the reply: it is never in the reply text, the transcript row's
-    ``text`` or the window a later turn reads; the row lists it under ``fillers``.
+    store in the voice, warmed when an ear attaches and one phrase at a time only while no
+    spoken turn is in flight; a failed warm-up is tried again after :data:`WARM_RETRY_S`), so
+    it never waits for synthesis; one whose audio is not ready is dropped. A filler never
+    waits for anything: with the barge-in decider's floor held it is dropped
+    (:data:`DROP_FLOOR_HELD`), and while an answer sentence is being handed to the voice it is
+    dropped (:data:`DROP_GATE_HELD`). The answer wins: a filler is dropped when a sentence of
+    the answer is ready (a "still on it" one when a sentence became ready within
+    :data:`STILL_EVERY_S`), and a sentence of the answer waits at most for a filler's kept
+    audio to be handed to the endpoint (no synthesis). A filler is not the reply: it is never
+    in the reply text, the transcript row's ``text`` or the window a later turn reads; the row
+    lists it under ``fillers``, and a turn that said one and then chose silence (so writes no
+    row) is noted in the ledger as :data:`APP_FILLERS_BEFORE_SILENCE`, never as a row.
 
 ``EMBODIMENT_SPOKEN_THINK_TOOL=on``
     The owner, 2026-12-21: "For thinking on, we also need her to be 'hmm' and 'let me think',
@@ -31,14 +42,33 @@ and every spoken sentence is what it was; only their two status entries are new.
     ``EMBODIMENT_SPOKEN_THINKING=off``: spoken turns offer the model :data:`THINK_TOOL`. The
     MODEL decides by calling it (no keyword rule reads the person's words); the rest of that
     completion chain of that turn then runs with thinking on (``enable_thinking: false`` is
-    not sent), and nothing persists past it. With fillers on she says a :data:`KIND_THINK`
-    filler as it is called.
+    not sent), and nothing persists past it; once the chain thinks, the tool is no longer
+    offered in its later steps (every other tool is sent as it was). With fillers on she says a
+    :data:`KIND_THINK` filler at the turn's first call only. After the gateway refused the
+    thinking field (``app-spoken-thinking-refused``) every step already thinks, so the tool is
+    no longer offered and ``effective`` reads false with :data:`THINK_REASON_REFUSED`.
 """
 
 from __future__ import annotations
 
 import threading
 from typing import Any, Mapping, Optional
+
+from embodiment.daemon.spoken_fillers_text import (  # noqa: F401  # re-exported
+    KIND_RETHINK,
+    KIND_SLOW,
+    KIND_STILL,
+    KIND_THINK,
+    KIND_TOOL,
+    KINDS,
+    MAX_REASON_CHARS,
+    PHRASES,
+    THINK_TOOL,
+    THINK_TOOL_DESCRIPTION,
+    THINK_TOOL_PARAMETERS,
+    THINK_TOOL_RESULT,
+    WARM_ORDER,
+)
 
 ENV_SPOKEN_FILLERS = "EMBODIMENT_SPOKEN_FILLERS"
 ENV_SPOKEN_THINK_TOOL = "EMBODIMENT_SPOKEN_THINK_TOOL"
@@ -47,14 +77,6 @@ OFF_WORDS = frozenset({"0", "off", "false", "no"})
 FILLERS_TURN_ON_WITH = f"{ENV_SPOKEN_FILLERS}=on"
 THINK_TOOL_TURN_ON_WITH = f"{ENV_SPOKEN_THINK_TOOL}=on"
 
-KIND_TOOL = "tool"
-KIND_SLOW = "slow"
-KIND_STILL = "still"
-KIND_THINK = "think"
-#: The think tool called after her own words were already spoken: she says she is
-#: reconsidering, so the thought answer that follows does not sound like a contradiction.
-KIND_RETHINK = "rethink"
-KINDS = (KIND_TOOL, KIND_SLOW, KIND_STILL, KIND_THINK, KIND_RETHINK)
 
 #: The slow-start bound, from the end of the person's speech. First audio in the last nine
 #: real runs (spoken stream on, thinking off) came 1.98 to 3.35 s after end of speech, so at
@@ -68,8 +90,20 @@ MAX_STILL = 2
 MAX_PER_TURN = 4
 #: How often the turn's watcher looks at the clock.
 TICK_S = 0.1
-#: A rethink filler waits at most this long for the words already offered to be said.
+#: A rethink filler waits at most this long for the words already offered to be said; when
+#: they are still being said then, it is dropped (:data:`DROP_STILL_SPEAKING`).
 RETHINK_WAIT_S = 10.0
+#: The turn's end waits at most this long for a filler that passed its check before the end.
+#: A filler holds the turn's gate only while its kept audio is handed to the endpoint (no
+#: synthesis, no playback wait), so this bounds only a speaker that stalled holding the gate.
+END_WAIT_S = 1.0
+#: A failed warm-up is claimed again no sooner than this (a TTS outage is not hammered).
+WARM_RETRY_S = 30.0
+#: How often a warm-up waiting for a spoken turn to end looks again.
+WARM_PAUSE_S = 0.05
+#: Noted in the ledger: fillers were said on a turn that then chose silence and wrote no row
+#: (a row would enter the window a later turn reads as Gwen's reply).
+APP_FILLERS_BEFORE_SILENCE = "app-fillers-before-silence"
 
 #: Why a filler was not said (``status()["spoken_fillers"]["dropped_by_reason"]``).
 DROP_ANSWER_READY = "answer_ready"
@@ -79,54 +113,28 @@ DROP_SUPERSEDED = "superseded"
 #: A tool round's filler within :data:`STILL_EVERY_S` of the last one ("hmm." then "let me
 #: check." in one breath sounds wrong); the "still on it" filler covers longer work.
 DROP_TOO_SOON = "too_soon"
-DROP_REASONS = (DROP_ANSWER_READY, DROP_NOT_READY, DROP_CAP, DROP_SUPERSEDED, DROP_TOO_SOON)
-
-#: The fixed phrases, per language and kind. Short (one to three words), Hebrew in the
-#: feminine first person where a verb needs it. Rotated so no phrase is said twice in a row.
-PHRASES: dict[str, dict[str, tuple[str, ...]]] = {
-    "he": {
-        KIND_TOOL: ("רגע, אני בודקת.", "שנייה, אני מחפשת.", "רק רגע.", "אני בודקת."),
-        KIND_SLOW: ("הממ.", "רגע.", "שנייה."),
-        KIND_STILL: ("עדיין בודקת.", "עוד רגע.", "אני עוד על זה."),
-        KIND_THINK: ("הממ, אני חושבת.", "רגע, אני חושבת.", "אני חושבת על זה."),
-        KIND_RETHINK: ("רגע, אני חושבת על זה שוב.", "רגע, אבדוק את זה שוב."),
-    },
-    "en": {
-        KIND_TOOL: ("Let me check.", "One moment.", "Hold on.", "Checking."),
-        KIND_SLOW: ("Hmm.", "Hold on.", "One sec."),
-        KIND_STILL: ("Still on it.", "Almost there.", "Bear with me."),
-        KIND_THINK: ("Hmm, let me think.", "Let me think.", "Thinking it over."),
-        KIND_RETHINK: ("Wait, let me think about that.", "Hold on, let me rethink that."),
-    },
-}
-#: The order phrases are synthesized ahead: the ones needed soonest first.
-WARM_ORDER = (KIND_SLOW, KIND_TOOL, KIND_THINK, KIND_RETHINK, KIND_STILL)
-
-THINK_TOOL = "think_it_through"
-#: "Call it first" was added after the measurement of 2026-12-21: with the spoken stream on,
-#: a model that wrote a first attempt (or a sentence about the question, in English) before
-#: calling the tool had those words spoken aloud.
-THINK_TOOL_DESCRIPTION = (
-    "Turn on careful reasoning for your next step of this spoken answer. Call it only when "
-    "the question needs careful reasoning or several steps (a calculation, a plan, a "
-    "comparison, a tricky question), or when the person asks you to think. Do not call it "
-    "for ordinary conversation, greetings, small talk or simple facts. When you call it, "
-    "call it first, before writing any words: everything you write is spoken aloud at once. "
-    "It takes no action and says nothing to the person by itself."
+#: The barge-in decider's floor is held by a sustained segment: a filler never waits for it.
+DROP_FLOOR_HELD = "floor_held"
+#: The turn's gate is held (an answer sentence, or another filler, is being handed to the
+#: voice): a filler never waits for it.
+DROP_GATE_HELD = "gate_held"
+#: A rethink filler whose words before it were still being said after :data:`RETHINK_WAIT_S`.
+DROP_STILL_SPEAKING = "still_speaking"
+DROP_REASONS = (
+    DROP_ANSWER_READY,
+    DROP_NOT_READY,
+    DROP_CAP,
+    DROP_SUPERSEDED,
+    DROP_TOO_SOON,
+    DROP_FLOOR_HELD,
+    DROP_GATE_HELD,
+    DROP_STILL_SPEAKING,
 )
-THINK_TOOL_PARAMETERS: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "reason": {"type": "string", "description": "Optional: why this needs thinking."}
-    },
-    "required": [],
-}
-#: What the model is given back: fixed text, never the reason it sent.
-THINK_TOOL_RESULT = (
-    "Thinking is on for your next step. Reason it through, then answer briefly, as speech."
-)
-#: The longest audit reason kept on the turn's row (it is never spoken or acted on).
-MAX_REASON_CHARS = 200
+
+#: Why ``status()["spoken_think_tool"]["effective"]`` is false (``reason``; None when true).
+THINK_REASON_OFF = "switch_off"
+THINK_REASON_THINKING_ON = "spoken_thinking_not_off"
+THINK_REASON_REFUSED = "gateway_refused_thinking_field"
 
 
 def switch_on(value: Optional[str]) -> bool:
@@ -192,8 +200,11 @@ class FillerCounts:
         self.thought_turns = 0
         #: Think calls made after the model's own words were already spoken in the turn.
         self.think_after_words = 0
-        #: The voice whose kept phrases were warmed, per language (a new ear is a new voice).
+        #: The voice whose kept phrases were warmed, per language; the languages being warmed;
+        #: and when a warm-up of a language last failed.
         self.warmed: dict[str, int] = {}
+        self.warming: set[str] = set()
+        self.warm_failed_at: dict[str, float] = {}
 
     def count_said(self, kind: str) -> None:
         with self.lock:
@@ -210,13 +221,27 @@ class FillerCounts:
             self.thought_turns += int(first_in_turn)
             self.think_after_words += int(after_words)
 
-    def claim_warm(self, language: str, voice_id: int) -> bool:
-        """True the first time *language*'s phrases are to be synthesized for this voice."""
+    def claim_warm(self, language: str, voice_id: int, now: float) -> bool:
+        """True when *language*'s phrases are to be synthesized for this voice now: not warmed
+        for it, not being warmed, and no failure within :data:`WARM_RETRY_S`."""
         with self.lock:
-            if self.warmed.get(language) == voice_id:
+            if self.warmed.get(language) == voice_id or language in self.warming:
                 return False
-            self.warmed[language] = voice_id
+            failed = self.warm_failed_at.get(language)
+            if failed is not None and now - failed < WARM_RETRY_S:
+                return False
+            self.warming.add(language)
             return True
+
+    def warm_done(self, language: str, voice_id: int, ok: bool, now: float) -> None:
+        """A claimed warm-up ended: kept for this voice, or failed (claimable again later)."""
+        with self.lock:
+            self.warming.discard(language)
+            if ok:
+                self.warmed[language] = voice_id
+                self.warm_failed_at.pop(language, None)
+            else:
+                self.warm_failed_at[language] = now
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -282,6 +307,8 @@ class TurnFillers:
             return DROP_ANSWER_READY if answer_coming else None
         if kind != KIND_STILL and self.real_at is not None:
             return DROP_ANSWER_READY
+        if kind == KIND_STILL and self.real_at is not None and now - self.real_at < STILL_EVERY_S:
+            return DROP_ANSWER_READY  # a sentence became ready since due() judged it
         if kind == KIND_TOOL and self.said and now - self.said[-1]["at"] < STILL_EVERY_S:
             return DROP_TOO_SOON
         return None
@@ -321,17 +348,29 @@ def fillers_status(enabled: bool, valid: bool, counts: dict[str, Any]) -> dict[s
     }
 
 
+def think_reason(enabled: bool, thinking_off: bool, refused: bool) -> Optional[str]:
+    """Why the think tool is not offered (None: it is)."""
+    if not enabled:
+        return THINK_REASON_OFF
+    if not thinking_off:
+        return THINK_REASON_THINKING_ON
+    return THINK_REASON_REFUSED if refused else None
+
+
 def think_tool_status(
-    enabled: bool, valid: bool, thinking_off: bool, counts: dict[str, Any]
+    enabled: bool, valid: bool, thinking_off: bool, refused: bool, counts: dict[str, Any]
 ) -> dict[str, Any]:
-    """``status()["spoken_think_tool"]``: *effective* only with spoken thinking off."""
+    """``status()["spoken_think_tool"]``: *effective* only with spoken thinking off and the
+    thinking field not refused by the gateway; *reason* says why not."""
+    reason = think_reason(enabled, thinking_off, refused)
     return {
         "enabled": enabled,
         "switch": ENV_SPOKEN_THINK_TOOL,
         "switch_valid": valid,
         "default": "off",
         "turn_on_with": THINK_TOOL_TURN_ON_WITH,
-        "effective": enabled and thinking_off,
+        "effective": reason is None,
+        "reason": reason,
         "tool": THINK_TOOL,
         "calls": counts["think_calls"],
         "thought_turns": counts["thought_turns"],

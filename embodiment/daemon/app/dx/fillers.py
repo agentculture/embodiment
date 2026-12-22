@@ -13,49 +13,43 @@ Where each trigger hooks in:
   (:meth:`_fillers_watch`), started when the turn begins and ended when it ends;
 * the answer: every sentence of the model's own words marks the turn when it is ready (offered
   to the spoken stream, or handed to the voice) and is handed to the voice under the turn's
-  gate, the same lock a filler is played under, so the two never interleave.
+  gate, the same lock a filler is played under, so the two never interleave. A filler takes the
+  gate without waiting (held: dropped), and never waits for the barge-in decider's floor.
+
+A filler may fail; the turn may not: every entry point here that a turn calls is guarded.
 """
 
 from __future__ import annotations
 
 import contextlib
 import threading
-from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from embodiment.daemon import spoken_fillers as fillers_module
-from embodiment.daemon.app.codes import APP_BOOTSTRAP_DEGRADED, APP_TURN_FAILED, _describe
+from embodiment.daemon.app.codes import APP_TURN_FAILED, _describe
+from embodiment.daemon.app.dx.think_tool import _Chain
 from embodiment.daemon.app.turns import _VoiceTurn
 from embodiment.persona_prompt import tool_prompt_language
 from embodiment.personas import builtin_persona
 from embodiment.silence import STAY_SILENT_TOOL_NAME
-from embodiment.tools import BOUND_REGISTRY_ATTR, ToolRegistry, bind_tools
-
-#: At most this many think-tool reasons are kept on one turn's row (audit only).
-_REASONS_KEPT = 4
-
-
-@dataclass
-class _Chain:
-    """One completion chain of a spoken turn: whether it thinks from its next step on."""
-
-    turn: _VoiceTurn
-    state: fillers_module.TurnFillers
-    offer_think: bool
-    think: bool = False
 
 
 class _FillersMixin:
-    """DaemonApp: spoken fillers and the think tool."""
-
-    def _think_tool_effective(self) -> bool:
-        """The think tool is offered only with spoken thinking off (it turns thinking ON)."""
-        return self._config.spoken_think_tool and self._config.spoken_thinking_off
-
-    # ── the turn ────────────────────────────────────────────────────────────
+    """DaemonApp: spoken fillers (the think tool's chain: :mod:`.think_tool`)."""
 
     def _fillers_begin(self) -> None:
-        """A spoken turn begins: its filler state, the phrases' audio, and the watcher."""
+        """A spoken turn begins. Never raises: a failure leaves the turn as with both switches
+        off (no filler state on it), recorded once."""
+        try:
+            self._fillers_start()
+        except Exception as exc:  # noqa: BLE001  # a filler may fail; the turn may not
+            turn = self._voice_turn_here()
+            if turn is not None:
+                turn.fillers = None
+            self._record(APP_TURN_FAILED, f"fillers: {_describe(exc)}", once=True)
+
+    def _fillers_start(self) -> None:
+        """The turn's filler state, the phrases' audio, and the watcher."""
         if not (self._config.spoken_fillers or self._think_tool_effective()):
             return
         turn = self._voice_turn_here()
@@ -73,27 +67,65 @@ class _FillersMixin:
             ).start()
 
     def _fillers_end(self) -> None:
-        """The turn ends: the watcher stops, after any filler it is playing."""
+        """The turn ends. *done* is set first, without the gate: :meth:`TurnFillers.allowed` is
+        read under the gate, so no filler passes it from here on. One that passed before holds
+        the gate while its kept audio is handed over; that is waited for (so it is handed over
+        before the turn ends), at most :data:`END_WAIT_S`, so a speaker stalled holding the
+        gate cannot hold the turn's end."""
         turn = self._voice_turn_here()
         state = turn.fillers if turn is not None else None
-        if state is not None:
-            with state.gate:
-                state.done.set()
+        if state is None:
+            return
+        state.done.set()
+        if state.gate.acquire(timeout=fillers_module.END_WAIT_S):
+            state.gate.release()
+
+    def _fillers_attached(self) -> None:
+        """An ear attached: warm the built-in persona's phrases ahead of the first turn."""
+        if self._config.spoken_fillers:
+            self._fillers_warm(fillers_module.language_of(tool_prompt_language(builtin_persona())))
 
     def _fillers_warm(self, language: str) -> None:
-        """Synthesize the language's phrases once per voice, on a thread of their own."""
+        """Synthesize the language's phrases once per voice, on a thread of their own, at low
+        priority (:meth:`_fillers_warm_phrases`); a failed warm-up may be claimed again later."""
         voice = self._voice
         keep = getattr(voice, "keep_phrase", None)
-        if not callable(keep) or not self._fillers.claim_warm(language, id(voice)):
+        counts = self._fillers
+        if not callable(keep) or not counts.claim_warm(language, id(voice), self._clock()):
             return
-        phrases = fillers_module.PHRASES[language]
 
         def warm() -> None:
-            for kind in fillers_module.WARM_ORDER:
-                for phrase in phrases[kind]:
-                    keep(phrase)
+            held = False
+            try:
+                held = self._fillers_warm_phrases(voice, keep, language)
+            except Exception as exc:  # noqa: BLE001  # a phrase not kept is a filler not said
+                self._record(APP_TURN_FAILED, f"fillers warm: {_describe(exc)}", once=True)
+            finally:
+                counts.warm_done(language, id(voice), held, self._clock())
 
         threading.Thread(target=warm, name="fillers-warm", daemon=True).start()
+
+    def _fillers_warm_phrases(self, voice: Any, keep: Callable[[str], Any], language: str) -> bool:
+        """Keep each phrase, one at a time and never while a spoken turn is in flight, so a
+        synthesis for a phrase never competes with an answer's (at most the one phrase under
+        way when a turn starts). False at the first phrase not kept."""
+        for kind in fillers_module.WARM_ORDER:
+            for phrase in fillers_module.PHRASES[language][kind]:
+                if not self._fillers_quiet(voice) or not keep(phrase):
+                    return False
+        return True
+
+    def _fillers_quiet(self, voice: Any) -> bool:
+        """Wait while a spoken turn is in flight; False when the daemon stops or the voice
+        is no longer *voice*."""
+        pause = threading.Event()
+        while self._voice is voice and not (self._closed or self._stopping):
+            with self._lock:
+                busy = self._turns_in_flight > 0
+            if not busy:
+                return True
+            pause.wait(fillers_module.WARM_PAUSE_S)
+        return False
 
     def _fillers_watch(self, turn: _VoiceTurn, state: fillers_module.TurnFillers) -> None:
         """The slow-start and "still on it" fillers, until the turn ends. Never raises."""
@@ -118,28 +150,50 @@ class _FillersMixin:
     # ── saying one ──────────────────────────────────────────────────────────
 
     def _filler_say(self, turn: _VoiceTurn, state: fillers_module.TurnFillers, kind: str) -> bool:
-        """Say one *kind* filler now, or drop it (counted, with why). True when it was played."""
+        """Say one *kind* filler now, or drop it (counted, with why). True when it was played.
+        It never waits: not for the floor, not for the turn's gate."""
         now = self._clock()
-        if self._is_superseded(turn.serial) or self._barge_floor_wait(turn):
+        if self._is_superseded(turn.serial):
             state.done.set()  # a barge-in ended what this turn says
             return self._filler_dropped(state, kind, now, fillers_module.DROP_SUPERSEDED)
-        voice = self._voice
-        speak = getattr(voice, "speak_filler", None)
-        text = self._fillers.rotor.pick(state.language, kind)
-        with state.gate:
-            reason = state.allowed(kind, now)
-            if reason is None and not (callable(speak) and speak(text)):
-                reason = fillers_module.DROP_NOT_READY
-            if reason is None:
-                state.note_said(kind, text, now)
+        reason = self._filler_floor_held() or state.allowed(kind, now)
+        text = ""
+        if reason is None:
+            text = self._fillers.rotor.pick(state.language, kind)
+            reason = self._filler_under_gate(state, kind, text, now)
         if reason is not None:
             return self._filler_dropped(state, kind, now, reason)
         self._fillers.rotor.said(text)
         self._fillers.count_said(kind)
         self._barge_note_spoken(text, turn)  # "what Gwen is saying" includes it
         if self._is_superseded(turn.serial):
-            self._safely(voice.on_speech_started, APP_TURN_FAILED, "barge-in")
+            self._safely(self._voice.on_speech_started, APP_TURN_FAILED, "barge-in")
         return True
+
+    def _filler_floor_held(self) -> Optional[str]:
+        """:data:`DROP_FLOOR_HELD` while a sustained segment holds the barge-in decider's
+        floor (decider on only): a filler is dropped, never waits for it."""
+        held = self._config.barge_decider and not self._barge_floor.is_set()
+        return fillers_module.DROP_FLOOR_HELD if held else None
+
+    def _filler_under_gate(
+        self, state: fillers_module.TurnFillers, kind: str, text: str, now: float
+    ) -> Optional[str]:
+        """Play *text* under the turn's gate, taken without waiting: held, an answer sentence
+        (or another filler) is being handed to the voice, and the filler is dropped. Checked
+        again under the gate, so a sentence marked ready before it wins. None when played."""
+        if not state.gate.acquire(blocking=False):
+            return fillers_module.DROP_GATE_HELD
+        try:
+            reason = state.allowed(kind, now)
+            speak = getattr(self._voice, "speak_filler", None)
+            if reason is None and not (callable(speak) and speak(text)):
+                reason = fillers_module.DROP_NOT_READY
+            if reason is None:
+                state.note_said(kind, text, now)
+            return reason
+        finally:
+            state.gate.release()
 
     def _filler_dropped(
         self, state: fillers_module.TurnFillers, kind: str, now: float, reason: str
@@ -183,89 +237,6 @@ class _FillersMixin:
 
         return ready
 
-    # ── the completion chain: the tool round and the think tool ────────────
-
-    def _fillers_chain(self, path: str, translation: Optional[Any]) -> Optional[_Chain]:
-        """This completion's chain, on a spoken turn's own thread with either switch on."""
-        turn = self._voice_turn_here() if path == "voice" else None
-        state = turn.fillers if turn is not None else None
-        if state is None:
-            return None
-        offer = self._think_tool_effective() and translation is None
-        if offer and self._seam is None:
-            self._record(
-                APP_BOOTSTRAP_DEGRADED,
-                "the seam is prebound; the think tool is not offered",
-                once=True,
-            )
-            offer = False
-        return _Chain(turn=turn, state=state, offer_think=offer)
-
-    def _think_tools(
-        self, chain: Optional[_Chain], bound: Callable[..., Any], tools: ToolRegistry
-    ) -> tuple[Callable[..., Any], ToolRegistry]:
-        """*bound* and *tools*, with the think tool added when the chain offers it."""
-        if chain is None or not chain.offer_think:
-            return bound, tools
-        registry = ToolRegistry()
-        for spec in tools.specs.values():
-            registry.add(spec)
-        registry.register(
-            fillers_module.THINK_TOOL,
-            fillers_module.THINK_TOOL_PARAMETERS,
-            lambda **arguments: self._think_called(chain, arguments),
-            description=fillers_module.THINK_TOOL_DESCRIPTION,
-        )
-        return bind_tools(self._seam, registry), registry
-
-    def _think_called(self, chain: _Chain, arguments: dict[str, Any]) -> str:
-        """The think tool ran: the rest of this chain thinks. The reason is kept, never used."""
-        state = chain.state
-        after_words = state.real_at is not None  # with the stream on, those words were spoken
-        state.words_before_think += int(after_words)
-        self._fillers.count_think(not state.thought, after_words)
-        chain.think = state.thought = True
-        reason = arguments.get("reason")
-        if isinstance(reason, str) and reason.strip() and len(state.think_reasons) < _REASONS_KEPT:
-            clean = self._redacted(reason.strip())
-            state.think_reasons.append(clean[: fillers_module.MAX_REASON_CHARS])
-        return fillers_module.THINK_TOOL_RESULT
-
-    def _filler_complete(
-        self, chain: Optional[_Chain], complete: Callable[..., Any]
-    ) -> Callable[..., Any]:
-        """*complete*, each step run thinking when the chain thinks, and a step that calls a
-        tool followed by a filler (fillers on)."""
-        if chain is None:
-            return complete
-
-        def step(messages: Any, *args: Any, **kwargs: Any) -> Any:
-            with self._thinking_block(chain):
-                reply = complete(messages, *args, **kwargs)
-            self._after_step(chain, reply)
-            return reply
-
-        registry = getattr(complete, BOUND_REGISTRY_ATTR, None)
-        if registry is not None:
-            setattr(step, BOUND_REGISTRY_ATTR, registry)
-        return step
-
-    @staticmethod
-    def _chain_thinks(chain: Optional[_Chain]) -> Callable[[], bool]:
-        """Whether *chain*'s next step runs with thinking on (always False without a chain)."""
-        return lambda: chain is not None and chain.think
-
-    def _thinking_block(self, chain: _Chain) -> Any:
-        """A step after the think tool: no ``chat_template_kwargs`` (thinking on), the same
-        role and streaming, bounded at least by the text completion deadline (the spoken bound
-        was measured without thinking)."""
-        if not chain.think:
-            return contextlib.nullcontext()
-        holder = self._role_holder
-        role, deadline = holder.current()
-        bound = max(deadline, self._config.completion_deadline)
-        return holder.using(role, bound, stream=holder.streams(), template_kwargs=None)
-
     def _after_step(self, chain: _Chain, reply: Any) -> None:
         """A step that asked for a tool (not ``stay_silent``) starts a tool round: a filler.
         The think tool asked for after her own words were spoken gets a rethink filler once
@@ -274,27 +245,42 @@ class _FillersMixin:
         names = [n for n in names if n != STAY_SILENT_TOOL_NAME]
         if not names:
             return
-        state = chain.state
-        think = fillers_module.THINK_TOOL in names
-        if think:
-            state.think_at = self._clock()
-        if not self._config.spoken_fillers:
+        kind = self._step_filler_kind(chain.state, names)
+        if kind is None or not self._config.spoken_fillers:
             return
-        if think and state.real_at is not None:
+        if kind == fillers_module.KIND_RETHINK:
             threading.Thread(
-                target=self._rethink_filler, args=(chain.turn, state), name="fillers", daemon=True
+                target=self._rethink_filler,
+                args=(chain.turn, chain.state),
+                name="fillers",
+                daemon=True,
             ).start()
             return
-        kind = fillers_module.KIND_THINK if think else fillers_module.KIND_TOOL
-        self._filler_say(chain.turn, state, kind)
+        self._filler_say(chain.turn, chain.state, kind)
+
+    def _step_filler_kind(self, state: fillers_module.TurnFillers, names: list[str]) -> Any:
+        """The filler a step's tool calls ask for. Only the turn's first think call says one
+        (``think``, or ``rethink`` after her words were spoken); a later one alone says none."""
+        if fillers_module.THINK_TOOL not in names:
+            return fillers_module.KIND_TOOL
+        first = state.think_at is None
+        state.think_at = self._clock()
+        if first:
+            spoken = state.real_at is not None
+            return fillers_module.KIND_RETHINK if spoken else fillers_module.KIND_THINK
+        others = any(n != fillers_module.THINK_TOOL for n in names)
+        return fillers_module.KIND_TOOL if others else None
 
     def _rethink_filler(self, turn: _VoiceTurn, state: fillers_module.TurnFillers) -> None:
         """After the words already offered are said (bounded), the rethink filler; dropped when
-        a sentence of the thought answer is ready first. Never raises."""
+        a sentence of the thought answer is ready first, or when those words are still being
+        said at the bound (never between two of them). Never raises."""
         try:
             speech = state.speech
-            if speech is not None:
-                speech.wait_idle(fillers_module.RETHINK_WAIT_S)
+            if speech is not None and not speech.wait_idle(fillers_module.RETHINK_WAIT_S):
+                reason = fillers_module.DROP_STILL_SPEAKING
+                self._filler_dropped(state, fillers_module.KIND_RETHINK, self._clock(), reason)
+                return
             self._filler_say(turn, state, fillers_module.KIND_RETHINK)
         except Exception as exc:  # noqa: BLE001  # a filler may fail; the turn may not
             self._record(APP_TURN_FAILED, f"fillers: {_describe(exc)}", once=True)
@@ -306,18 +292,14 @@ class _FillersMixin:
         state = turn.fillers
         return state.trace() if state is not None else {}
 
-    def _fillers_status(self) -> dict[str, Any]:
-        """``status()["spoken_fillers"]`` and ``status()["spoken_think_tool"]``."""
-        counts = self._fillers.snapshot()
-        config = self._config
-        return {
-            "spoken_fillers": fillers_module.fillers_status(
-                config.spoken_fillers, config.spoken_fillers_valid, counts
-            ),
-            "spoken_think_tool": fillers_module.think_tool_status(
-                config.spoken_think_tool,
-                config.spoken_think_tool_valid,
-                config.spoken_thinking_off,
-                counts,
-            ),
-        }
+    def _fillers_before_silence(self, turn: _VoiceTurn) -> None:
+        """Fillers were said on a turn that chose silence and writes no row: a ledger note,
+        never a row (a row is in the window a later turn reads as Gwen's reply)."""
+        state = turn.fillers
+        if state is None or not state.said:
+            return
+        kinds = ", ".join(f["kind"] for f in state.said)
+        self._record(
+            fillers_module.APP_FILLERS_BEFORE_SILENCE,
+            f"turn {turn.turn_ref}: {len(state.said)} filler(s) said ({kinds}), then silence",
+        )
