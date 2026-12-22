@@ -191,7 +191,7 @@ the written rollout and roll back, for the operator, and runs nothing.
 - **Spoken stream and spoken thinking** (0.30.0). Both off by default. `EMBODIMENT_SPOKEN_STREAM=on`
   (or `1`, `true`, `yes`) streams a spoken turn's completion and speaks each sentence as soon as
   it is complete, after its own clean (secrets, forged `[done: ...]` lines); the first sentence
-  is cut at its first clause boundary when longer than 40 characters, the first two go alone,
+  is cut at its first semicolon or colon when longer than 40 characters, the first two go alone,
   later waiting sentences go as one synthesis request, and a 0.53 s breath separates requests.
   The whole-reply checks run when the completion ends; what they change is spoken after and
   recorded as `spoken_differs`. Text before a tool call is spoken; tool calls never are. A

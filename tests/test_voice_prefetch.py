@@ -19,7 +19,7 @@ from embodiment.voice.prefetch import HEAD_MIN_CHARS, STREAM_BREATH_S, head_paus
 from embodiment.voice.text import PAUSE_AFTER_COLON_S, SAMPLE_RATE_HZ
 from tests._daemon_app_support_fakes import FakeEndpoint
 
-LONG = "Today the harbour bridge is closed, and the ferry runs every twenty minutes instead."
+LONG = "Today the harbour bridge is closed; the ferry runs every twenty minutes instead."
 SECOND = "Take the early one."
 PCM = b"\x10\x00" * 240  # 10 ms of a non-silent tone
 
@@ -45,12 +45,27 @@ def _recording() -> tuple[list[str], Any]:
 # ── where the first sentence is cut ──────────────────────────────────────────
 
 
-def test_a_long_first_sentence_is_cut_at_its_first_clause_boundary() -> None:
+def test_a_long_first_sentence_is_cut_at_its_first_semicolon() -> None:
     assert len(LONG) > HEAD_MIN_CHARS
     assert head_split(LONG) == (
-        "Today the harbour bridge is closed,",
-        "and the ferry runs every twenty minutes instead.",
+        "Today the harbour bridge is closed;",
+        "the ferry runs every twenty minutes instead.",
     )
+
+
+def test_a_long_first_sentence_is_cut_at_its_first_colon() -> None:
+    text = "Here is what changed on the harbour today: the ferry runs every twenty minutes."
+    assert head_split(text) == (
+        "Here is what changed on the harbour today:",
+        "the ferry runs every twenty minutes.",
+    )
+
+
+def test_a_comma_is_never_a_boundary() -> None:
+    # The owner, 2026-12-22: "let's make sure we don't split by a comma".
+    text = "Today the harbour bridge is closed, and the ferry runs every twenty minutes instead."
+    assert len(text) > HEAD_MIN_CHARS
+    assert head_split(text) == (text, "")
 
 
 def test_a_sentence_with_no_boundary_is_sent_whole() -> None:
@@ -67,18 +82,16 @@ def test_a_number_a_time_and_a_hyphenated_word_are_never_split() -> None:
     assert head_split(text) == (text, "")
 
 
-def test_a_dash_glued_to_the_word_before_it_is_not_a_boundary() -> None:
-    text = "The bridge is closed- take the ferry that leaves at noon today"
-    assert head_split(text) == (text, "")
-
-
-def test_a_dash_with_space_on_both_sides_is_a_boundary() -> None:
-    head, rest = head_split("The bridge is closed today - take the ferry that leaves at noon.")
-    assert (head, rest) == ("The bridge is closed today -", "take the ferry that leaves at noon.")
+def test_a_dash_is_never_a_boundary() -> None:
+    for text in (
+        "The bridge is closed- take the ferry that leaves at noon today",
+        "The bridge is closed today - take the ferry that leaves at noon.",
+    ):
+        assert head_split(text) == (text, "")
 
 
 def test_only_a_colon_keeps_a_pause_between_head_and_rest() -> None:
-    assert head_pause("It is closed,") == 0.0
+    assert head_pause("The bridge is closed;") == 0.0
     assert head_pause("Here is the plan:") == PAUSE_AFTER_COLON_S
 
 
@@ -131,7 +144,7 @@ def test_a_barge_in_before_the_rest_stops_it() -> None:
     holder: dict[str, Voice] = {}
 
     def synth(text: str, config: Any) -> bytes:
-        if text.startswith("and"):
+        if text.startswith("the ferry"):
             holder["v"].on_speech_started()
         return PCM
 

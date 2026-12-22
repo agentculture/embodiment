@@ -25,7 +25,7 @@ from tests._daemon_app_support_fakes import SPEECH, FakeEndpoint
 
 harness = _support.harness
 
-FIRST = "Today the harbour bridge is closed, and the ferry runs every twenty minutes instead."
+FIRST = "Today the harbour bridge is closed; the ferry runs every twenty minutes instead."
 SECOND = "Take the early one."
 ANSWER = f"{FIRST} {SECOND}"
 PCM = b"\x10\x00" * 240
@@ -250,8 +250,8 @@ def test_the_first_sentence_is_spoken_before_the_completion_ends(
     assert _chat_bodies(gateway)[0]["stream"] is True
     assert seen["played_before_end"] == 2
     assert result.spoken == ANSWER
-    head, rest = FIRST.split(", ", 1)
-    assert synth.calls == [f"{head},", rest, SECOND]  # each piece once, in order
+    head, rest = FIRST.split("; ", 1)
+    assert synth.calls == [f"{head};", rest, SECOND]  # each piece once, in order
     assert len(endpoint.played) == 3  # nothing said twice
     assert _said(h) == [FIRST, SECOND]
     record = _record(h)

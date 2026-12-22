@@ -115,7 +115,7 @@ class _VoiceSpeak:
         """Synthesize and queue one sentence; False when a barge-in stopped it.
 
         With *head* (the first sentence of a streamed spoken turn) a long sentence is cut at
-        its first clause boundary and the head is queued first, with no pause added after
+        its first semicolon or colon and the head is queued first, with no pause added after
         it, so the first synthesis call is short (:func:`head_split`)."""
         counted = False
         if head:

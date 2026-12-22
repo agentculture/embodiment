@@ -418,8 +418,8 @@ the written rollout and roll back, for the operator, and runs nothing.
   request body and every spoken sentence is what it was, and the only new status keys are
   `spoken_stream` and `spoken_thinking`. `EMBODIMENT_SPOKEN_STREAM=on` streams a spoken turn's
   completion and Gwen speaks each sentence as soon as it is complete, while the rest is still
-  being written. The first sentence is cut at its first clause boundary (a comma, semicolon,
-  colon or spaced dash, when longer than 40 characters; never inside a word or a number) so
+  being written. The first sentence is cut at its first semicolon or colon (when longer than 40
+  characters; never at a comma or a dash, the owner's rule of 2026-12-22, and never inside a number) so
   the first synthesis call is short; the first two sentences go alone, and from the third on
   the sentences already waiting go as one synthesis request (the library read-aloud's chunker,
   sized so their audio is back before the queued audio runs out), so the speech model breathes

@@ -49,7 +49,7 @@ from embodiment.voice.vocab import (
     _SpeakProgress,
 )
 
-#: A first sentence longer than this is cut at its first clause boundary (the owner's
+#: A first sentence longer than this is cut at its first semicolon or colon (the owner's
 #: coordinator, 2026-12-21: "longer than roughly 40 characters"). A judgement call.
 HEAD_MIN_CHARS = 40
 #: The breath between two sentences of a streamed spoken turn (the owner, 2026-12-21, on the
@@ -66,34 +66,31 @@ MAX_PREFETCH = 16
 #: languages (:data:`embodiment.daemon.spoken_fillers.PHRASES`, 30) fits.
 MAX_PHRASES = 32
 
-#: A clause boundary: a comma, semicolon or colon (ASCII or full-width) followed by
-#: whitespace, or a dash with whitespace after it. "1,000" and "12:30" have no space after
-#: the mark and are never cut; a full stop is never a boundary, so an abbreviation is not.
-_HEAD_BREAK = re.compile(r"[,;:，；：]\s+|[-–—]\s+")
+#: Where the first sentence may be cut: a semicolon or a colon (ASCII or full-width) followed
+#: by whitespace. Never a comma and never a dash (the owner, 2026-12-22: "let's make sure we
+#: don't split by a comma"): a cut there sounded like a broken sentence. "12:30" has no space
+#: after the mark and is never cut; a full stop is never a boundary here, so an abbreviation
+#: is not (a full stop ends the sentence before this cut is tried).
+_HEAD_BREAK = re.compile(r"[;:；：]\s+")
 
 
 def head_split(sentence: str) -> tuple[str, str]:
-    """``(head, rest)``: *sentence* cut at its first clause boundary, or ``(sentence, "")``.
+    """``(head, rest)``: *sentence* cut at its first semicolon or colon, or ``(sentence, "")``.
 
     Whole when the sentence is :data:`HEAD_MIN_CHARS` or shorter, has no boundary, or a
-    boundary would leave a side with fewer than two letters or digits. Never mid-word: a
-    boundary is a mark followed by whitespace."""
+    boundary would leave a side with fewer than two letters or digits. Never at a comma or a
+    dash, and never mid-word: a boundary is a mark followed by whitespace."""
     if len(sentence) <= HEAD_MIN_CHARS:
         return sentence, ""
     for match in _HEAD_BREAK.finditer(sentence):
         head, rest = sentence[: match.end()].strip(), sentence[match.end() :].strip()
-        if _wordy(head) and _wordy(rest) and not _inside_word(sentence, match.start()):
+        if _wordy(head) and _wordy(rest):
             return head, rest
     return sentence, ""
 
 
 def _wordy(text: str) -> bool:
     return sum(ch.isalnum() for ch in text) >= 2
-
-
-def _inside_word(sentence: str, at: int) -> bool:
-    """A dash glued to the word before it ("well-known -" is fine, "e-mail" never matches)."""
-    return sentence[at] in "-–—" and at > 0 and not sentence[at - 1].isspace()
 
 
 def head_pause(head: str) -> float:

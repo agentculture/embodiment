@@ -264,7 +264,7 @@ Spoken stream and spoken thinking (0.30.0; `daemon/spoken_stream.py`, `daemon/ap
 streams a spoken turn's first completion (not a translated one) and speaks each sentence as it
 completes (`StreamedSpeech`, one thread), after the per-sentence clean (secrets, forged
 `[done: ...]` lines; a sentence still holding the mark is never spoken). The first sentence is cut
-at its first clause boundary when longer than 40 characters; the first two go alone; from the
+at its first semicolon or colon (never a comma or a dash) when longer than 40 characters; the first two go alone; from the
 third, waiting sentences go as one request (`Voice.speak_whole`, sized by `group_chars` from the
 measured synthesis cost and the queued audio, cut by the library's `split_parts`); a breath
 (`STREAM_BREATH_S`, 0.53 s) goes before each later request while audio is queued. The whole-reply
