@@ -226,9 +226,12 @@ class _MeshMixin:
             else:
                 self._mesh_counts["judge_answers"] += 1
         if not verdict.ok:
-            self._record(
-                APP_MESH_JUDGE_FAILED, f"{verdict.reason}: the rules decided", source="mesh"
-            )
+            detail = f"{verdict.reason}: the rules decided"
+            if verdict.note:
+                # The note is a safe_reason description: class names and facts
+                # only, never the exception's message (safe_reason.py docstring).
+                detail = f"{verdict.reason}: the rules decided [{verdict.note}]"
+            self._record(APP_MESH_JUDGE_FAILED, detail, source="mesh")
         return verdict
 
     def _judge_complete(self, role: str, messages: list[dict[str, Any]]) -> Any:

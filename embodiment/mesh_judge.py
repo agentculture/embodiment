@@ -30,6 +30,8 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
+from embodiment.safe_reason import describe_exception
+
 #: Lines of a channel kept as context. A dozen covers "a question two messages back"
 #: with room for chatter between; a judgement call, not a measurement.
 MAX_RECENT_LINES = 12
@@ -84,11 +86,17 @@ class Line:
 
 @dataclass(frozen=True)
 class Verdict:
-    """``ok`` with ``ask_id`` (an answer) or ``None`` (not one); else a failure reason."""
+    """``ok`` with ``ask_id`` (an answer) or ``None`` (not one); else a failure reason.
+
+    ``note`` carries a SAFE description of a failure (from
+    :func:`embodiment.safe_reason.describe_exception`) — never the exception's
+    message, which dependencies quote from user speech.
+    """
 
     ok: bool
     ask_id: Optional[str] = None
     reason: str = ""
+    note: str = ""
 
 
 def _clean(text: Any, limit: int = MAX_LINE_CHARS) -> str:
@@ -218,8 +226,10 @@ def judge(
     messages, labels = build_messages(own_nick, asks, recent, sender, text, thread)
     try:
         reply = complete(messages)
-    except Exception:  # noqa: BLE001  # the caller records the reason and falls back
-        return Verdict(False, reason=REASON_COMPLETE_FAILED)
+    except Exception as exc:  # noqa: BLE001  # the caller records the reason and falls back
+        # The safe description names the fault without reading the message:
+        # dependencies quote their input back (embodiment/safe_reason.py).
+        return Verdict(False, reason=REASON_COMPLETE_FAILED, note=describe_exception(exc))
     return parse(_content(reply), labels)
 
 

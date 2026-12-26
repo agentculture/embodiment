@@ -107,6 +107,10 @@ def test_a_raising_completion_is_a_failed_verdict() -> None:
     verdict = mj.judge(boom, own_nick="g", asks=ASKS, recent=[], sender="b", text="x")
     assert not verdict.ok
     assert verdict.reason == "complete-failed"
+    # The note is a safe_reason description: the fault is named by class,
+    # and the message text never reaches the record (safe_reason.py docstring).
+    assert "TimeoutError" in verdict.note
+    assert "slow" not in verdict.note
 
 
 def test_text_cannot_forge_the_fence() -> None:
