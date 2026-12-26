@@ -161,6 +161,16 @@ class TestTheJudge:
         assert arrived[0].data["rule"] == mesh_asks.RULE_THREAD
         assert h.app.status()["mesh"]["judge_failed"] == 1
         assert app_module.APP_MESH_JUDGE_FAILED in h.ledger_codes()
+        # The recorded detail carries the safe note: the fault class, not the
+        # exception's message (safe_reason.py docstring).
+        failed = [
+            record
+            for record in h.state.ledger.read_all()
+            if record.code == app_module.APP_MESH_JUDGE_FAILED
+        ]
+        assert failed
+        assert "complete-failed: the rules decided [TimeoutError" in failed[-1].detail
+        assert "slow" not in failed[-1].detail
 
     def test_no_listening_ask_means_no_judge_call(
         self, harness: Any, ircd: FakeIrcd, tmp_path: Path

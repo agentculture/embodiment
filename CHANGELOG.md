@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/). This project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.1] - 2026-12-26
+
+### Fixed
+
+- mesh-judge: the swallowed completion exception now records a safe_reason note on the Verdict and the APP_MESH_JUDGE_FAILED detail ("complete-failed: the rules decided [note]"), so the 98+ judge degradations since 2026-11-09 become diagnosable. Diagnosability only — the underlying completion fault is not fixed.
+
 ## [0.31.0] - 2026-12-21
 
 ### Added
